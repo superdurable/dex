@@ -1350,9 +1350,13 @@ func TestPythonEveryHiddenDecisionIsBlocking(t *testing.T) {
 		"conditional arm":        {"return force_complete() if step_input else choose_decision()", 1, true},
 		"every return hidden":    {"if step_input:\n            return choose_decision()\n        return choose_decision()", 2, false},
 		"unreachable return":     {"return force_complete()\n        return choose_decision()", 0, true},
-		"try star else branch":   {"try:\n            pass\n        except* ValueError:\n            raise\n        else:\n            return choose_decision()\n        return force_complete()", 1, true},
+		"try star else branch":   {"try:\n            pass\n        except* ValueError:\n            pass\n        else:\n            return choose_decision()\n        return force_complete()", 1, true},
 		"finally return wins":    {"try:\n            return choose_decision()\n        finally:\n            return force_complete()", 0, true},
 		"nested function return": {"def inner():\n            return choose_decision()\n        return force_complete()", 0, true},
+		"return after raise":     {"raise RuntimeError(\"stop\")\n        return choose_decision()", 0, false},
+		"finally raise":          {"try:\n            return choose_decision()\n        finally:\n            raise RuntimeError(\"stop\")", 0, false},
+		"return after try":       {"try:\n            return force_complete()\n        finally:\n            pass\n        return choose_decision()", 0, true},
+		"finally break":          {"for _ in range(1):\n            try:\n                return choose_decision()\n            finally:\n                break\n        return force_complete()", 0, true},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {

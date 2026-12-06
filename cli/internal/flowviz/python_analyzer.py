@@ -15,7 +15,6 @@ from collections import deque
 # Each of these builtins can run code or read and write attributes by computed name.
 # ast.TryStar exists from Python 3.11.
 TRY_STATEMENTS = (ast.Try, ast.TryStar) if hasattr(ast, "TryStar") else (ast.Try,)
-NESTED_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 DYNAMIC_BUILTIN_CALLS = {"getattr", "setattr", "delattr", "__import__", "import_module", "exec", "eval", "globals", "locals"}
 CHANNEL_WAIT_METHODS = {"for_one", "for_n", "at_least", "at_most", "for_range"}
 # A Join is a ChannelMap; these methods wait on its round instance or build its movements.
@@ -1698,8 +1697,6 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
             for outcome in outcomes:
                 if not outcome.get("condition"):
                     outcome["condition"] = "otherwise"
-        if not outcomes and not hidden_decisions and self.has_hidden_decision(method):
-            hidden_decisions.append(method)
         for hidden in hidden_decisions:
             self.add_hidden_decision(owner_id, hidden)
         if not outcomes:
@@ -2617,28 +2614,34 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
                 has_outcome = self.walk_statements(statement.body, condition, visit) or has_outcome
                 has_outcome = self.walk_statements(getattr(statement, "orelse", []), condition, visit) or has_outcome
             elif isinstance(statement, TRY_STATEMENTS):
-                # A finally block that always exits replaces every pending return value.
-                if not self.statements_always_exit(statement.finalbody):
+                # A finally block that always leaves, by return, raise, break, or continue, replaces pending returns.
+                if not self.statements_end_list(statement.finalbody):
                     has_outcome = self.walk_statements(statement.body, condition, visit) or has_outcome
-                    if isinstance(statement, ast.Try):
-                        for handler in statement.handlers:
-                            has_outcome = self.walk_statements(handler.body, self.combine(condition, "exception"), visit) or has_outcome
-                    has_outcome = self.walk_statements(statement.orelse, condition, visit) or has_outcome
+                    for handler in statement.handlers:
+                        has_outcome = self.walk_statements(handler.body, self.combine(condition, "exception"), visit) or has_outcome
+                    if not self.statements_end_list(statement.body):
+                        has_outcome = self.walk_statements(statement.orelse, condition, visit) or has_outcome
                 has_outcome = self.walk_statements(statement.finalbody, condition, visit) or has_outcome
-            if self.statement_always_exits(statement):
+            if self.statement_ends_list(statement):
                 break
         return has_outcome
 
-    def statements_always_exit(self, statements):
-        return any(self.statement_always_exits(statement) for statement in statements)
+    def statements_end_list(self, statements):
+        return any(self.statement_ends_list(statement) for statement in statements)
 
-    def statement_always_exits(self, statement):
-        if isinstance(statement, (ast.Return, ast.Raise)):
+    # Loops never end the enclosing list, because a break inside them only leaves the loop.
+    def statement_ends_list(self, statement):
+        if isinstance(statement, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
             return True
         if isinstance(statement, ast.If):
-            return self.statements_always_exit(statement.body) and self.statements_always_exit(statement.orelse)
+            return self.statements_end_list(statement.body) and self.statements_end_list(statement.orelse)
+        if isinstance(statement, (ast.With, ast.AsyncWith)):
+            return self.statements_end_list(statement.body)
         if isinstance(statement, TRY_STATEMENTS):
-            return self.statements_always_exit(statement.finalbody)
+            if self.statements_end_list(statement.finalbody):
+                return True
+            completes = self.statements_end_list(statement.body) or self.statements_end_list(statement.orelse)
+            return completes and all(self.statements_end_list(handler.body) for handler in statement.handlers)
         return False
 
     def statements_always_return(self, statements):
@@ -2752,29 +2755,6 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
             if report_problem:
                 self.error("dynamic_type_name", f"{method_name} must return a static string", self.span(method))
         return fallback
-
-    def has_hidden_decision(self, method):
-        annotation = self.unparse(method.returns) if method.returns else ""
-        if "StepDecision" not in annotation:
-            return False
-        known = {"go_to", "go_to_many", "graceful_complete", "force_complete", "force_fail", "dead_end", "force_complete_if_channels_empty", "RPCResult"}
-        for node in self.handler_scope_nodes(method):
-            if isinstance(node, ast.Return) and isinstance(node.value, ast.Call):
-                if self.is_join_call(node.value, {"end_branch"}):
-                    continue
-                short = self.symbol(node.value.func).rsplit(".", 1)[-1]
-                if short not in known or not self.is_dex_reference(node.value.func, short):
-                    return True
-        return False
-
-    def handler_scope_nodes(self, method):
-        pending = list(ast.iter_child_nodes(method))
-        while pending:
-            node = pending.pop()
-            if isinstance(node, NESTED_SCOPES):
-                continue
-            yield node
-            pending.extend(ast.iter_child_nodes(node))
 
     def target_attribute(self, expression):
         if isinstance(expression, ast.Attribute) and isinstance(expression.value, ast.Name) and expression.value.id == "self":
