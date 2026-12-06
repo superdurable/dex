@@ -158,11 +158,13 @@ pub enum EngineStartError {
 }
 
 impl EngineStartError {
-    /// Returns whether this is a configuration error that no restart fixes.
+    /// Returns whether this is a configuration error the current standby cannot resolve by retrying.
     ///
     /// Returns `true` when the node configuration contradicts the cluster object or manifest,
-    /// such as a partition count or node ID mismatch, or is invalid on its own. Returns `false`
-    /// for object storage, lease, local store, and other errors that a retry may clear.
+    /// such as a partition count or node ID mismatch, or is invalid on its own. Also returns `true`
+    /// when a hot standby follows another cluster's log; a process restart rereads that cluster.
+    /// Returns `false` for object storage, lease, local store, and other errors that a retry may
+    /// clear.
     pub fn is_configuration_error(&self) -> bool {
         match self {
             Self::NodeIdentityMismatch { .. }
