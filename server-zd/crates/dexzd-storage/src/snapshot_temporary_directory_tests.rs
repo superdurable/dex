@@ -10,11 +10,12 @@ use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use dexzd_keyspace::ColumnFamily;
 use dexzd_object_store::InMemoryObjectStore;
+use tracing_subscriber::layer::SubscriberExt;
 
 use crate::snapshot_crash_tests::entry_names;
 use crate::snapshot_temporary_directory::{
@@ -288,13 +289,16 @@ fn a_rocksdb_checkpoint_error_is_returned_after_one_attempt() {
     assert_eq!(entry_names(&parent), ["db"]);
 }
 
-#[tokio::test]
-async fn a_deadline_reached_after_opening_the_store_skips_the_checkpoints_directory() {
+#[test]
+fn a_deadline_reached_after_opening_the_store_skips_the_checkpoints_directory() {
     let directory = tempfile::tempdir().expect("temporary directory exists");
     let path = directory.path().join("db");
     let _store = open_store(&path);
-    // A file here ends the call at its open, so only checks before that open count.
+    // Opening this file would log that the path is not a directory.
     fs::write(path.join(CHECKPOINTS_DIRECTORY_NAME), b"a file").expect("file");
+    let warnings = WarningMessages::default();
+    let _capture =
+        tracing::subscriber::set_default(tracing_subscriber::registry().with(warnings.clone()));
 
     let mut checks = 0;
     delete_leftover_snapshot_checkpoints_until(&path, &mut || {
@@ -302,10 +306,90 @@ async fn a_deadline_reached_after_opening_the_store_skips_the_checkpoints_direct
         checks > 1
     });
 
-    assert_eq!(
-        checks, 2,
-        "the second check comes before opening the directory"
+    assert_eq!(checks, 2);
+    let messages = warnings.messages();
+    assert!(
+        messages
+            .iter()
+            .any(|message| message.starts_with("stopped deleting leftover snapshot checkpoints")),
+        "{messages:?}"
     );
+    assert!(
+        !messages
+            .iter()
+            .any(|message| message
+                == "skipped the snapshot checkpoints path, which is not a directory"),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn a_failed_device_check_returns_its_error_without_a_legacy_directory() {
+    let directory = tempfile::tempdir().expect("temporary directory exists");
+    let path = directory.path().join("db");
+    let _store = open_store(&path);
+    let mut exports = 0;
+
+    let failure = SnapshotTemporaryDirectory::export_into_new_with_device_reader(
+        Some(&path),
+        Some(directory.path()),
+        &|_| {
+            Err(std::io::Error::from_raw_os_error(
+                rustix::io::Errno::ACCESS.raw_os_error(),
+            ))
+        },
+        |_| {
+            exports += 1;
+            Ok(())
+        },
+    );
+
+    let error = match failure {
+        Err(StorageError::Io(error)) => error,
+        Err(other) => panic!("the device check error is returned, not {other}"),
+        Ok(_) => panic!("the device check fails"),
+    };
+    assert_eq!(
+        error.raw_os_error(),
+        Some(rustix::io::Errno::ACCESS.raw_os_error())
+    );
+    assert_eq!(exports, 0);
+    assert_eq!(entry_names(directory.path()), ["db"]);
+}
+
+/// The message of each WARN event.
+#[derive(Clone, Default)]
+struct WarningMessages(Arc<Mutex<Vec<String>>>);
+
+impl WarningMessages {
+    fn messages(&self) -> Vec<String> {
+        self.0.lock().expect("lock").clone()
+    }
+}
+
+impl<Subscriber: tracing::Subscriber> tracing_subscriber::Layer<Subscriber> for WarningMessages {
+    fn on_event(
+        &self,
+        event: &tracing::Event<'_>,
+        _context: tracing_subscriber::layer::Context<'_, Subscriber>,
+    ) {
+        if *event.metadata().level() != tracing::Level::WARN {
+            return;
+        }
+        let mut message = MessageField(String::new());
+        event.record(&mut message);
+        self.0.lock().expect("lock").push(message.0);
+    }
+}
+
+struct MessageField(String);
+
+impl tracing::field::Visit for MessageField {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        if field.name() == "message" {
+            self.0 = format!("{value:?}");
+        }
+    }
 }
 
 /// Returns whether `exported` is a `dexzd-snapshot-<uuidv7>` directory in `parent`.

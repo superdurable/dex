@@ -53,27 +53,47 @@ impl SnapshotTemporaryDirectory {
     /// The directory is `<store>/dexzd-snapshot-checkpoints/<uuidv7>`. It is a
     /// `dexzd-snapshot-<uuidv7>` directory in `legacy_parent`, or in the temporary directory,
     /// when `store_directory` is `None` or its checkpoints path is unusable. It is also a legacy
-    /// directory when the `mkdirat` or `openat` that creates or opens the in-store directories
-    /// fails with permission denied or a name that is too long.
+    /// directory when the `mkdirat` of the checkpoints or UUID directory, or the `openat` of the
+    /// checkpoints directory, fails with permission denied or a name that is too long.
     ///
     /// Returns the directory with the value of `export`, or the first error, including any error
-    /// of `export`.
+    /// of `export` or of the device checks.
     pub(crate) fn export_into_new<T>(
         store_directory: Option<&Path>,
         legacy_parent: Option<&Path>,
         export: impl FnOnce(&Path) -> StorageResult<T>,
     ) -> StorageResult<(Self, T)> {
+        Self::export_into_new_with_device_reader(
+            store_directory,
+            legacy_parent,
+            &read_device,
+            export,
+        )
+    }
+
+    /// Runs [`Self::export_into_new`], reading each directory's device with `read_device`.
+    pub(crate) fn export_into_new_with_device_reader<T>(
+        store_directory: Option<&Path>,
+        legacy_parent: Option<&Path>,
+        read_device: &dyn Fn(&OwnedFd) -> io::Result<Dev>,
+        export: impl FnOnce(&Path) -> StorageResult<T>,
+    ) -> StorageResult<(Self, T)> {
         let temporary = match store_directory {
             Some(store_directory) => {
                 let store = open_store_directory(store_directory)?;
-                match Self::create_in_store(&store, store_directory) {
+                match Self::create_in_store(&store, store_directory, read_device) {
                     Ok(Some(temporary)) => temporary,
                     Ok(None) => Self::create_legacy(legacy_parent)?,
-                    Err(error) if is_in_store_layout_failure(&error) => {
+                    Err(InStoreCreationFailure::DirectoryCall(error))
+                        if is_in_store_layout_failure(&error) =>
+                    {
                         tracing::warn!(path = %store_directory.join(SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME).display(), %error, "cannot create a snapshot directory inside the store directory; using a legacy directory");
                         Self::create_legacy(legacy_parent)?
                     }
-                    Err(error) => return Err(error.into()),
+                    Err(
+                        InStoreCreationFailure::DirectoryCall(error)
+                        | InStoreCreationFailure::DeviceCheck(error),
+                    ) => return Err(error.into()),
                 }
             }
             None => Self::create_legacy(legacy_parent)?,
@@ -86,17 +106,29 @@ impl SnapshotTemporaryDirectory {
     /// directory `store`. The checkpoints directory is reserved and stays, even when empty.
     ///
     /// Returns `None` when the checkpoints path is a link, not a directory, or another file
-    /// system. Returns the I/O error of a failed `mkdirat` or `openat`.
-    fn create_in_store(store: &OwnedFd, store_directory: &Path) -> io::Result<Option<Self>> {
+    /// system. Returns the failed call's I/O error, marked by the step that failed.
+    fn create_in_store(
+        store: &OwnedFd,
+        store_directory: &Path,
+        read_device: &dyn Fn(&OwnedFd) -> io::Result<Dev>,
+    ) -> Result<Option<Self>, InStoreCreationFailure> {
         match mkdirat(store, SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME, Mode::RWXU) {
             Ok(()) | Err(Errno::EXIST) => {}
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(InStoreCreationFailure::DirectoryCall(error.into())),
         }
-        let Some((checkpoints, _)) = open_checkpoints_directory_in(store, store_directory)? else {
+        let Some(checkpoints) = open_checkpoints_root(store, store_directory)
+            .map_err(InStoreCreationFailure::DirectoryCall)?
+        else {
             return Ok(None);
         };
+        let device = device_on_store_device(store, &checkpoints, store_directory, read_device)
+            .map_err(InStoreCreationFailure::DeviceCheck)?;
+        if device.is_none() {
+            return Ok(None);
+        }
         let id = Uuid::now_v7().to_string();
-        mkdirat(&checkpoints, id.as_str(), Mode::RWXU)?;
+        mkdirat(&checkpoints, id.as_str(), Mode::RWXU)
+            .map_err(|error| InStoreCreationFailure::DirectoryCall(error.into()))?;
         Ok(Some(Self {
             path: store_directory
                 .join(SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME)
@@ -136,6 +168,15 @@ impl Drop for SnapshotTemporaryDirectory {
             tracing::warn!(path = %self.path.display(), %error, "failed to remove snapshot temporary directory");
         }
     }
+}
+
+/// Which step of creating the in-store checkpoint directory failed.
+enum InStoreCreationFailure {
+    /// A `mkdirat` or the `openat` of the checkpoints directory; some errnos use the legacy
+    /// location.
+    DirectoryCall(io::Error),
+    /// Reading a device for the device check; the error is returned as is.
+    DeviceCheck(io::Error),
 }
 
 /// Deletes leftover checkpoints in `<store_directory>/dexzd-snapshot-checkpoints` until
@@ -276,31 +317,58 @@ fn open_checkpoints_directory(store_directory: &Path) -> io::Result<Option<(Owne
 /// Opens the checkpoints directory in the open store directory `store`, at `store_directory`.
 ///
 /// Returns `None` when it is missing, a link, not a directory, or on another device. Returns
-/// an I/O error for other open failures.
+/// an I/O error for other open failures and for device read failures.
 fn open_checkpoints_directory_in(
     store: &OwnedFd,
     store_directory: &Path,
 ) -> io::Result<Option<(OwnedFd, Dev)>> {
-    let checkpoints = match openat(
+    let Some(checkpoints) = open_checkpoints_root(store, store_directory)? else {
+        return Ok(None);
+    };
+    let device = device_on_store_device(store, &checkpoints, store_directory, &read_device)?;
+    Ok(device.map(|device| (checkpoints, device)))
+}
+
+/// Opens the checkpoints directory in the open store directory `store` without following links.
+///
+/// Returns `None` when it is missing, a link, or not a directory, or the `openat` error.
+fn open_checkpoints_root(store: &OwnedFd, store_directory: &Path) -> io::Result<Option<OwnedFd>> {
+    match openat(
         store,
         SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME,
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
     ) {
-        Ok(checkpoints) => checkpoints,
-        Err(Errno::NOENT) => return Ok(None),
+        Ok(checkpoints) => Ok(Some(checkpoints)),
+        Err(Errno::NOENT) => Ok(None),
         Err(Errno::LOOP | Errno::NOTDIR) => {
             tracing::warn!(path = %store_directory.join(SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME).display(), "skipped the snapshot checkpoints path, which is not a directory");
-            return Ok(None);
+            Ok(None)
         }
-        Err(error) => return Err(error.into()),
-    };
-    let device = fstat(&checkpoints)?.st_dev;
-    if device != fstat(store)?.st_dev {
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Reads the device of `checkpoints` and of the store directory `store` with `read_device`.
+///
+/// Returns the device when both match, `None` when they differ, or the read error.
+fn device_on_store_device(
+    store: &OwnedFd,
+    checkpoints: &OwnedFd,
+    store_directory: &Path,
+    read_device: &dyn Fn(&OwnedFd) -> io::Result<Dev>,
+) -> io::Result<Option<Dev>> {
+    let device = read_device(checkpoints)?;
+    if device != read_device(store)? {
         tracing::warn!(path = %store_directory.join(SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME).display(), "skipped the snapshot checkpoints directory, which is another file system");
         return Ok(None);
     }
-    Ok(Some((checkpoints, device)))
+    Ok(Some(device))
+}
+
+/// Returns the device of the open file `file`, or the `fstat` error.
+fn read_device(file: &OwnedFd) -> io::Result<Dev> {
+    Ok(fstat(file)?.st_dev)
 }
 
 /// Removes checkpoint `name` of the checkpoints directory of `store_directory`.
