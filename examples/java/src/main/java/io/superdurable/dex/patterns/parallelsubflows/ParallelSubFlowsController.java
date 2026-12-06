@@ -72,10 +72,10 @@ public final class ParallelSubFlowsController {
 
     @GetMapping("/start/submit")
     ResponseEntity<String> startSubmit(@RequestParam final String workflowId) {
-        return start(
+        return ResponseEntity.ok(client.startFlow(
                 submit,
                 workflowId,
-                new SubmitRequestInput("one", new String[] {"parallel-parent-0", "parallel-parent-1"}));
+                new SubmitRequestInput("one", new String[] {"parallel-parent-0", "parallel-parent-1"})));
     }
 
     private <T> ResponseEntity<String> start(

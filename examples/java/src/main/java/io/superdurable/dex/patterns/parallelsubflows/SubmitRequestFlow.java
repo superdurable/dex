@@ -18,14 +18,18 @@ import io.superdurable.dex.StartFlowOptions;
 import io.superdurable.dex.Step;
 import io.superdurable.dex.StepDecision;
 import io.superdurable.dex.StepList;
+import io.superdurable.dex.Timer;
+import io.superdurable.dex.Wait;
 import io.superdurable.dex.exceptions.FlowNotActiveOrNotFoundException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 
 @Component
 public final class SubmitRequestFlow implements Flow<SubmitRequestInput> {
+    private static final Duration ADMISSION_INTERVAL = Duration.ofSeconds(30);
     private final SubmitStep submitStep;
 
     public SubmitRequestFlow(
@@ -56,13 +60,22 @@ public final class SubmitRequestFlow implements Flow<SubmitRequestInput> {
         }
 
         @Override
+        public Wait waitFor(final Context context, final SubmitRequestInput input) {
+            if (!input.waitForCapacity) {
+                return Wait.skipImmediately();
+            }
+            return Wait.until(Timer.byDuration(ADMISSION_INTERVAL));
+        }
+
+        @Override
         public StepDecision execute(final Context context, final SubmitRequestInput input) {
             if (input.parentIds.length == 0) {
                 throw new IllegalArgumentException("at least one parent Flow ID is required");
             }
             final String parentId = input.parentIds[partition(input.request, input.parentIds.length)];
             if (!enqueueRequest(parentId, input.request)) {
-                throw new IllegalStateException("parent " + parentId + " rejected the request");
+                return StepDecision.goTo(
+                        SubmitStep.class, new SubmitRequestInput(input.request, input.parentIds, true));
             }
             return StepDecision.gracefulComplete(parentId);
         }

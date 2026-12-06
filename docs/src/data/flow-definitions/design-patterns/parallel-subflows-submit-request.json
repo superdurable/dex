@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "generatedAt": "2026-11-10T21:14:31Z",
+  "generatedAt": "2026-12-06T07:43:04Z",
   "valid": true,
   "source": {
     "language": "python",
@@ -10,23 +10,54 @@
     "name": "SubmitRequestFlow",
     "startStepId": "step:SubmitStep",
     "span": {
-      "startLine": 91,
+      "startLine": 108,
       "startColumn": 1,
-      "endLine": 100,
+      "endLine": 117,
       "endColumn": 48
     }
   },
   "nodes": [
     {
-      "id": "decision:step:SubmitStep:62:16",
-      "kind": "decision",
-      "name": "gracefulComplete",
+      "id": "decision-dispatch:step:SubmitStep",
+      "kind": "decision_dispatch",
+      "name": "Decision",
       "parentId": "step:SubmitStep",
       "phase": "execute",
       "span": {
-        "startLine": 62,
+        "startLine": 68,
+        "startColumn": 5,
+        "endLine": 79,
+        "endColumn": 44
+      }
+    },
+    {
+      "id": "decision:step:SubmitStep:78:20",
+      "kind": "decision",
+      "name": "goTo",
+      "parentId": "step:SubmitStep",
+      "condition": "not accepted",
+      "phase": "execute",
+      "span": {
+        "startLine": 78,
+        "startColumn": 20,
+        "endLine": 78,
+        "endColumn": 77
+      },
+      "decision": {
+        "type": "goTo"
+      }
+    },
+    {
+      "id": "decision:step:SubmitStep:79:16",
+      "kind": "decision",
+      "name": "gracefulComplete",
+      "parentId": "step:SubmitStep",
+      "condition": "not (not accepted)",
+      "phase": "execute",
+      "span": {
+        "startLine": 79,
         "startColumn": 16,
-        "endLine": 62,
+        "endLine": 79,
         "endColumn": 44
       },
       "decision": {
@@ -37,29 +68,104 @@
       "id": "step:SubmitStep",
       "kind": "step",
       "name": "SubmitStep",
-      "phase": "execute",
+      "phase": "wait_for+execute",
       "start": true,
       "span": {
-        "startLine": 100,
+        "startLine": 117,
         "startColumn": 36,
-        "endLine": 100,
+        "endLine": 117,
         "endColumn": 47
       },
       "metadata": {
-        "explanation": "Pick a parent Flow by partition and queue the request on it."
+        "explanation": "Submit to the chosen parent Flow and wait for a Timer before trying again if its buffer is full."
+      }
+    },
+    {
+      "id": "wait-dispatch:SubmitStep",
+      "kind": "wait_dispatch",
+      "name": "WaitFor",
+      "parentId": "step:SubmitStep",
+      "phase": "wait_for",
+      "span": {
+        "startLine": 61,
+        "startColumn": 5,
+        "endLine": 66,
+        "endColumn": 10
+      }
+    },
+    {
+      "id": "wait:SubmitStep:63:20:0",
+      "kind": "wait",
+      "name": "skipWaitImmediately",
+      "parentId": "step:SubmitStep",
+      "condition": "not input.wait_for_capacity",
+      "phase": "wait_for",
+      "span": {
+        "startLine": 63,
+        "startColumn": 20,
+        "endLine": 63,
+        "endColumn": 43
+      },
+      "wait": {
+        "type": "skipWaitImmediately",
+        "conditions": []
+      }
+    },
+    {
+      "id": "wait:SubmitStep:64:16:1",
+      "kind": "wait",
+      "name": "until",
+      "parentId": "step:SubmitStep",
+      "condition": "not (not input.wait_for_capacity)",
+      "phase": "wait_for",
+      "span": {
+        "startLine": 64,
+        "startColumn": 16,
+        "endLine": 66,
+        "endColumn": 10
+      },
+      "wait": {
+        "type": "until",
+        "conditions": [
+          {
+            "kind": "timer",
+            "label": "ADMISSION_INTERVAL timer",
+            "expression": "ADMISSION_INTERVAL",
+            "span": {
+              "startLine": 65,
+              "startColumn": 13,
+              "endLine": 65,
+              "endColumn": 83
+            }
+          }
+        ]
       }
     }
   ],
-  "edges": [],
+  "edges": [
+    {
+      "id": "edge:0001",
+      "kind": "transition",
+      "from": "decision:step:SubmitStep:78:20",
+      "to": "step:SubmitStep",
+      "label": "go_to",
+      "span": {
+        "startLine": 78,
+        "startColumn": 20,
+        "endLine": 78,
+        "endColumn": 77
+      }
+    }
+  ],
   "diagnostics": [
     {
       "severity": "warning",
       "code": "start_input_unresolved",
       "message": "Start Step SubmitStep input cannot drive a form: type SubmitRequestInput cannot be resolved in this file",
       "span": {
-        "startLine": 52,
+        "startLine": 69,
         "startColumn": 45,
-        "endLine": 52,
+        "endLine": 69,
         "endColumn": 63
       }
     }

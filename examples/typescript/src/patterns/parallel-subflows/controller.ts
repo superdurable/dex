@@ -57,7 +57,7 @@ export function createParallelSubFlowsRouter(client: Client): Router {
   });
   router.get("/start/submit", async (request, response) => {
     response.send(
-      await start(client, submitRequestFlow, request, {
+      await client.startFlow(submitRequestFlow, String(request.query.workflowId ?? ""), {
         request: "one",
         parentIds: ["parallel-parent-0", "parallel-parent-1"],
       }),

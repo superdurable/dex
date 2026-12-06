@@ -19,11 +19,17 @@ package io.superdurable.dex.patterns.parallelsubflows;
 public final class SubmitRequestInput {
     public String request;
     public String[] parentIds;
+    public boolean waitForCapacity;
 
     public SubmitRequestInput() {}
 
     public SubmitRequestInput(final String request, final String[] parentIds) {
+        this(request, parentIds, false);
+    }
+
+    SubmitRequestInput(final String request, final String[] parentIds, final boolean waitForCapacity) {
         this.request = request;
         this.parentIds = parentIds;
+        this.waitForCapacity = waitForCapacity;
     }
 }

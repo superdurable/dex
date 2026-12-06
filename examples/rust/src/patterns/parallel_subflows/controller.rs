@@ -129,6 +129,7 @@ async fn start_submit(
                 "parallel-parent-0".to_string(),
                 "parallel-parent-1".to_string(),
             ],
+            wait_for_capacity: false,
         },
     )
     .await

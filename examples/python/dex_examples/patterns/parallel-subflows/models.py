@@ -28,3 +28,4 @@ class ParentInput:
 class SubmitRequestInput:
     request: str
     parent_ids: list[str]
+    wait_for_capacity: bool = False

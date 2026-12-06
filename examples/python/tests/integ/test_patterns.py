@@ -26,7 +26,14 @@ from dex_examples.patterns.entity_store.user_profile import (
     UserProfileMetadata,
 )
 from dex_examples.patterns.entity_store.user_profile_flow import STORE_NAME
-from dex_examples.patterns.parallel_subflows.models import ParentInput
+from dex_examples.patterns.parallel_subflows.models import (
+    MAX_BUFFERED_REQUESTS,
+    ParentInput,
+    SubmitRequestInput,
+)
+from dex_examples.patterns.parallel_subflows.submit_request_flow import (
+    ADMISSION_TIMER_ID,
+)
 from dex_examples.patterns.fail_fast.expense_reimbursement_flow import (
     PAYOUT_OUTCOME,
     ExpenseClaim,
@@ -55,16 +62,21 @@ from tests.integ.conftest import (
 )
 
 from dex import (
+    ActiveStepExecutionPhase,
     AsyncClient,
+    AsyncContext,
     Context,
     DexServiceError,
     FlowConfig,
     FlowStatus,
+    RetryPolicy,
     StartFlowOptions,
     StepDecision,
     StepExecutionId,
+    StepOptions,
     TimerId,
     WaitForStepCompletionOptions,
+    graceful_complete,
 )
 
 pytestmark = pytest.mark.integ
@@ -460,6 +472,116 @@ async def test_short_lived_parallel_subflows(
     )
     result = await client.wait_for_flow(flow_id, LONG_WAIT_TIMEOUT)
     assert result.status == FlowStatus.COMPLETED
+
+
+async def test_back_pressure_queues_submission_after_retry_budget(
+    app: ExampleApp,
+    client: AsyncClient,
+    new_flow_id: Callable[[str], str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    parent_flow = app.short_live_subflows
+    submit_flow = app.submit_subflow_request
+    parent_id = new_flow_id("back-pressure-parent")
+    submit_id = new_flow_id("back-pressure-submit")
+    children = _BackPressureChildren()
+    monkeypatch.setattr(app.parallel_subflow_child.do_work, "execute", children.execute)
+
+    # Scale the four-hour retry budget down for this test.
+    monkeypatch.setattr(
+        submit_flow.submit,
+        "get_step_options",
+        lambda: StepOptions(
+            execute_retry=RetryPolicy(
+                initial_interval=timedelta(seconds=2),
+                total_duration=timedelta(seconds=1),
+            ),
+        ),
+    )
+    await client.start_flow(
+        parent_flow,
+        parent_id,
+        ParentInput(
+            ["first", "second"] + ["buffered"] * (MAX_BUFFERED_REQUESTS - 1),
+            concurrency=1,
+        ),
+        start_options(),
+    )
+    try:
+        await asyncio.wait_for(
+            children.first_started.wait(), WAIT_TIMEOUT.total_seconds()
+        )
+        assert not await client.invoke_rpc(parent_flow.send_request, parent_id, "probe")
+        await client.start_flow(
+            submit_flow, submit_id, SubmitRequestInput("submitted", [parent_id])
+        )
+
+        submit_step_type = submit_flow.submit.get_step_type()
+        await wait_until(
+            "the first admission Timer",
+            lambda: _admission_waiting(client, submit_id, submit_step_type, 2),
+        )
+        next_admission = StepExecutionId(submit_step_type, 3)
+        await wait_until(
+            "the second admission Timer after the first one fires on a full buffer",
+            lambda: _admission_waiting(client, submit_id, submit_step_type, 3),
+        )
+        assert not await client.invoke_rpc(parent_flow.send_request, parent_id, "probe")
+
+        children.finish_first.set()
+        await asyncio.wait_for(
+            children.second_started.wait(), WAIT_TIMEOUT.total_seconds()
+        )
+        await client.skip_timer(
+            submit_id, next_admission, TimerId(condition_id=ADMISSION_TIMER_ID)
+        )
+        result = await client.wait_for_flow(submit_id, WAIT_TIMEOUT)
+        assert result.status is FlowStatus.COMPLETED
+        assert result.single_output(str) == parent_id
+    finally:
+        children.finish_first.set()
+        children.finish_second.set()
+
+    await asyncio.wait_for(
+        children.submitted_started.wait(), LONG_WAIT_TIMEOUT.total_seconds()
+    )
+
+
+async def _admission_waiting(
+    client: AsyncClient, flow_id: str, step_type: str, execution_number: int
+) -> bool:
+    state = await client.get_flow_state(flow_id)
+    return any(
+        step.step_type == step_type
+        and step.execution_number == execution_number
+        and step.phase is ActiveStepExecutionPhase.WAITING
+        and step.last_failure is None
+        for step in state.active_step_executions
+    )
+
+
+class _BackPressureChildren:
+    def __init__(self) -> None:
+        self.first_started = asyncio.Event()
+        self.finish_first = asyncio.Event()
+        self.second_started = asyncio.Event()
+        self.finish_second = asyncio.Event()
+        self.submitted_started = asyncio.Event()
+
+    async def execute(self, context: AsyncContext, request: str) -> StepDecision:
+        if request == "first":
+            self.first_started.set()
+            await asyncio.wait_for(
+                self.finish_first.wait(), LONG_WAIT_TIMEOUT.total_seconds()
+            )
+        if request == "second":
+            self.second_started.set()
+            await asyncio.wait_for(
+                self.finish_second.wait(), LONG_WAIT_TIMEOUT.total_seconds()
+            )
+        if request == "submitted":
+            self.submitted_started.set()
+        return graceful_complete(request)
 
 
 async def test_entity_store_profile_lifecycle(

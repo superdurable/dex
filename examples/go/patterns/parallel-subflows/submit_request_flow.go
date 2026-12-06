@@ -24,9 +24,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/superdurable/dex/sdk-go/dex"
 )
+
+const admissionInterval = 30 * time.Second
 
 type SubmitRequestFlow struct {
 	dex.FlowDefaults
@@ -52,12 +55,19 @@ func (*SubmitRequestFlow) GetPersistenceSchema() dex.PersistenceSchema {
 }
 
 type submitStep struct {
-	dex.StepDefaultsNoWaitFor[SubmitRequestInput]
+	dex.StepDefaults
 	getClient  func() *dex.Client
 	parentFlow *AdvancedShortLiveParentFlow
 }
 
 func (submitStep) GetStepType() string { return "Submit" }
+
+func (submitStep) WaitFor(_ dex.Context, input SubmitRequestInput) (*dex.Wait, error) {
+	if !input.WaitForCapacity {
+		return dex.SkipWaitImmediately(), nil
+	}
+	return dex.Until(dex.Timer(admissionInterval)), nil
+}
 
 func (step submitStep) Execute(_ dex.Context, input SubmitRequestInput) (*dex.StepDecision, error) {
 	if len(input.ParentIDs) == 0 {
@@ -75,7 +85,8 @@ func (step submitStep) Execute(_ dex.Context, input SubmitRequestInput) (*dex.St
 		return nil, err
 	}
 	if !accepted {
-		return nil, fmt.Errorf("parent %s rejected the request", parentID)
+		input.WaitForCapacity = true
+		return dex.GoTo(submitStep{}, input), nil
 	}
 	return dex.GracefulComplete(parentID), nil
 }
