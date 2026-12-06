@@ -355,8 +355,19 @@ class PullWorkerRuntime:
         await self._outbound_channel_close_attempted.wait()
         channel = self._unclosed_outbound_channel
         if channel is not None:
+            await self._cancel_remaining_streams()
             await channel.close(grace=None)
             self._unclosed_outbound_channel = None
+
+    async def _cancel_remaining_streams(self) -> None:
+        # A failed close may leave calls open; end them before closing again.
+        streams = tuple(self._streams)
+        for stream in streams:
+            stream.close()
+            stream.cancel_handler()
+        await asyncio.gather(
+            *(stream.run_task for stream in streams), return_exceptions=True
+        )
 
     @property
     def has_unclosed_outbound_channel(self) -> bool:
