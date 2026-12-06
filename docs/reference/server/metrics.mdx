@@ -127,7 +127,11 @@ correct while that lag is shorter than 10 minutes. See
 | **dexzd_recovery_last_duration_seconds** | gauge | none | **advanced** |
 | **dexzd_recovery_last_replayed_bytes** | gauge, uncompressed command bytes | none | **verbose** |
 | **dexzd_startup_read_retries_total** | counter, transient startup reads retried | none | **verbose** |
-| **dexzd_local_storage_bytes** | gauge, local SST and WAL bytes | none | **advanced** |
+| **dexzd_local_storage_bytes** | gauge, local RocksDB file bytes | none | **advanced** |
+
+Changed in 0.1.40. **dexzd_local_storage_bytes** includes RocksDB blob files
+(`.blob`) alongside SST (`.sst`) and write-ahead log (`.log`) files. Each
+sample skips files that disappear during the scan.
 
 ### Timers, matching, and Workers {#catalog-matching}
 
