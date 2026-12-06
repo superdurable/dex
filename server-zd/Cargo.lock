@@ -1362,6 +1362,7 @@ dependencies = [
  "prometheus-client",
  "rustix",
  "serde",
+ "tempfile",
  "tracing",
 ]
 
