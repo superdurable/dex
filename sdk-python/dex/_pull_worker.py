@@ -58,6 +58,15 @@ from dex.runtime_errors import BlobMessageTooLargeError
 from dex.worker_options import PullWorkerOptions
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def is_failed_attempt(attempt: asyncio.Future[None]) -> bool:
+    """Return whether a finished attempt was canceled or raised; marks its exception retrieved."""
+    if not attempt.done():
+        return False
+    return attempt.cancelled() or attempt.exception() is not None
+
+
 _UNKNOWN_TASK_PAYLOAD_SCOPE = PayloadScope(PayloadContext("", ""))
 _GRPC_AIO_EOF = getattr(grpc.aio, "EOF")
 _BUSY_PULL_STREAM_KEEPALIVE_SECONDS = 20
@@ -190,7 +199,7 @@ class PullWorkerRuntime:
         self._started = threading.Event()
         self._wake: asyncio.Event | None = None
         self._stop_completed: asyncio.Event | None = None
-        self._has_stop_drain_started = False
+        self._stop_drain_task: asyncio.Future[None] | None = None
         self._outbound_channel_close_attempted: asyncio.Event | None = None
         self._unclosed_outbound_channel: grpc.aio.Channel | None = None
         self._stop_drain_deadline: float | None = None
@@ -339,12 +348,16 @@ class PullWorkerRuntime:
         )
         if failure is None:
             return True
-        self._permanent_error = RuntimeError(failure)
-        self.registration.record_fatal_error(self._permanent_error)
-        self._slot_streams.stop_shrink_window()
+        permanent_error = RuntimeError(failure)
+        self.registration.record_fatal_error(permanent_error)
+        self.stop_after_permanent_error(permanent_error)
+        return False
+
+    def stop_after_permanent_error(self, permanent_error: RuntimeError) -> None:
+        """Refuse new tasks at once and drain in the background; ``run`` raises the error."""
+        self._permanent_error = permanent_error
         self.stop_accepting_tasks()
         self._rejection_stop_task = asyncio.create_task(self.stop())
-        return False
 
     def _stream_done(self, stream: PullStream, completed: asyncio.Task[None]) -> None:
         self._slot_streams.abandon_slot_attempt(stream)
@@ -390,55 +403,65 @@ class PullWorkerRuntime:
         self.signal()
 
     async def stop(self) -> None:
+        """Refuse new tasks, then wait for the shared drain of every stream.
+
+        Concurrent calls share one drain attempt. A failed or canceled attempt
+        is retried by the next call with the original deadlines.
+        """
         self.stop_accepting_tasks()
+        drain = self._stop_drain_task
+        if drain is None or is_failed_attempt(drain):
+            drain = asyncio.ensure_future(self._drain_stopped_streams())
+            drain.add_done_callback(self._finish_stop_drain_attempt)
+            self._stop_drain_task = drain
+        await drain
+
+    def _finish_stop_drain_attempt(self, attempt: asyncio.Future[None]) -> None:
+        if is_failed_attempt(attempt) and self._stop_drain_task is attempt:
+            self._stop_drain_task = None
+
+    async def _drain_stopped_streams(self) -> None:
         stop_completed = self._stop_completed
         if stop_completed is None:
             raise RuntimeError("pull Worker Stop did not start")
-        if self._has_stop_drain_started:
-            await stop_completed.wait()
-            return
-        self._has_stop_drain_started = True
-        try:
+        for stream in tuple(self._streams):
+            stream.drain()
+        self.signal()
+        active = [
+            stream.handler_task for stream in self._streams if stream.handler_task
+        ]
+        pending: set[asyncio.Task[None]] = set()
+        if active:
+            _, pending = await asyncio.wait(
+                active, timeout=self._remaining_stop_drain_time()
+            )
             for stream in tuple(self._streams):
-                stream.drain()
-            self.signal()
-            active = [
-                stream.handler_task for stream in self._streams if stream.handler_task
-            ]
-            pending: set[asyncio.Task[None]] = set()
-            if active:
-                _, pending = await asyncio.wait(
-                    active, timeout=self._remaining_stop_drain_time()
-                )
-                for stream in tuple(self._streams):
-                    if (
-                        stream.handler_task in pending
-                        and not stream.has_unconfirmed_final_output
-                    ):
-                        stream.close()
-                        stream.cancel_handler()
-            stream_tasks = [stream.run_task for stream in tuple(self._streams)]
-            if stream_tasks:
-                await asyncio.wait(
-                    stream_tasks, timeout=self._remaining_stop_drain_time()
-                )
-                for stream in tuple(self._streams):
-                    if (
-                        not stream.run_task.done()
-                        and not stream.has_unconfirmed_final_output
-                    ):
-                        stream.close()
-                await asyncio.wait(
-                    stream_tasks, timeout=self._remaining_final_output_flush_time()
-                )
-                for stream in tuple(self._streams):
-                    if not stream.run_task.done():
-                        stream.close()
-                        stream.cancel_handler()
-                await asyncio.gather(*stream_tasks, return_exceptions=True)
-            await asyncio.gather(*pending, return_exceptions=True)
-        finally:
-            stop_completed.set()
+                if (
+                    stream.handler_task in pending
+                    and not stream.has_unconfirmed_final_output
+                ):
+                    stream.close()
+                    stream.cancel_handler()
+        stream_tasks = [stream.run_task for stream in tuple(self._streams)]
+        if stream_tasks:
+            await asyncio.wait(stream_tasks, timeout=self._remaining_stop_drain_time())
+            for stream in tuple(self._streams):
+                if (
+                    not stream.run_task.done()
+                    and not stream.has_unconfirmed_final_output
+                ):
+                    stream.close()
+            await asyncio.wait(
+                stream_tasks, timeout=self._remaining_final_output_flush_time()
+            )
+            for stream in tuple(self._streams):
+                if not stream.run_task.done():
+                    stream.close()
+                    stream.cancel_handler()
+            await asyncio.gather(*stream_tasks, return_exceptions=True)
+        await asyncio.gather(*pending, return_exceptions=True)
+        # Set only after a complete drain, so run waits for a retried drain.
+        stop_completed.set()
 
     def _remaining_final_output_flush_time(self) -> float:
         if self._final_output_flush_deadline is None:
@@ -668,8 +691,7 @@ class PullStream:
             and self.runtime._stop_on_permanent_stream_rejection
             and self.runtime._permanent_error is None
         ):
-            self.runtime._permanent_error = rejection
-            self.runtime._rejection_stop_task = asyncio.create_task(self.runtime.stop())
+            self.runtime.stop_after_permanent_error(rejection)
         return is_soft_rejection
 
     async def _poll(self) -> bool:

@@ -24,7 +24,11 @@ from dex._flow_definition_upload import (
     upload_worker_flow_definitions_async,
 )
 from dex._flow_service_tls import flow_service_transport
-from dex._pull_worker import PullWorkerRuntime, resolve_app_worker_id
+from dex._pull_worker import (
+    PullWorkerRuntime,
+    is_failed_attempt,
+    resolve_app_worker_id,
+)
 from dex._server_protocol import (
     NegotiatedServerProtocol,
     negotiate_server_protocol,
@@ -144,7 +148,7 @@ class AsyncWorker:
         )
         self._stopped = asyncio.Event()
         self._upload_task: asyncio.Future[None] | None = None
-        self._shutdown_task: asyncio.Task[None] | None = None
+        self._shutdown_task: asyncio.Future[None] | None = None
         self._close_requested = False
         self._is_flow_channel_closed = False
 
@@ -456,10 +460,12 @@ class AsyncWorker:
         self._state = "stopping"
         if self._upload_task is not None:
             self._upload_task.cancel()
-        if self._shutdown_task is None:
-            self._shutdown_task = asyncio.ensure_future(self._release_resources())
-            self._shutdown_task.add_done_callback(self._finish_shutdown_attempt)
-        await asyncio.shield(self._shutdown_task)
+        shutdown = self._shutdown_task
+        if shutdown is None or is_failed_attempt(shutdown):
+            shutdown = asyncio.ensure_future(self._release_resources())
+            shutdown.add_done_callback(self._finish_shutdown_attempt)
+            self._shutdown_task = shutdown
+        await asyncio.shield(shutdown)
 
     async def _release_resources(self) -> None:
         try:
@@ -487,8 +493,7 @@ class AsyncWorker:
             _LOGGER.warning("cannot close the Worker channel", exc_info=True)
 
     def _finish_shutdown_attempt(self, attempt: asyncio.Future[None]) -> None:
-        # Reading the exception marks it retrieved; the next call starts a retry.
-        if attempt.cancelled() or attempt.exception() is not None:
+        if is_failed_attempt(attempt) and self._shutdown_task is attempt:
             self._shutdown_task = None
 
     async def close(self) -> None:

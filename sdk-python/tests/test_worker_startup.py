@@ -514,11 +514,13 @@ async def _worker_with_pending_startup_rpc(
         yield worker, worker_task, service
     finally:
         service.release_rpc.set()
-        await worker.close()
-        if not worker_task.done():
-            worker_task.cancel()
-        await asyncio.gather(worker_task, return_exceptions=True)
-        server.stop(grace=None).wait(timeout=5)
+        try:
+            await asyncio.wait_for(worker.close(), timeout=10)
+        finally:
+            try:
+                await _cancel_and_collect(worker_task)
+            finally:
+                server.stop(grace=None).wait(timeout=5)
 
 
 @pytest.mark.parametrize("rpc_name", ["GetServerInfo", "SyncAttributeIndexes"])
@@ -699,8 +701,10 @@ async def _registered_async_worker(
         try:
             await asyncio.wait_for(worker.close(), timeout=10)
         finally:
-            await _cancel_and_collect(worker_task)
-            server.stop(grace=None).wait(timeout=5)
+            try:
+                await _cancel_and_collect(worker_task)
+            finally:
+                server.stop(grace=None).wait(timeout=5)
 
 
 def test_async_worker_refuses_ready_task_once_stop_is_called(
@@ -719,7 +723,9 @@ async def _async_worker_refuses_ready_task_once_stop_is_called(
         asyncio.get_running_loop().call_soon(
             lambda: accepted.append(worker._pull.accept_task())
         )
-        await asyncio.wait_for(worker.stop(), timeout=10)
+        # wait_for would run stop in another task on Python 3.11, after the callback.
+        async with asyncio.timeout(10):
+            await worker.stop()
         assert accepted == [False]
         assert worker._state == "stopped"
 
@@ -831,6 +837,10 @@ async def _async_worker_retries_failed_channel_close(
         assert not worker._stopped.is_set()
         assert worker._shutdown_task is None
 
+        # A failed attempt whose done callback has not run yet must not be reused.
+        stale_attempt: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        stale_attempt.set_exception(RuntimeError("stale shutdown failure"))
+        worker._shutdown_task = stale_attempt
         await asyncio.wait_for(worker.close(), timeout=5)
         await asyncio.wait_for(worker_task, timeout=5)
         assert worker._state == "closed"

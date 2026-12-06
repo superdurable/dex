@@ -895,6 +895,61 @@ async def _stop_forces_async_handler_after_drain_timeout() -> None:
     assert "done_writing" not in call.operations
 
 
+def test_stop_retries_drain_interrupted_by_cancellation() -> None:
+    asyncio.run(_stop_retries_drain_interrupted_by_cancellation())
+
+
+async def _stop_retries_drain_interrupted_by_cancellation() -> None:
+    dispatcher = BlockingDispatcher()
+    call = DelayedEofCall(
+        [
+            pb.PollWorkerTaskResponse(registered=pb.PollWorkerTaskRegistered()),
+            pb.PollWorkerTaskResponse(
+                task=pb.PollWorkerTask(task_id="task", rpc=pb.InvokeWorkerRPCRequest())
+            ),
+        ]
+    )
+    runtime = PullWorkerRuntime(
+        Registry([]),
+        dispatcher,
+        PullWorkerOptions(
+            max_concurrent_tasks=1,
+            app_worker_id="stop-retry-worker",
+            stop_drain_timeout=timedelta(milliseconds=100),
+        ),
+        "localhost:8801",
+        None,
+    )
+    runtime._stopping = asyncio.Event()
+    stream = PullStream(
+        runtime, FakeStub(cast(FakeCall, call)), pb.POLL_WORKER_SLOT_KIND_STEP_AND_RPC
+    )
+    stream.run_task = asyncio.create_task(_poll_until_closed(stream))
+    runtime._streams.add(stream)
+    try:
+        await asyncio.wait_for(dispatcher.started.wait(), timeout=1)
+        interrupted = asyncio.create_task(runtime.stop())
+        await asyncio.sleep(0.01)
+        interrupted.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await interrupted
+        assert runtime._stop_completed is not None
+        assert not runtime._stop_completed.is_set()
+        assert not dispatcher.canceled.is_set()
+
+        await asyncio.wait_for(runtime.stop(), timeout=2)
+        assert dispatcher.canceled.is_set()
+        assert call.is_closed
+        assert runtime._stop_completed.is_set()
+    finally:
+        dispatcher.gate.set()
+        if not stream.run_task.done():
+            stream.run_task.cancel()
+        await asyncio.wait_for(
+            asyncio.gather(stream.run_task, return_exceptions=True), timeout=2
+        )
+
+
 class FakeRpcError(grpc.RpcError):
     def __init__(self, status: grpc.StatusCode) -> None:
         self.status = status
