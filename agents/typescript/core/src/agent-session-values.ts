@@ -1717,7 +1717,7 @@ export const omittedOutputToolResult =
   "Do not repeat the call.";
 
 /**
- * Returns the model-visible result text of a `succeeded` record, or `null` or `undefined` when there is none.
+ * Returns the verified model-visible result text of a final record, or `null` or `undefined` when there is none.
  * {@link buildToolCallNote} and {@link buildTurnFailureNote} take it.
  * @since 0.6.20
  */
@@ -1796,11 +1796,13 @@ export const toolCallSkippedAfterWriteDetail = "an earlier write of this turn di
  * Without a describer, or when it returns `null`, the line ends with {@link omittedOutputToolResult} instead of
  * `charged 5`.
  *
- * The note shows only what the model may see. A `succeeded` record shows the text
- * `describeModelVisibleToolOutput` returns for it, the runner's model-visible result. Without that
- * text it shows {@link omittedOutputToolResult}, never the raw output, because the output may hold
- * what the application keeps from the model. Every other record shows
- * {@link describeToolCallOutcome}: the failure, the rejection, or the unknown outcome.
+ * The note shows only what the model may see. Each record shows the text
+ * `describeModelVisibleToolOutput` returns for it, the runner's verified model-visible result.
+ * Without that text, a `succeeded` record shows {@link omittedOutputToolResult}, never the raw
+ * output, because the output may hold what the application keeps from the model, and every other
+ * record shows {@link describeToolCallOutcome}: the failure, the rejection, or the unknown outcome.
+ * Unlike that function, the note treats an empty error or rejection message as missing, as the Go
+ * and Python cores do, so all three build the same bytes.
  *
  * An outcome longer than {@link toolCallNoteMaxOutputBytes} UTF-8 bytes keeps its longest prefix of
  * whole code points within that budget, followed by {@link toolCallNoteTruncationMarker}. The note
@@ -1818,10 +1820,10 @@ export const toolCallSkippedAfterWriteDetail = "an earlier write of this turn di
  * `describeModelVisibleToolOutput`, or {@link omittedOutputToolResult}, instead of its raw output.
  *
  * @param toolCalls - Final records of the failed turn; they are listed in `deferralOrder`.
- * @param describeModelVisibleToolOutput - Returns the model-visible result text of a `succeeded`
+ * @param describeModelVisibleToolOutput - Returns the verified model-visible result text of a final
  * record, or `null` or `undefined` when there is none, such as
  * {@link AgentFrameworkRunner.describeModelVisibleToolOutput}. Without it, every `succeeded` record
- * shows {@link omittedOutputToolResult}.
+ * shows {@link omittedOutputToolResult} and every other record its outcome text.
  * @returns {@link turnFailureNoteHeader}, one `- <toolName> <arguments> -> <status>: <outcome>` line
  * per record, with the outcome chosen and cut as above, and {@link turnFailureNoteFooter}, joined
  * with newlines.
@@ -1867,16 +1869,29 @@ export function buildToolCallNote(
   return lines.join("\n");
 }
 
-/** The model-visible outcome a note shows for one final record. */
+/** The runner's verified model-visible outcome of one final record, or else the note's fallback outcome. */
 function describeNoteOutcome(
   toolCall: AgentToolCall | AgentToolCallRecord,
   describeModelVisibleToolOutput: ModelVisibleToolOutputDescriber | undefined,
 ): string {
-  if (toolCall.status !== "succeeded") {
-    return describeToolCallOutcome(toolCall);
-  }
+  const fallback = describeNoteFallbackOutcome(toolCall);
   const modelVisibleOutput: unknown = describeModelVisibleToolOutput?.(toolCall);
-  return typeof modelVisibleOutput === "string" ? modelVisibleOutput : omittedOutputToolResult;
+  return typeof modelVisibleOutput === "string" ? modelVisibleOutput : fallback;
+}
+
+/** The placeholder for a succeeded record, else its outcome text, alike in every core. */
+function describeNoteFallbackOutcome(toolCall: AgentToolCall | AgentToolCallRecord): string {
+  switch (toolCall.status) {
+    case "succeeded":
+      return omittedOutputToolResult;
+    // The Go and Python cores treat an empty message as missing.
+    case "failed":
+      return `The tool call failed: ${toolCall.error || "unknown error"}`;
+    case "rejected":
+      return toolCall.rejectionMessage || defaultRejectionToolResult;
+    default:
+      return describeToolCallOutcome(toolCall);
+  }
 }
 
 /** The well-formed outcome, cut to the note budget with the marker when longer. */

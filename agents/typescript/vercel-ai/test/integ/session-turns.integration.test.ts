@@ -16,7 +16,12 @@ import { SpanKind } from "@opentelemetry/api";
 import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { hasToolCall, isStepCount, type ModelMessage } from "ai";
 
-import { messageSequenceKey, outcomeUnknownThrownErrorToolResult, type AgentMessage } from "@superdurable/dex-agents";
+import {
+  messageSequenceKey,
+  omittedOutputToolResult,
+  outcomeUnknownThrownErrorToolResult,
+  type AgentMessage,
+} from "@superdurable/dex-agents";
 import {
   AgentSessionTestClient,
   AgentTestEnvironment,
@@ -539,10 +544,10 @@ describe("Vercel AI SDK agent sessions in Step mode with an in-process Worker", 
 
     const failedSnapshot = await sessions.getAgentSnapshot(sessionId);
     assert.deepEqual(failedSnapshot.toolCalls, []);
+    // Model middleware may change tool results but not a note, so the note never copies an output.
     const expectedNote =
       "[Dex] The previous turn failed after these tool calls ran:\n" +
-      '- send_email {"requested_by":"call send_email then fail"} -> succeeded: ' +
-      `{"delivered":true,"idempotency_key":"${sessionId}/turn-1/call-1-send_email"}\n` +
+      `- send_email {"requested_by":"call send_email then fail"} -> succeeded: ${omittedOutputToolResult}\n` +
       "Do not repeat these tool calls unless the user asks again.";
     const sendEmailOutput = `{"delivered":true,"idempotency_key":"${sessionId}/turn-1/call-1-send_email"}`;
     assert.deepEqual(failedSnapshot.messages.map(describeMessage), [

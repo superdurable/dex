@@ -51,6 +51,7 @@ from dex_agents import (
     CONTEXT_SUMMARY_INSTRUCTIONS,
     DEFAULT_AGENT_EVENTS_CAPACITY_BYTES,
     DEFAULT_RETAINED_MESSAGE_LIMIT,
+    OMITTED_OUTPUT_TOOL_RESULT,
     OUTCOME_UNKNOWN_TOOL_RESULT,
     AgentFrameworkRunner,
     AgentImageReference,
@@ -298,7 +299,7 @@ class PydanticAIRunner(AgentFrameworkRunner[DeferredToolOutcome], Generic[AgentD
         return self._agent
 
     def describe_model_visible_tool_output(self, tool_call: AgentToolCall) -> str | None:
-        """Return ``None`` for every succeeded call, so tool call notes omit its output.
+        """Return ``None`` for every record, so tool call notes never copy an output.
 
         The agent's history processors and capabilities may change a tool
         return in each model request, and the runner cannot tell which ones
@@ -309,7 +310,7 @@ class PydanticAIRunner(AgentFrameworkRunner[DeferredToolOutcome], Generic[AgentD
         .. versionadded:: 0.6.20
 
         Args:
-            tool_call: A ``SUCCEEDED`` record.
+            tool_call: A final record.
 
         Returns:
             ``None``.
@@ -456,7 +457,12 @@ class PydanticAIRunner(AgentFrameworkRunner[DeferredToolOutcome], Generic[AgentD
         resumed run would have built it: the output with outcome
         ``"success"``, the rejection with ``"denied"``, such as the steering
         or cancellation result, or the failure or unknown outcome with
-        ``"failed"``. A call without a final record gets
+        ``"failed"``. A succeeded call gets ``OMITTED_OUTPUT_TOOL_RESULT``
+        instead of its output, without images, because history processors and
+        capabilities may change a result once before the model reads it, and
+        this method runs none of them. A framework tool's result, such as a
+        tool search's, keeps its content, because the next request needs it.
+        A call without a final record gets
         ``OUTCOME_UNKNOWN_TOOL_RESULT``. The next turn's model then sees what
         ran and its result, and the session stores no note in its place.
 
@@ -466,6 +472,10 @@ class PydanticAIRunner(AgentFrameworkRunner[DeferredToolOutcome], Generic[AgentD
         tests.
 
         .. versionadded:: 0.6.12
+
+        .. versionchanged:: 0.6.20
+           A succeeded call gets ``OMITTED_OUTPUT_TOOL_RESULT`` without images,
+           not its recorded output.
 
         Example:
             >>> messages = runner.build_unfinished_turn_messages(ended_turn)
@@ -1094,7 +1104,8 @@ def _unfinished_tool_return_part(
             timestamp=timestamp,
             outcome="failed",
         )
-    if record.status is ToolCallStatus.SUCCEEDED:
+    if record.status is ToolCallStatus.SUCCEEDED and is_structured_result:
+        # A framework tool's result, such as a tool search's, shapes the next request.
         return ToolReturnPart.narrow_type(
             ToolReturnPart(
                 tool_name=call.tool_name,
@@ -1103,6 +1114,15 @@ def _unfinished_tool_return_part(
                 tool_kind=call.tool_kind,
                 timestamp=timestamp,
             )
+        )
+    if record.status is ToolCallStatus.SUCCEEDED:
+        # History processors and capabilities may change a result once; this runs none of them.
+        return ToolReturnPart(
+            tool_name=call.tool_name,
+            content=OMITTED_OUTPUT_TOOL_RESULT,
+            tool_call_id=call.tool_call_id,
+            tool_kind=call.tool_kind,
+            timestamp=timestamp,
         )
     return ToolReturnPart(
         tool_name=call.tool_name,

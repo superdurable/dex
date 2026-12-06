@@ -61,7 +61,6 @@ func (toolResultRedactingHandler) BeforeModelRewriteState(ctx context.Context, s
 	return ctx, state, nil
 }
 
-// A Handler may hide a tool result from the model but not from a note, so the turn-failure note omits it.
 func TestTurnFailureNoteOmitsToolResultsThatAHandlerMayHide(t *testing.T) {
 	var toolRuns atomic.Int64
 	plainConfig, _ := lookupAgent(t, &toolRuns)

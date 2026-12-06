@@ -1620,8 +1620,9 @@ Every later turn sends the note to the model, so it shows only what the model ma
 shows the text the runner's optional `describeModelVisibleToolOutput(record)` returns, the result its model
 read. A runner without the method, or a `null` answer, gets `omittedOutputToolResult` instead, because the raw
 output may hold what the application keeps from the model, such as a field that a Vercel AI SDK tool's
-`toModelOutput` drops. Every other call shows `describeToolCallOutcome(record)`: the failure, the rejection, or
-the unknown outcome. Since 0.6.20; earlier versions copied the raw output.
+`toModelOutput` drops. Every other call shows the method's text when it returns one, or else its fallback: the
+failure, the rejection, or the unknown outcome. An empty error or rejection message counts as missing, and a
+thrown unknown outcome shows its error, cut to 1,024 bytes. Since 0.6.20; earlier versions copied the raw output.
 
 An outcome longer than `toolCallNoteMaxOutputBytes` (2,000 UTF-8 bytes) keeps its longest prefix of
 whole code points within that budget, followed by `toolCallNoteTruncationMarker`, such as

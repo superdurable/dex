@@ -34,7 +34,6 @@ import {
   buildContextSummaryNote,
   buildContextSummaryPrompt,
   contextSummaryInstructions,
-  describeToolCallOutcome,
   emptyAgentUsage,
   estimateStoredInputTokens,
   estimateTextTokens,
@@ -115,6 +114,8 @@ const legacyFrameworkRunStateVersion = 1;
 // The AI SDK runs tool calls only for these finish reasons.
 const toolExecutionFinishReasons: ReadonlySet<FinishReason> = new Set(["stop", "tool-calls"]);
 const toolInputCallbackNames = ["onInputStart", "onInputDelta", "onInputAvailable"] as const;
+// A tool Step's record that its tool had no toModelOutput, read by later Workers.
+const unchangedToolOutputEvidence = '{"v":1,"output_reaches_model_unchanged":true}';
 
 /** The turn between two model calls, stored in `FrameworkRunState`. */
 interface VercelAiFrameworkRunState {
@@ -277,11 +278,13 @@ export class VercelAiAgentRunner implements AgentFrameworkRunner {
    *
    * The model input is every stored message, including the turn's messages stored so far, then the turn's messages
    * that are not stored yet, with each requested call's recorded result. A call that an earlier turn left without a
-   * result gets {@link outcomeUnknownToolResult} in the input only. A succeeded call of a tool the agent no longer
-   * has, such as after a deploy renamed it, gets {@link toolCallOutputOmittedResult} without images, because its
-   * `toModelOutput` is unknown.
+   * result gets {@link outcomeUnknownToolResult} in the input only. A succeeded call gets
+   * {@link toolCallOutputOmittedResult} without images when the agent's tool of that name has no `toModelOutput` and
+   * the tool Step did not record that the tool that ran it had none either, such as after a deploy renamed, removed,
+   * or replaced it, because a lost `toModelOutput` cannot be checked.
    *
-   * Changed in 0.6.20: a succeeded call of a renamed or removed tool gets {@link toolCallOutputOmittedResult}.
+   * Changed in 0.6.20: a succeeded call of a renamed, removed, or replaced tool gets
+   * {@link toolCallOutputOmittedResult}.
    *
    * @param turn - The turn context.
    * @returns `ToolCallsRequested` with the calls of this step, and the turn's messages not stored yet in
@@ -389,12 +392,14 @@ export class VercelAiAgentRunner implements AgentFrameworkRunner {
    *
    * A succeeded call of a tool with `toModelOutput` whose result is not stored yet gets the text result
    * {@link toolCallOutputOmittedResult}, which states the success without any output. Its converted result exists only in a model call, and its raw output may hold
-   * what `toModelOutput` keeps from the model, so the method stores neither. A succeeded call of a tool the agent no
-   * longer has, such as after a deploy renamed it, gets the same text without images, because its `toModelOutput` is
-   * unknown. Results of earlier rounds were stored with their converted output by the model call that read them.
-   * Images are stored as references, as in every stored message.
+   * what `toModelOutput` keeps from the model, so the method stores neither. A succeeded call whose tool Step did not
+   * record that its tool had no `toModelOutput`, or whose tool the agent no longer has, such as after a deploy
+   * renamed or replaced it, gets the same text, because a lost `toModelOutput` cannot be checked. Every such result
+   * omits the call's images. Results of earlier rounds were stored with their converted output by the model call that
+   * read them. Images are stored as references, as in every stored message.
    *
-   * Changed in 0.6.20: a succeeded call of a renamed or removed tool gets {@link toolCallOutputOmittedResult}.
+   * Changed in 0.6.20: a succeeded call of a renamed, removed, or replaced tool gets
+   * {@link toolCallOutputOmittedResult}, and a result with that text omits the call's images.
    *
    * The method runs no application code and reads only the turn's stored messages, its run state, and its records,
    * so it returns the same messages for the same committed state. Applications call it only in tests.
@@ -429,34 +434,25 @@ export class VercelAiAgentRunner implements AgentFrameworkRunner {
   }
 
   /**
-   * Returns the result text the model sees for a succeeded call, so the session's tool call notes show only that.
+   * Returns `null` for every record, so the session's tool call notes never copy a tool output.
    *
-   * A tool with `toModelOutput` gets `null`: its converted result exists only inside a model call, and the raw output
-   * may hold what `toModelOutput` keeps from the model, so a note shows the core's omitted-output text instead. A tool
-   * the agent no longer has, such as after a deploy renamed it, also gets `null`, because its `toModelOutput` is
-   * unknown. A tool source's call, or a tool of the agent without `toModelOutput`, gets its recorded output, which the
-   * model reads unchanged. The method runs no application code.
+   * The runner cannot prove what the model saw of a result. Language model middleware, such as one that
+   * `wrapLanguageModel` adds, may change tool results in each model call, and the runner cannot detect it. Such
+   * middleware sees a tool result but not the same text in a note's user message. A note therefore shows the core's
+   * omitted-output text for a succeeded call, and the core's text for other outcomes. Unfinished and rebuilt turns
+   * still carry results as tool result parts, which pass through the middleware. The method runs no application code.
    *
    * @example
    * ```ts
    * const flow = createVercelAiAgentSessionFlow(agent, "SupportAgent");
-   * assert.equal(flow.runner.describeModelVisibleToolOutput(convertedRecord), null);
+   * assert.equal(flow.runner.describeModelVisibleToolOutput(record), null);
    * ```
-   * @param toolCall - A `succeeded` record.
-   * @returns The recorded output as {@link describeToolCallOutcome} gives it, or `null` for a tool with
-   * `toModelOutput` or a tool the agent no longer has.
+   * @param _toolCall - A final record.
+   * @returns Always `null`.
    * @since 0.6.20
    */
-  public describeModelVisibleToolOutput(toolCall: AgentToolCall): string | null {
-    return this.isRecordedOutputModelVisible(toolCall) ? describeToolCallOutcome(toolCall) : null;
-  }
-
-  private isRecordedOutputModelVisible(record: AgentToolCall): boolean {
-    if (this.agent.toolSources.isSourceToolCall(record)) {
-      return true;
-    }
-    const tool = this.findTool(record.toolName);
-    return tool !== undefined && tool.toModelOutput === undefined;
+  public describeModelVisibleToolOutput(_toolCall: AgentToolCall): string | null {
+    return null;
   }
 
   /**
@@ -464,7 +460,8 @@ export class VercelAiAgentRunner implements AgentFrameworkRunner {
    * execution, including the Step context and the heartbeat checkpoint. Any other call runs the AI SDK tool's
    * `execute` once.
    * @param call - The approved call.
-   * @returns The source's result, or the tool output as text.
+   * @returns The source's result, or the tool output as text. Since 0.6.20, the result of a tool without
+   * `toModelOutput` records that in `runnerToolState`, so a later Worker gives the model the output only then.
    * @throws {ToolExecutionError} When the agent has no such tool, the tool or its source throws it, or the source
    * asks the user a question, which this runner cannot ask.
    * @throws {RangeError} When a source built the call but is not configured on this Worker, so the effect decides
@@ -500,7 +497,10 @@ export class VercelAiAgentRunner implements AgentFrameworkRunner {
           }),
         ),
     );
-    return { output: serializeToolOutput(output) };
+    return {
+      output: serializeToolOutput(output),
+      ...(tool.toModelOutput === undefined ? { runnerToolState: unchangedToolOutputEvidence } : {}),
+    };
   }
 
   /**
@@ -536,7 +536,7 @@ export class VercelAiAgentRunner implements AgentFrameworkRunner {
   private async createRecordedToolResult(record: AgentToolCall): Promise<ToolResultPart> {
     const part = await this.createRecordedToolResultWithoutImages(record);
     // Without a media store the model cannot see images, so the result stays as before.
-    return this.mediaStore === undefined || this.isUnknownToolSuccess(record)
+    return this.mediaStore === undefined || this.hidesResumedOutput(record)
       ? part
       : addToolResultImages(part, record.images ?? []);
   }
@@ -552,18 +552,31 @@ export class VercelAiAgentRunner implements AgentFrameworkRunner {
     if (record.status === "succeeded" && this.agent.toolSources.isSourceToolCall(record)) {
       return toolResult({ type: "text", value: record.output ?? "" });
     }
-    // A renamed or removed tool's toModelOutput is unknown, so the raw output may hold what it would drop.
-    if (this.isUnknownToolSuccess(record)) {
+    if (this.hidesResumedOutput(record)) {
       return toolResult({ type: "text", value: toolCallOutputOmittedResult });
     }
     return createRecordedToolResultPart(record, this.findTool(record.toolName));
   }
 
-  private isUnknownToolSuccess(record: AgentToolCall): boolean {
+  /** Whether a resumed model call gets the placeholder instead of a succeeded call's recorded output. */
+  private hidesResumedOutput(record: AgentToolCall): boolean {
+    if (record.status !== "succeeded" || this.isRecordedOutputModelVisible(record)) {
+      return false;
+    }
+    // The current toModelOutput converts the output inside the model call; a lost one cannot be checked.
+    return this.findTool(record.toolName)?.toModelOutput === undefined;
+  }
+
+  /** Whether the tool Step that ran the call recorded that this output reaches the model unchanged. */
+  private isRecordedOutputModelVisible(record: AgentToolCall): boolean {
+    if (this.agent.toolSources.isSourceToolCall(record)) {
+      return true;
+    }
+    const tool = this.findTool(record.toolName);
     return (
-      record.status === "succeeded" &&
-      !this.agent.toolSources.isSourceToolCall(record) &&
-      this.findTool(record.toolName) === undefined
+      tool !== undefined &&
+      tool.toModelOutput === undefined &&
+      record.runnerToolState === unchangedToolOutputEvidence
     );
   }
 
@@ -578,9 +591,8 @@ export class VercelAiAgentRunner implements AgentFrameworkRunner {
       return toolResult({ type: "error-text", value: outcomeUnknownToolResult });
     }
     const part = toolResult(this.createUnfinishedToolResultOutput(record));
-    return this.mediaStore === undefined || this.isUnknownToolSuccess(record)
-      ? part
-      : addToolResultImages(part, record.images ?? []);
+    const hidesOutput = record.status === "succeeded" && !this.isRecordedOutputModelVisible(record);
+    return this.mediaStore === undefined || hidesOutput ? part : addToolResultImages(part, record.images ?? []);
   }
 
   private createUnfinishedToolResultOutput(record: AgentToolCall): ToolResultPart["output"] {
@@ -591,7 +603,7 @@ export class VercelAiAgentRunner implements AgentFrameworkRunner {
     if (this.agent.toolSources.isSourceToolCall(record)) {
       return { type: "text", value: record.output ?? "" };
     }
-    // The raw output may hold what toModelOutput keeps from the model, and this method runs no application code.
+    // The raw output may hold what toModelOutput, now or on the Worker that ran it, keeps from the model.
     if (!this.isRecordedOutputModelVisible(record)) {
       return { type: "text", value: toolCallOutputOmittedResult };
     }

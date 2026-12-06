@@ -508,10 +508,14 @@ func (runner *BuiltinLoopAgentRunner) ToolCallStepOptions(toolCall dexagents.Age
 // recorded output. The model reads each result as DescribeToolCallOutcome gives it, so a tool call
 // note may show it.
 //
-// It returns dexagents.DescribeToolCallOutcome(toolCall), or its error.
+// It returns dexagents.DescribeToolCallOutcome(toolCall) for a succeeded record, nil for any other
+// record, whose note text the core builds, or the describe error.
 //
 // Since 0.6.20.
 func (runner *BuiltinLoopAgentRunner) DescribeModelVisibleToolOutput(toolCall dexagents.AgentToolCall) (*string, error) {
+	if toolCall.Status != dexagents.ToolCallStatusSucceeded {
+		return nil, nil
+	}
 	output, err := dexagents.DescribeToolCallOutcome(toolCall)
 	if err != nil {
 		return nil, err

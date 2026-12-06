@@ -309,8 +309,12 @@ fails, while tool calls are outstanding, `build_unfinished_turn_messages`
 stores one `ModelRequest` that answers every tool call of the turn without a
 result. Each `ToolReturnPart` comes from the call's final record, as the
 table above maps it: outcome `success`, `denied` for a rejection such as the
-steering or cancellation result, or `failed`. A call without a final record
-gets `OUTCOME_UNKNOWN_TOOL_RESULT`. The method derives the request from
+steering or cancellation result, or `failed`. Since 0.6.20 a succeeded call
+gets the core's `OMITTED_OUTPUT_TOOL_RESULT` without images instead of its
+output, because history processors and capabilities may change a result once
+before the model reads it, and this method runs none of them. A framework
+tool's result, such as a tool search's, keeps its content. A call without
+a final record gets `OUTCOME_UNKNOWN_TOOL_RESULT`. The method derives the request from
 committed state only, so a retried Step stores the same request. A steered or
 cancelled turn therefore stores no note, and the next turn replays the exact
 tool calls and results. A Worker of 0.6.11 or earlier ends such a turn with

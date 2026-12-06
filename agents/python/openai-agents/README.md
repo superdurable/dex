@@ -167,7 +167,10 @@ tool call notes show `OMITTED_OUTPUT_TOOL_RESULT` for a succeeded call of a
 tool with `tool_output_guardrails`, never its recorded output. For the same
 reason, the items of an unfinished or rebuilt turn give such a call the result
 `OMITTED_OUTPUT_TOOL_RESULT`. A call of a tool the Worker no longer has, such
-as a renamed one, gets the same text in both places. Notes also omit every
+as a renamed one, gets the same text in both places. So does a call whose tool
+Step did not record that its tool had no output guardrails, such as one that a
+deploy replaced under the same name, and every call when a reachable handoff
+has an `input_filter` or the `RunConfig` has a `handoff_input_filter`. Notes also omit every
 succeeded output when the `RunConfig` has a `call_model_input_filter`: the
 filter may hide a tool result but leave the note's user message unchanged.
 

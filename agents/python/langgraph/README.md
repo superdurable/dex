@@ -495,7 +495,10 @@ root graph's message state, as a completed turn stores them. It adds a
 `ToolMessage` for every tool call of the last `AIMessage` that has none: the
 message the resumed graph would make from the call's final record, such as
 the core's steering result, or `OUTCOME_UNKNOWN_TOOL_RESULT` for a call
-without one. A failed turn stores them before its note; a steered or
+without one. Since 0.6.20 a succeeded call gets the core's
+`OMITTED_OUTPUT_TOOL_RESULT` without images, because a graph node or a tool
+wrapper outside the deferral may change a result once before the model reads
+it, and this method runs none of them. A failed turn stores them before its note; a steered or
 cancelled turn stores no note. Other state keys, such as Deep Agents'
 `files`, are not kept. The session logs a warning and stores its note instead
 when the checkpoint cannot be read, a call ran inside a subgraph whose

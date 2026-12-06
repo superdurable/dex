@@ -383,9 +383,10 @@ type AgentFrameworkRunner interface {
   runner's optional `ModelVisibleToolOutputDescriber` returns, the result its
   model read. A runner without it, or a nil answer, gets
   `OmittedOutputToolResult`, because the raw output may hold what the
-  application keeps from the model. Every other call shows
-  `DescribeToolCallOutcome`. The built-in loop and the Eino runner implement
-  it with the recorded output.
+  application keeps from the model. Every other call shows the describer's
+  text when it returns one, or else its fallback: the failure, the rejection,
+  or the unknown outcome, the same bytes as the Python and TypeScript cores.
+  The built-in loop and the Eino runner implement it with the recorded output.
 - `TurnCompleted.TurnError`, since 0.6.16, ends the turn as failed instead of
   completed, in the same commit: the session stores `NewMessages`, records
   `Usage`, sets `LastTurnError` to the text, and writes `turn_failed` instead

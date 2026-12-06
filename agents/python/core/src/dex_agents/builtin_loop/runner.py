@@ -85,6 +85,7 @@ from dex_agents.values import (
     InteractionMode,
     MessageRole,
     PlanStatus,
+    ToolCallStatus,
     ToolEffect,
 )
 
@@ -862,20 +863,24 @@ class BuiltinLoopAgentRunner:
         """
         return [encode_builtin_loop_message(result) for result in _unstored_tool_results(turn)]
 
-    def describe_model_visible_tool_output(self, tool_call: AgentToolCall) -> str:
+    def describe_model_visible_tool_output(self, tool_call: AgentToolCall) -> str | None:
         """Return the result text the model sees for a succeeded call: its recorded output.
 
         The model reads each result as ``describe_tool_call_outcome`` gives it,
-        so a tool call note may show it.
+        so a tool call note may show it. The core builds the note text of any
+        other record.
 
         .. versionadded:: 0.6.20
 
         Args:
-            tool_call: A ``SUCCEEDED`` record.
+            tool_call: A final record.
 
         Returns:
-            ``describe_tool_call_outcome(tool_call)``.
+            ``describe_tool_call_outcome(tool_call)`` for a ``SUCCEEDED``
+            record, otherwise ``None``.
         """
+        if tool_call.status is not ToolCallStatus.SUCCEEDED:
+            return None
         return describe_tool_call_outcome(tool_call)
 
     def estimate_input_tokens(self, turn: AgentTurnContext) -> int:

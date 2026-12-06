@@ -343,9 +343,12 @@ failure the model should see.
   `omittedOutputToolResult` for a succeeded call of a tool with
   `outputGuardrails`, never its recorded output. A call of a tool the Worker
   no longer has, such as a renamed one, gets the same text in notes and in
-  unfinished or rebuilt turns. Notes also omit every succeeded output when
-  the `runConfig` has a `callModelInputFilter`, which may hide a tool result
-  but leave the note's user message unchanged.
+  unfinished or rebuilt turns. So does a call whose tool Step did not record
+  that its tool had no output guardrails, such as one that a deploy replaced
+  under the same name, and every call when a reachable handoff has an
+  `inputFilter` or the `runConfig` has a `handoffInputFilter`. Notes also omit
+  every succeeded output when the `runConfig` has a `callModelInputFilter`,
+  which may hide a tool result but leave the note's user message unchanged.
 
 ## Testing
 

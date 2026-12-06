@@ -398,18 +398,22 @@ class ClaudeAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         prove that none applies. Such a record gets ``None``, and a note shows
         the core's omitted-output text. An approved Claude Code tool's record
         holds ``APPROVED_CLI_TOOL_OUTPUT`` instead of a result, which holds no
-        tool output, so it gets that text.
+        tool output, so it gets that text. Records of other statuses get
+        ``None``, and the core builds their text.
 
         .. versionadded:: 0.6.20
 
         Args:
-            tool_call: A ``SUCCEEDED`` record.
+            tool_call: A final record.
 
         Returns:
             ``describe_tool_call_outcome(tool_call)`` for an approved Claude
-            Code tool's record, otherwise ``None``.
+            Code tool's succeeded record, otherwise ``None``.
         """
-        if tool_call.output != APPROVED_CLI_TOOL_OUTPUT:
+        if (
+            tool_call.status is not ToolCallStatus.SUCCEEDED
+            or tool_call.output != APPROVED_CLI_TOOL_OUTPUT
+        ):
             return None
         return describe_tool_call_outcome(tool_call)
 

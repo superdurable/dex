@@ -629,10 +629,12 @@ func (runner *Runner) BuildUnfinishedTurnMessages(_ context.Context, turn dexage
 // here, it returns nil, and the note shows OmittedOutputToolResult. Stored tool messages still pass
 // through them at every model call.
 //
-// It returns dexagents.DescribeToolCallOutcome(toolCall), nil, or the describe error. Since 0.6.20.
+// It returns dexagents.DescribeToolCallOutcome(toolCall), nil, or the describe error. A record
+// that did not succeed gets nil, and the core builds its note text. Since 0.6.20.
 func (runner *Runner) DescribeModelVisibleToolOutput(toolCall dexagents.AgentToolCall) (*string, error) {
 	config := runner.config
-	if runner.build != nil || len(config.Handlers) > 0 || len(config.Middlewares) > 0 || config.GenModelInput != nil {
+	hasModelInputHook := runner.build != nil || len(config.Handlers) > 0 || len(config.Middlewares) > 0 || config.GenModelInput != nil
+	if hasModelInputHook || toolCall.Status != dexagents.ToolCallStatusSucceeded {
 		return nil, nil
 	}
 	output, err := dexagents.DescribeToolCallOutcome(toolCall)

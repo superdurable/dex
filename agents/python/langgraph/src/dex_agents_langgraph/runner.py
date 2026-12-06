@@ -22,6 +22,7 @@ from uuid import UUID, uuid4
 
 from dex_agents import (
     CONTEXT_SUMMARY_INSTRUCTIONS,
+    OMITTED_OUTPUT_TOOL_RESULT,
     OUTCOME_UNKNOWN_TOOL_RESULT,
     AgentFrameworkRunner,
     AgentImageReference,
@@ -443,7 +444,7 @@ class LangGraphAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
             self.build_user_message_with_images = self._build_user_message_with_images
 
     def describe_model_visible_tool_output(self, tool_call: AgentToolCall) -> str | None:
-        """Return ``None`` for every succeeded call, so tool call notes omit its output.
+        """Return ``None`` for every record, so tool call notes never copy an output.
 
         The application's graph nodes may change a tool message before the
         model reads it, and the runner cannot tell which ones do. A note is a
@@ -454,7 +455,7 @@ class LangGraphAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         .. versionadded:: 0.6.20
 
         Args:
-            tool_call: A ``SUCCEEDED`` record.
+            tool_call: A final record.
 
         Returns:
             ``None``.
@@ -630,13 +631,21 @@ class LangGraphAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         graph's message state, as a completed turn stores them. It adds a
         ``ToolMessage`` for every tool call of the last ``AIMessage`` that has
         none. That message is what the resumed graph would give the model from
-        the call's final record: its output, failure, or rejection text, such
-        as the core's steering result. A call without a final record gets
-        ``OUTCOME_UNKNOWN_TOOL_RESULT``. The next turn's model input then holds
-        every call with its result, and no note. Other state keys, such as
-        Deep Agents' ``files``, are not messages and are not kept.
+        the call's final record: its failure or rejection text, such as the
+        core's steering result. A succeeded call gets
+        ``OMITTED_OUTPUT_TOOL_RESULT`` without images, because graph nodes or
+        tool wrappers outside the deferral may change a result once before the
+        model reads it, and this method runs none of them. A call without a
+        final record gets ``OUTCOME_UNKNOWN_TOOL_RESULT``. The next turn's
+        model input then holds every call with its result, and no note. Other
+        state keys, such as Deep Agents' ``files``, are not messages and are
+        not kept.
 
         .. versionadded:: 0.6.12
+
+        .. versionchanged:: 0.6.20
+           A succeeded call gets ``OMITTED_OUTPUT_TOOL_RESULT`` without images,
+           not its recorded output.
 
         Args:
             turn: The ending turn, with every record final.
@@ -1528,7 +1537,10 @@ def _pending_tool_messages(
 
 
 def _recorded_tool_message(turn: AgentTurnContext, tool_call: ToolCall) -> ToolMessage:
-    """Return the ``ToolMessage`` the resumed graph would make from the call's final record."""
+    """Return the ``ToolMessage`` the resumed graph would make from the call's final record.
+
+    A succeeded call gets ``OMITTED_OUTPUT_TOOL_RESULT`` without images.
+    """
     tool_call_id = tool_call["id"] or ""
     record = turn.recorded_tool_call(tool_call_id)
     if record is None or not record.status.is_final:
@@ -1537,6 +1549,14 @@ def _recorded_tool_message(turn: AgentTurnContext, tool_call: ToolCall) -> ToolM
             tool_name=tool_call["name"],
             status=ToolCallStatus.OUTCOME_UNKNOWN,
             output=OUTCOME_UNKNOWN_TOOL_RESULT,
+        )
+    elif record.status is ToolCallStatus.SUCCEEDED:
+        # Graph nodes or outer tool wrappers may change a result once; this runs none of them.
+        outcome = _RecordedToolCallOutcome(
+            tool_call_id=tool_call_id,
+            tool_name=record.tool_name,
+            status=record.status,
+            output=OMITTED_OUTPUT_TOOL_RESULT,
         )
     else:
         outcome = _RecordedToolCallOutcome(

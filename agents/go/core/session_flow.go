@@ -2389,8 +2389,8 @@ type errorLoggingToolOutputDescriber struct {
 func (describer errorLoggingToolOutputDescriber) DescribeModelVisibleToolOutput(toolCall AgentToolCall) (*string, error) {
 	output, err := describer.runner.DescribeModelVisibleToolOutput(toolCall)
 	if err != nil {
-		// A runner defect must not block the failure route; the note omits the output instead.
-		describer.logger.Warn("describe model-visible tool output failed; the note omits it",
+		// A runner defect must not block the failure route; the note uses its fallback text instead.
+		describer.logger.Warn("describe model-visible tool output failed; the note uses its fallback text",
 			"tool_call_id", toolCall.ToolCallID, "error", err)
 		return nil, nil
 	}

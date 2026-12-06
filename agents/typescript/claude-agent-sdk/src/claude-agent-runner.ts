@@ -470,12 +470,14 @@ export class ClaudeAgentRunner implements AgentFrameworkRunner<DeferredToolOutco
    * managed settings control, so the runner cannot prove that none applies. Such a record gets `null`, and a note
    * shows the core's omitted-output text. An approved Claude Code tool's record holds {@link approvedCliToolOutput}
    * instead of a result, which holds no tool output, so it gets that text.
-   * @param toolCall - A `succeeded` record.
-   * @returns `describeToolCallOutcome(toolCall)` for an approved Claude Code tool's record, else `null`.
+   * Records of other statuses get `null`, and the core builds their text.
+   * @param toolCall - A final record.
+   * @returns `describeToolCallOutcome(toolCall)` for an approved Claude Code tool's succeeded record, else `null`.
    * @since 0.6.20
    */
   public describeModelVisibleToolOutput(toolCall: AgentToolCall): string | null {
-    return toolCall.output === approvedCliToolOutput ? describeToolCallOutcome(toolCall) : null;
+    const isApprovedCliTool = toolCall.status === "succeeded" && toolCall.output === approvedCliToolOutput;
+    return isApprovedCliTool ? describeToolCallOutcome(toolCall) : null;
   }
 
   /**

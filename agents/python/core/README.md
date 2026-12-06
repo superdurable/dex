@@ -1137,9 +1137,10 @@ may see. A `SUCCEEDED` call shows the text the runner's optional
 read; see `ModelVisibleToolOutputDescriber`. A runner without the method, or
 a `None` answer, gets `OMITTED_OUTPUT_TOOL_RESULT` instead, because the raw
 output may hold what the application keeps from the model, such as a field
-that an ADK callback removes. Every other call shows
-`describe_tool_call_outcome(record)`: the failure, the rejection, or the
-unknown outcome. Since 0.6.20; earlier versions copied the raw output.
+that an ADK callback removes. Every other call shows the method's text when it
+returns one, or else `describe_tool_call_outcome(record)`: the failure, the
+rejection, or the unknown outcome. Since 0.6.20; earlier versions copied the
+raw output.
 
 An outcome longer than `TOOL_CALL_NOTE_MAX_OUTPUT_BYTES` (2,000 UTF-8 bytes)
 keeps its longest prefix of whole characters within that budget, followed by

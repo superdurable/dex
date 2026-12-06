@@ -221,7 +221,6 @@ async def test_a_turn_that_fails_after_a_write_leaves_a_note_for_the_next_turn(
     await harness.sessions.start_session(session_id, command)
     failed = await harness.wait_for_turns(session_id, 1)
 
-    idempotency_key = f"{session_id}/turn-1/call-0-0-0"
     expected_note = "\n".join(
         [
             TURN_FAILURE_NOTE_HEADER,
@@ -232,12 +231,13 @@ async def test_a_turn_that_fails_after_a_write_leaves_a_note_for_the_next_turn(
     assert failed.state is not None
     assert "scripted model failure" in (failed.state.last_turn_error or "")
     # The turn's messages come first, so the next model sees the call and its result, then the note.
+    # A graph node may change the result once, so the rebuilt result never copies the output.
     assert [
         (message.role, message.tool_name, message.tool_output, message.turn_id)
         for message in failed.messages[1:3]
     ] == [
         (MessageRole.ASSISTANT, "charge", None, "turn-1"),
-        (MessageRole.TOOL, "charge", f"charged 5 with key {idempotency_key}", "turn-1"),
+        (MessageRole.TOOL, "charge", OMITTED_OUTPUT_TOOL_RESULT, "turn-1"),
     ]
     assert [
         (message.role, message.text) for message in (failed.messages[0], failed.messages[3])

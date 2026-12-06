@@ -33,6 +33,7 @@ from pydantic_ai.messages import ToolSearchCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from dex_agents import (
+    OMITTED_OUTPUT_TOOL_RESULT,
     OUTCOME_UNKNOWN_TOOL_RESULT,
     TURN_STEERED_NOTE_HEADER,
     AgentEventWriter,
@@ -88,7 +89,7 @@ async def test_a_legacy_run_state_ends_with_its_messages_and_the_recorded_result
     assert [(message.role, message.tool_call_id, message.tool_output) for message in messages] == [
         (MessageRole.USER, None, None),
         (MessageRole.ASSISTANT, TOOL_CALL_ID, None),
-        (MessageRole.TOOL, TOOL_CALL_ID, "found a"),
+        (MessageRole.TOOL, TOOL_CALL_ID, OMITTED_OUTPUT_TOOL_RESULT),
     ]
     # A retried Step gets the same messages from the same committed state.
     assert runner.build_unfinished_turn_messages(turn) == messages

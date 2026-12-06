@@ -24,6 +24,7 @@ import {
   estimateTextTokens,
   isFinalToolCallStatus,
   loadImages,
+  omittedOutputToolResult,
   outcomeUnknownToolResult,
   selectTurnBoundaryCutoff,
   type AgentEventWriter,
@@ -336,13 +337,14 @@ export class MastraAgentRunner implements AgentFrameworkRunner {
   }
 
   /**
-   * Returns `null` for every succeeded call, so the session's tool call notes show the core's omitted-output text.
+   * Returns `null` for every record, so the session's tool call notes show the core's text, such as its omitted-output
+   * text for a succeeded call.
    *
    * The agent's input processors may change a tool result before each model call, and the runner cannot list them
    * here: they may depend on the turn's `RequestContext`, and listing them is asynchronous. A note is a user message,
    * which such a processor may leave unchanged, so it never copies the recorded output. Stored tool results still
    * pass through the processors at every model call.
-   * @param _toolCall - A `succeeded` record.
+   * @param _toolCall - A final record.
    * @returns `null`.
    * @since 0.6.20
    */
@@ -466,8 +468,10 @@ export class MastraAgentRunner implements AgentFrameworkRunner {
    * The session calls it when the user steers or cancels a turn, and when a turn fails. The turn's messages so far
    * live in the run state until the turn ends, so this method returns them, with a result for every tool invocation
    * that waits for one. The result comes from the call's final record, as the next model call would have received
-   * it: the output, the failure, or the rejection, such as the steering or cancellation result, and the record's
-   * images when the runner has a media store. A call without a final record gets {@link outcomeUnknownToolResult}.
+   * it: the failure or the rejection, such as the steering or cancellation result. A succeeded call gets
+   * {@link omittedOutputToolResult} without images, because input processors may change a result once before the
+   * model reads it, and this method runs none of them. A call without a final record gets
+   * {@link outcomeUnknownToolResult}.
    * Each invocation then has state `result`, as Mastra stores a call after its result, so the next turn replays a
    * complete conversation and the session stores no note.
    *
@@ -479,19 +483,19 @@ export class MastraAgentRunner implements AgentFrameworkRunner {
    * ```ts
    * const runner = new MastraAgentRunner(supportAgent, { toolPolicies });
    * const messages = runner.buildUnfinishedTurnMessages(endedTurn);
-   * assert.equal(messages.at(-1)?.toolOutput, endedTurn.toolCalls.at(-1)?.output);
+   * assert.equal(messages.at(-1)?.toolOutput, omittedOutputToolResult);
    * ```
    * @param turn - The ended turn, with its run state and its final records.
    * @returns Every Mastra message of the turn after its user message; none when the turn made no model call that
    * requested tools.
    * @throws {TypeError} When the run state is malformed. The session then stores its note instead.
    * @since 0.6.12
+   * Changed in 0.6.20: a succeeded call gets {@link omittedOutputToolResult} without images, not its recorded output.
    */
   public buildUnfinishedTurnMessages(turn: AgentTurnContext): FrameworkMessage[] {
     if (turn.frameworkRunState === null) {
       return [];
     }
-    const shouldShowImages = this.mediaStore !== undefined;
     return decodeMastraTurnRunState(turn.frameworkRunState)
       .turnMessages.map((message) =>
         answerPendingMastraToolInvocations(message, (toolCall) => {
@@ -499,7 +503,11 @@ export class MastraAgentRunner implements AgentFrameworkRunner {
           if (record === undefined || !isFinalToolCallStatus(record.status)) {
             return { outputText: outcomeUnknownToolResult, images: [] };
           }
-          return { outputText: describeToolCallOutcome(record), images: shouldShowImages ? (record.images ?? []) : [] };
+          // Input processors may change a result once; this runs none of them.
+          if (record.status === "succeeded") {
+            return { outputText: omittedOutputToolResult, images: [] };
+          }
+          return { outputText: describeToolCallOutcome(record), images: [] };
         }),
       )
       .map(projectMastraMessage);

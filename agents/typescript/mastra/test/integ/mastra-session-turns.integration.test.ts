@@ -422,7 +422,7 @@ describe("Mastra agent sessions in Step mode with an in-process Worker", () => {
     const snapshot = await sessions.getAgentSnapshot(sessionId);
     assert.deepEqual(snapshot.messages.map(describeMessage), [
       "1 turn-1 user call send_email then fail",
-      `2 turn-1 assistant  | tool call-1-send_email send_email email sent for ${sessionId}/turn-1/call-1-send_email`,
+      `2 turn-1 assistant  | tool call-1-send_email send_email ${omittedOutputToolResult}`,
       `3 turn-1 user ${note}`,
     ]);
     assert.deepEqual(toolInvocationStates(snapshot.messages[1]), [["send_email", "result"]]);

@@ -22,6 +22,7 @@ import {
 import {
   InMemoryMediaStore,
   messageSequenceKey,
+  omittedOutputToolResult,
   outcomeUnknownThrownErrorToolResult,
   type AgentEvent,
   type AgentMessage,
@@ -45,6 +46,7 @@ describe("OpenAI Agents SDK sessions in Step mode with an in-process Worker", ()
   let environment: AgentTestEnvironment;
   let sessions: AgentSessionTestClient;
   let tracedSessions: AgentSessionTestClient;
+  let handoffFilterSessions: AgentSessionTestClient;
   let markerDirectory: string;
   const spanExporter = new InMemorySpanExporter();
   const tracerProvider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(spanExporter)] });
@@ -58,13 +60,18 @@ describe("OpenAI Agents SDK sessions in Step mode with an in-process Worker", ()
       requestedModelName: "scripted-model",
       tracing: { tracerProvider },
     });
+    const handoffFilterFlow = createScriptedOpenAIAgentFlow(markerDirectory, {
+      flowType: "ScriptedOpenAIAgentWithHandoffFilter",
+      filtersHandoffInput: true,
+    });
     environment = await AgentTestEnvironment.start({
       serverAddress: engine.serverAddress,
-      flows: [flow, tracedFlow],
+      flows: [flow, tracedFlow, handoffFilterFlow],
       isWorkerInProcess: true,
     });
     sessions = new AgentSessionTestClient(environment.client, flow);
     tracedSessions = new AgentSessionTestClient(environment.client, tracedFlow);
+    handoffFilterSessions = new AgentSessionTestClient(environment.client, handoffFilterFlow);
   });
 
   after(async () => {
@@ -504,6 +511,34 @@ describe("OpenAI Agents SDK sessions in Step mode with an in-process Worker", ()
       `history | user: call send_email then fail | user: ${noteText}`,
     );
     assert.deepEqual(toolLog("send_email", sessionId), [`${sessionId} call_1_send_email attempt 1`]);
+  });
+
+  test("a handoff input filter keeps a succeeded output out of the failure note the next model reads", async () => {
+    const sessionId = newSessionId("handoff-filter-note");
+    await handoffFilterSessions.startSession(sessionId, "call send_email then fail");
+    const interrupt = await handoffFilterSessions.waitForPendingInterrupt(sessionId, "send_email");
+    assert.equal(await handoffFilterSessions.resolveInterrupt(sessionId, interrupt.interruptId, true), true);
+    const state = await handoffFilterSessions.waitForCompletedTurns(sessionId, 1, { timeoutMs: 120_000 });
+    assert.match(state.lastTurnError ?? "", /scripted failure after the tool calls of turn 1/);
+    const noteText =
+      "[Dex] The previous turn failed after these tool calls ran:\n" +
+      `- send_email {"to":"ana@example.com"} -> succeeded: ${omittedOutputToolResult}\n` +
+      "Do not repeat these tool calls unless the user asks again.";
+    const failedSnapshot = await handoffFilterSessions.getAgentSnapshot(sessionId);
+    assert.deepEqual(failedSnapshot.messages.map(describeMessage), [
+      "1 turn-1 user call send_email then fail",
+      "2 turn-1 assistant function_call send_email",
+      `3 turn-1 tool function_call_result send_email ${omittedOutputToolResult}`,
+      `4 turn-1 user ${noteText}`,
+    ]);
+
+    assert.equal(await handoffFilterSessions.sendUserMessage(sessionId, "history"), true);
+    await handoffFilterSessions.waitForCompletedTurns(sessionId, 2);
+    // The answer lists the user texts of the next model call's input.
+    assert.equal(
+      (await handoffFilterSessions.getAgentSnapshot(sessionId)).messages.at(-1)?.text,
+      `history | user: call send_email then fail | user: ${noteText}`,
+    );
   });
 
   test("a later model call that reuses a finished call ID fails the turn instead of skipping the write", async () => {

@@ -14,6 +14,7 @@ import { after, before, describe, test } from "node:test";
 
 import type { MastraDBMessage } from "@mastra/core/agent/message-list";
 import {
+  omittedOutputToolResult,
   outcomeUnknownToolResult,
   toolCallCancelledBySteeringResult,
   turnCancelledNoteHeader,
@@ -101,15 +102,16 @@ describe("Mastra agent turns that end early store their messages", () => {
 
     assert.equal(await sessions.cancelTurn(sessionId), true);
     const cancelled = await waitForTurns(sessionId, 1);
+    // Input processors may change a result once, so the stored result never copies the output.
     assert.deepEqual(
       cancelled.messages.map((message) => [message.sequence, message.role, message.toolName, message.toolOutput]),
       [
         [1, "user", null, null],
-        [2, "assistant", "get_weather", weatherOutput],
+        [2, "assistant", "get_weather", omittedOutputToolResult],
       ],
     );
     assert.deepEqual(toolInvocations(cancelled.messages[1]), [
-      ["call-1-get_weather", "get_weather", "result", weatherOutput],
+      ["call-1-get_weather", "get_weather", "result", omittedOutputToolResult],
     ]);
     assertNoNote(cancelled.messages);
 
@@ -118,6 +120,7 @@ describe("Mastra agent turns that end early store their messages", () => {
     assert.equal(next.state?.lastTurnError, null);
     assert.equal(next.messages.at(-1)?.text, "history | user: call get_weather then pause");
     assert.deepEqual(toolLog("get_weather", sessionId), [`${sessionId} call-1-get_weather`]);
+    assert.deepEqual(toolResultsOfPrompt("history"), [["call-1-get_weather", omittedOutputToolResult]]);
   });
 
   test("the same committed state gives the same messages, and a call without a final record gets the unknown outcome", async () => {

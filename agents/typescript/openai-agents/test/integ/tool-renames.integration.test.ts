@@ -31,6 +31,7 @@ import {
   profileCardToken,
   scriptedAgentMarkerDirectoryVariable,
   scriptedAgentRenamedToolsVariable,
+  scriptedAgentWithoutOutputGuardrailsVariable,
 } from "../fixtures/scripted-openai-agent.js";
 
 const workerEntryModulePath = fileURLToPath(
@@ -65,7 +66,11 @@ describe("A Worker restarts on a deploy that renamed a tool the open turn alread
     await engine?.stop();
   });
 
-  async function startWorker(markerDirectory: string, renamedTools = ""): Promise<KillableWorkerProcess> {
+  async function startWorker(
+    markerDirectory: string,
+    renamedTools = "",
+    hasNoOutputGuardrails = false,
+  ): Promise<KillableWorkerProcess> {
     const worker = await KillableWorkerProcess.start({
       entryModulePath: workerEntryModulePath,
       serverAddress: engine.serverAddress,
@@ -73,6 +78,7 @@ describe("A Worker restarts on a deploy that renamed a tool the open turn alread
       environment: {
         [scriptedAgentMarkerDirectoryVariable]: markerDirectory,
         [scriptedAgentRenamedToolsVariable]: renamedTools,
+        [scriptedAgentWithoutOutputGuardrailsVariable]: hasNoOutputGuardrails ? "1" : "",
       },
     });
     workers.push(worker);
@@ -127,6 +133,32 @@ describe("A Worker restarts on a deploy that renamed a tool the open turn alread
     const snapshot = await sessions.getAgentSnapshot(sessionId);
     // The answer lists the tool results of the rebuilt model call's input.
     assert.equal(snapshot.messages.at(-1)?.text, `read_profile -> ${omittedOutputToolResult}`);
+    for (const message of snapshot.messages) {
+      assert.equal(message.frameworkItem.includes(profileCardToken), false, message.frameworkItem);
+    }
+  });
+
+  test("a rebuilt turn never trusts a same-name tool that a new deploy replaced without its output guardrails", async () => {
+    const markerDirectory = newMarkerDirectory();
+    const firstWorker = await startWorker(markerDirectory);
+    const sessionId = `replaced-guarded-${randomUUID()}`;
+    await sessions.startSession(sessionId, "call read_profile and get_weather then pause");
+    const turnGate = new FileGate(markerDirectory, "turn");
+    await turnGate.waitUntilReached();
+
+    await firstWorker.kill();
+    turnGate.release();
+    // The rename makes the turn rebuild; read_profile keeps its name but loses its guardrail.
+    await startWorker(markerDirectory, "get_weather=read_weather", true);
+
+    const state = await sessions.waitForCompletedTurns(sessionId, 1, { timeoutMs: 120_000 });
+    assert.equal(state.lastTurnError, null);
+    const snapshot = await sessions.getAgentSnapshot(sessionId);
+    // The answer lists the tool results of the rebuilt model call's input.
+    assert.equal(
+      snapshot.messages.at(-1)?.text,
+      `read_profile -> ${omittedOutputToolResult} | get_weather -> ${omittedOutputToolResult}`,
+    );
     for (const message of snapshot.messages) {
       assert.equal(message.frameworkItem.includes(profileCardToken), false, message.frameworkItem);
     }

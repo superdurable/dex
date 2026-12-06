@@ -2159,21 +2159,47 @@ def private_field_note_cases() -> list[tuple[list[AgentToolCall], dict[str, str]
     """Return records whose raw outputs hold fields the application keeps from the model.
 
     The runner's model-visible result of ``call-1`` drops its private field. ``call-4``
-    has no model-visible result, so the note omits its output. The entry for the failed
-    ``call-2`` shows that only succeeded records use the runner's result.
+    has no model-visible result, so the note omits its output. The failed ``call-2``
+    shows the runner's verified result, and the rejected ``call-3``, without one, its
+    rejection message.
     """
     case_records = [
         final_record(
             ToolCallStatus.SUCCEEDED, 0, output='{"order": 7, "card_token": "tok_private_4242"}'
         ),
-        final_record(ToolCallStatus.FAILED, 1, error="smtp down"),
+        final_record(ToolCallStatus.FAILED, 1, error="smtp down for tok_private_4242"),
         final_record(ToolCallStatus.REJECTED, 2, rejection_message="not today"),
         final_record(
             ToolCallStatus.SUCCEEDED, 3, output='{"note_id": 9, "draft": "private draft"}'
         ),
     ]
-    model_visible_outputs = {"call-1": '{"order": 7}', "call-2": "never shown"}
+    model_visible_outputs = {"call-1": '{"order": 7}', "call-2": "The tool call failed: smtp down"}
     return [(case_records, model_visible_outputs), (case_records[3:], {})]
+
+
+def fallback_outcome_note_cases() -> list[tuple[list[AgentToolCall], dict[str, str]]]:
+    """Return records without a model-visible result whose note text every core builds alike.
+
+    Empty error and rejection messages count as missing. An ``outcome_unknown`` record
+    whose tool Step threw shows its error, cut to ``OUTCOME_UNKNOWN_ERROR_MAX_BYTES``.
+    """
+    case_records = [
+        final_record(ToolCallStatus.FAILED, 0, error=""),
+        final_record(ToolCallStatus.FAILED, 1, error=None),
+        final_record(ToolCallStatus.REJECTED, 2, rejection_message=""),
+        final_record(ToolCallStatus.REJECTED, 3, rejection_message=None),
+        final_record(ToolCallStatus.OUTCOME_UNKNOWN, 4, error="Worker disconnected"),
+        final_record(ToolCallStatus.OUTCOME_UNKNOWN, 5, error="fetch failed", tool_step_threw=True),
+        final_record(ToolCallStatus.OUTCOME_UNKNOWN, 6, error="", tool_step_threw=True),
+        final_record(ToolCallStatus.OUTCOME_UNKNOWN, 7, error=None, tool_step_threw=True),
+        final_record(
+            ToolCallStatus.OUTCOME_UNKNOWN,
+            8,
+            error="x" + "é" * OUTCOME_UNKNOWN_ERROR_MAX_BYTES,
+            tool_step_threw=True,
+        ),
+    ]
+    return [(case_records, {}), (case_records[4:6], {"call-6": "verified: fetch failed"})]
 
 
 def tool_call_note_case(
@@ -2373,6 +2399,7 @@ def build_texts() -> dict[str, Any]:
                     for case_records in long_outcome_note_records()
                 ],
                 *private_field_note_cases(),
+                *fallback_outcome_note_cases(),
             ]
         ],
         "turn_steered_note": [
@@ -2380,6 +2407,7 @@ def build_texts() -> dict[str, Any]:
             for case_records, model_visible_outputs in [
                 (records[:2], unchanged_model_visible_outputs(records[:2])),
                 *private_field_note_cases(),
+                *fallback_outcome_note_cases(),
             ]
         ],
         "turn_cancelled_note": [
@@ -2387,6 +2415,7 @@ def build_texts() -> dict[str, Any]:
             for case_records, model_visible_outputs in [
                 (records[2:], unchanged_model_visible_outputs(records[2:])),
                 *private_field_note_cases(),
+                *fallback_outcome_note_cases(),
             ]
         ],
         "plan_execution_message": [

@@ -3335,9 +3335,9 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
         try:
             return self._runner.describe_model_visible_tool_output(tool_call)
         except Exception:
-            # A runner defect must not block the note; the note omits the output instead.
+            # A runner defect must not block the note; the note uses its fallback text instead.
             _LOGGER.warning(
-                "describe_model_visible_tool_output failed for %s; the note omits its output",
+                "describe_model_visible_tool_output failed for %s; the note uses its fallback text",
                 tool_call.tool_call_id,
                 exc_info=True,
             )

@@ -96,6 +96,9 @@ interface OpenAIAgentsModelStepRun {
 }
 
 const handoffEventType = "openai_agents.handoff";
+
+// The Python adapter records the same text, so either Worker reads the other's evidence.
+const unchangedToolOutputEvidence = '{"v":1,"output_reaches_model_unchanged":true}';
 // The SDK's Chat Completions model reports this response ID when the provider sent none.
 const placeholderResponseId = "FAKE_ID";
 const reasoningSummaryDeltaEventType = "response.reasoning_summary_text.delta";
@@ -186,13 +189,15 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
   /**
    * Returns the result text the model sees for a succeeded call, so the session's tool call notes show only that.
    *
-   * It returns the recorded output only when the runner can prove the model reads it unchanged: the call is a tool
-   * source's call, or its function tool still exists under the recorded name without `outputGuardrails`, and
-   * `runConfig.callModelInputFilter` is not set. Otherwise it returns `null`, and a note shows the core's
-   * omitted-output text: output guardrails and the input filter may change what the model sees, and a renamed or
-   * removed tool's guardrails are unknown. The method runs no application code.
+   * It returns the recorded output only when the runner can prove the model reads it unchanged, and
+   * `runConfig.callModelInputFilter` is not set. The proof is that no handoff of the graph has an input filter, and
+   * that the call is a tool source's call, or a function tool call whose tool Step recorded in `runnerToolState` that
+   * its tool had no `outputGuardrails`, and whose tool still exists under the recorded name without them. Otherwise it
+   * returns `null`, and a note shows the core's omitted-output text: output guardrails and input filters may change
+   * what the model sees, and a renamed, removed, or replaced tool's guardrails on the Worker that ran it are unknown.
+   * Records of other statuses get `null`, and the core builds their text. The method runs no application code.
    *
-   * @param toolCall - A `succeeded` record.
+   * @param toolCall - A final record.
    * @returns The recorded output as `describeToolCallOutcome` gives it, or `null` when the runner cannot prove the
    * model saw it.
    * @since 0.6.20
@@ -200,16 +205,31 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
   public describeModelVisibleToolOutput(toolCall: AgentToolCall): string | null {
     // The filter may hide the result in a tool result item but not in a note's user message.
     const hasInputFilter = this.settings.runConfig.callModelInputFilter !== undefined;
-    return !hasInputFilter && this.isRecordedOutputToolResult(toolCall) ? describeToolCallOutcome(toolCall) : null;
+    const isVerified = toolCall.status === "succeeded" && !hasInputFilter && this.isRecordedOutputToolResult(toolCall);
+    return isVerified ? describeToolCallOutcome(toolCall) : null;
   }
 
-  // Output guardrails run once, when the resumed run receives the result.
+  // Output guardrails and handoff input filters change a result once, so stored history never shows the change.
   private isRecordedOutputToolResult(toolCall: AgentToolCall): boolean {
+    const hasHandoffInputFilter =
+      this.agentGraph.hasHandoffInputFilter || this.settings.runConfig.handoffInputFilter !== undefined;
+    if (hasHandoffInputFilter) {
+      return false;
+    }
     if (this.toolSources.isSourceToolCall(toolCall)) {
       return true;
     }
     const originalTool = this.agentGraph.functionTools.get(toolCall.toolName)?.originalTool;
-    return originalTool !== undefined && (originalTool.outputGuardrails?.length ?? 0) === 0;
+    const hasNoGuardrails = originalTool !== undefined && (originalTool.outputGuardrails?.length ?? 0) === 0;
+    return hasNoGuardrails && toolCall.runnerToolState === unchangedToolOutputEvidence;
+  }
+
+  // The tool Step's evidence that this Worker gives the model the output unchanged, or none.
+  private describeToolOutputEvidence(graphTool: GraphFunctionTool): string | undefined {
+    const hasHandoffInputFilter =
+      this.agentGraph.hasHandoffInputFilter || this.settings.runConfig.handoffInputFilter !== undefined;
+    const hasGuardrails = (graphTool.originalTool.outputGuardrails?.length ?? 0) > 0;
+    return hasHandoffInputFilter || hasGuardrails ? undefined : unchangedToolOutputEvidence;
   }
 
   /**
@@ -219,8 +239,8 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
    * removed it, the SDK cannot restore the `RunState`. The runner then rebuilds the turn from the session's
    * records: it returns the turn's items so far, with every call's recorded result, as `newMessages`, and runs the
    * model call from that history with the agent's current tools. The rebuilt run gets the turn's remaining
-   * `maxTurns`, and the agent's input guardrails run again. As in `buildUnfinishedTurnMessages`, a succeeded call of the
-   * renamed or removed tool, or of a tool with output guardrails, gets `omittedOutputToolResult`.
+   * `maxTurns`, and the agent's input guardrails run again. As in `buildUnfinishedTurnMessages`, a succeeded call whose
+   * unchanged output the runner cannot prove, such as one of the renamed or removed tool, gets `omittedOutputToolResult`.
    *
    * Changed in 0.6.15: a call of a renamed or removed tool rebuilds the turn instead of failing it.
    *
@@ -304,10 +324,12 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
    * core's steering result. A call without a final record gets `outcomeUnknownToolResult`. The next turn's model
    * input then holds every call with its result, and no note.
    *
-   * A succeeded call gets `omittedOutputToolResult`, without images, when its tool has `outputGuardrails` or is
-   * renamed or removed. The resumed run would pass the output through the guardrails once, and this method runs no
-   * application code. `runConfig.callModelInputFilter` still sees every stored result at each model call, so it does
-   * not change the stored result.
+   * A succeeded call gets `omittedOutputToolResult`, without images, unless the runner can prove the model reads its
+   * output unchanged, as in {@link describeModelVisibleToolOutput}, apart from the call-model input filter: its tool has
+   * `outputGuardrails`, or is renamed, removed, or replaced since its tool Step, or a handoff has an input filter. The
+   * resumed run would pass the output through the guardrails or filters once, and this method runs no application
+   * code. `runConfig.callModelInputFilter` still sees every stored result at each model call, so it does not change
+   * the stored result.
    *
    * Changed in 0.6.20: such a call gets `omittedOutputToolResult`, not its recorded output.
    * @param turn - The ended turn, with every record final.
@@ -422,7 +444,8 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
    * execution, including the Step context and the heartbeat checkpoint. Any other call runs the function tool's
    * input guardrails and the original tool once.
    * @param call - The approved call.
-   * @returns The source's result, or the tool output as text.
+   * @returns The source's result, or the tool output as text. Since 0.6.20, a result whose output this Worker gives the
+   * model unchanged carries that evidence in `runnerToolState`.
    * @throws {ToolExecutionError} When the graph has no such function tool, the arguments are invalid, a guardrail
    * rejects the call, the tool or its source throws it, or the source asks the user a question.
    * @throws {RangeError} When a source built the call but is not configured on this Worker, so the effect decides
@@ -475,7 +498,8 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
       if (outputText === describeDefaultTimeout(graphTool)) {
         throw new Error(`tool ${toolCall.toolName} returned the SDK default timeout text: ${outputText}`);
       }
-      return { output: outputText };
+      const evidence = this.describeToolOutputEvidence(graphTool);
+      return evidence === undefined ? { output: outputText } : { output: outputText, runnerToolState: evidence };
     });
   }
 

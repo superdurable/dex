@@ -616,7 +616,7 @@ export class AgentSessionTransitions {
     }
   }
 
-  /** Returns the runner's model-visible result of a succeeded record for a note, or null when it has none or threw. */
+  /** Returns the runner's model-visible result of a final record for a note, or null when it has none or threw. */
   public describeModelVisibleToolOutput(toolCall: AgentToolCall | AgentToolCallRecord): string | null {
     if (this.runner.describeModelVisibleToolOutput === undefined) {
       return null;
@@ -626,8 +626,8 @@ export class AgentSessionTransitions {
       const output: unknown = this.runner.describeModelVisibleToolOutput(runnerToolCall);
       return typeof output === "string" ? output : null;
     } catch (error: unknown) {
-      // A runner defect must not block the note; the note omits the output instead.
-      console.warn(`dex-agents: the note omits the output of ${toolCall.toolCallId}:`, error);
+      // A runner defect must not block the note; the note uses its fallback text instead.
+      console.warn(`dex-agents: the note uses the fallback text of ${toolCall.toolCallId}:`, error);
       return null;
     }
   }

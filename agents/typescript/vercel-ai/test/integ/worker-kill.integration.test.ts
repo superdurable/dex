@@ -31,6 +31,7 @@ import {
   createScriptedVercelAiAgentFlow,
   scriptedAgentMarkerDirectoryVariable,
   scriptedAgentRenamedToolsVariable,
+  scriptedAgentWithoutProfileModelOutputVariable,
   scriptedPrivateFieldValue,
 } from "../fixtures/scripted-vercel-ai-agent.js";
 
@@ -66,7 +67,11 @@ describe("Vercel AI SDK agent sessions survive a Worker killed with SIGKILL", ()
     await engine?.stop();
   });
 
-  async function startWorker(markerDirectory: string, renamedTools = ""): Promise<KillableWorkerProcess> {
+  async function startWorker(
+    markerDirectory: string,
+    renamedTools = "",
+    hasNoProfileModelOutput = false,
+  ): Promise<KillableWorkerProcess> {
     const worker = await KillableWorkerProcess.start({
       entryModulePath: workerEntryModulePath,
       serverAddress: engine.serverAddress,
@@ -74,6 +79,7 @@ describe("Vercel AI SDK agent sessions survive a Worker killed with SIGKILL", ()
       environment: {
         [scriptedAgentMarkerDirectoryVariable]: markerDirectory,
         [scriptedAgentRenamedToolsVariable]: renamedTools,
+        [scriptedAgentWithoutProfileModelOutputVariable]: hasNoProfileModelOutput ? "1" : "",
       },
     });
     workers.push(worker);
@@ -185,6 +191,28 @@ describe("Vercel AI SDK agent sessions survive a Worker killed with SIGKILL", ()
     await firstWorker.kill();
     turnGate.release();
     await startWorker(markerDirectory, "read_profile=read_customer");
+
+    const state = await sessions.waitForCompletedTurns(sessionId, 1, { timeoutMs: 120_000 });
+    assert.equal(state.lastTurnError, null);
+    const snapshot = await sessions.getAgentSnapshot(sessionId);
+    // The answer lists the tool results of the retried model call's input.
+    assert.equal(snapshot.messages.at(-1)?.text, `read_profile -> ${toolCallOutputOmittedResult}`);
+    for (const message of snapshot.messages) {
+      assert.equal(message.frameworkItem.includes(scriptedPrivateFieldValue), false, message.frameworkItem);
+    }
+  });
+
+  test("a deploy that drops a same-name tool's toModelOutput never gives the model its raw recorded output", async () => {
+    const markerDirectory = newMarkerDirectory();
+    const firstWorker = await startWorker(markerDirectory);
+    const sessionId = `replaced-converted-${randomUUID()}`;
+    await sessions.startSession(sessionId, "call read_profile then pause");
+    const turnGate = new FileGate(markerDirectory, "turn");
+    await turnGate.waitUntilReached();
+
+    await firstWorker.kill();
+    turnGate.release();
+    await startWorker(markerDirectory, "", true);
 
     const state = await sessions.waitForCompletedTurns(sessionId, 1, { timeoutMs: 120_000 });
     assert.equal(state.lastTurnError, null);

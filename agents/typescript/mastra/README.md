@@ -249,7 +249,10 @@ user steers or cancels a turn, or the turn fails, the runner's
 invocation still in state `call`, from the call's final record, as the next
 model call would have received it. A steered call that never ran gets the
 core's steering or cancellation result, and a call without a final record gets
-the core's unknown-outcome text. Each such invocation is stored in state
+the core's unknown-outcome text. Since 0.6.20 a succeeded call gets the core's
+`omittedOutputToolResult` without images instead of its output, because input
+processors may change a result once before the model reads it, and this
+method runs none of them. Each such invocation is stored in state
 `result`, as Mastra stores an answered call, so the next turn replays a
 complete conversation. A steered or cancelled turn stores no note. A failed
 turn also stores the core's turn-failure note, built with `buildUserMessage`,

@@ -15,6 +15,7 @@ import {
   scriptedAgentMarkerDirectoryVariable,
   scriptedAgentMediaDirectoryVariable,
   scriptedAgentRenamedToolsVariable,
+  scriptedAgentWithoutProfileModelOutputVariable,
 } from "./scripted-vercel-ai-agent.js";
 
 const markerDirectory = process.env[scriptedAgentMarkerDirectoryVariable];
@@ -28,5 +29,6 @@ await runAgentWorkerProcess([
       ? {}
       : { mediaStore: new LocalDirectoryMediaStore(mediaDirectory) }),
     renamedTools: readRenamedTools(process.env[scriptedAgentRenamedToolsVariable]),
+    hasNoProfileModelOutput: process.env[scriptedAgentWithoutProfileModelOutputVariable] === "1",
   }),
 ]);
