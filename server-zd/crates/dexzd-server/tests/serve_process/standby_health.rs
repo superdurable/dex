@@ -29,6 +29,8 @@ use super::{PRIMARY_BUCKET, SHUTDOWN_BUDGET};
 const LEASE_DURATION: &str = "2s";
 const RESPONSE_BUDGET: Duration = Duration::from_secs(1);
 const HEALTH_SERVICE_NAMES: [&str; 3] = ["", "dex.FlowService", "dex.WorkerTaskService"];
+/// A standby connection's 3 s age and 1 s grace, plus a loaded host.
+const STANDBY_CONNECTION_CLOSE_BOUND: Duration = Duration::from_secs(8);
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn readiness_attempt_times_out_when_tcp_accepts_without_grpc() {
@@ -343,10 +345,35 @@ async fn waiting_standby_reports_not_serving_then_serves_after_takeover() {
     let first_status = first.terminate(SHUTDOWN_BUDGET).await;
     assert_eq!(first_status.code(), Some(0), "{}", first.log());
     let serving_channel = second.wait_until_serving().await;
+    // The standby connection's public calls still refuse, so its Watch never reports SERVING.
     for mut watch in watches {
+        let statuses = tokio::time::timeout(STANDBY_CONNECTION_CLOSE_BOUND, async {
+            let mut statuses = Vec::new();
+            while let Ok(Some(response)) = watch.message().await {
+                statuses.push(response.status);
+            }
+            statuses
+        })
+        .await
+        .expect("the standby connection closes after its connection age");
+        assert!(
+            statuses
+                .iter()
+                .all(|status| *status == ServingStatus::NotServing as i32),
+            "a Watch on a standby connection must not report SERVING: {statuses:?}"
+        );
+    }
+    for service in HEALTH_SERVICE_NAMES {
+        let mut watch = HealthClient::new(serving_channel.clone())
+            .watch(HealthCheckRequest {
+                service: service.to_owned(),
+            })
+            .await
+            .expect("the serving instance accepts a health Watch")
+            .into_inner();
         let serving = tokio::time::timeout(RESPONSE_BUDGET, watch.message())
             .await
-            .expect("the health Watch updates within one second")
+            .expect("the health Watch sends within one second")
             .expect("the health Watch remains open")
             .expect("the health Watch sends a status");
         assert_eq!(serving.status, ServingStatus::Serving as i32);

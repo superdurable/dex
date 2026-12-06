@@ -11,8 +11,8 @@
 use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -80,6 +80,9 @@ const TAKEOVER_POLL_INTERVAL: Duration = Duration::from_millis(5);
 const STEPPED_DOWN_REFUSAL: &str = "this server process stepped down";
 /// The 250 ms answer grace before a retired instance's GOAWAY, plus a loaded host.
 const RETIRED_CONNECTION_CLOSE_BOUND: Duration = Duration::from_secs(5);
+/// How long Watch calls on the retired instance are read after a new connection reads SERVING.
+const WATCH_OBSERVATION_WINDOW: Duration = Duration::from_secs(1);
+const READINESS_NAMES: [&str; 3] = ["", "dex.FlowService", "dex.WorkerTaskService"];
 
 /// A client whose first connection lands on a standby reaches the active, and later its successor.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -339,17 +342,45 @@ async fn a_stepped_down_instance_stays_not_serving_after_a_take_back() {
     );
     let mut health = HealthClient::new(channel.clone());
     assert_eq!(
-        readiness(&mut health)
+        readiness(&mut health, "")
             .await
             .expect("the serving instance answers a readiness check"),
         ServingStatus::Serving,
         "the serving instance is ready before the step down"
     );
-    let stop_probing = CancellationToken::new();
+    let mut watches = JoinSet::new();
+    let mut watched = Vec::new();
+    for service_name in READINESS_NAMES {
+        let mut stream = health
+            .watch(HealthCheckRequest {
+                service: service_name.to_owned(),
+            })
+            .await
+            .expect("the serving instance accepts a readiness Watch")
+            .into_inner();
+        let statuses = Arc::new(Mutex::new(Vec::new()));
+        watched.push((service_name, statuses.clone()));
+        watches.spawn(async move {
+            while let Ok(Some(response)) = stream.message().await {
+                statuses
+                    .lock()
+                    .expect("the status list lock is not poisoned")
+                    .push(response.status);
+            }
+        });
+    }
+    let stepped_down = CancellationToken::new();
+    let taken_back = CancellationToken::new();
     let probing = tokio::spawn(probe_readiness_across_a_step_down(
         health,
         FlowServiceClient::new(channel),
-        stop_probing.clone(),
+        stepped_down.clone(),
+        taken_back.clone(),
+    ));
+    let take_back_seen = tokio::spawn(note_take_back_on_new_connections(
+        group.api_address(FIRST),
+        stepped_down,
+        taken_back,
     ));
     let outcome = group
         .step_down_active(None, None)
@@ -368,12 +399,36 @@ async fn a_stepped_down_instance_stays_not_serving_after_a_take_back() {
         Ok(probe) => probe.expect("the probe does not panic"),
         Err(_) => panic!("the stepped-down instance kept its connection open"),
     };
-    stop_probing.cancel();
+    tokio::time::timeout(RETIRED_CONNECTION_CLOSE_BOUND, take_back_seen)
+        .await
+        .expect("a new connection reads SERVING after the take-back")
+        .expect("the take-back observer does not panic");
     assert!(
-        probe.stepped_down_answers > 0 && probe.serving_after_step_down == 0,
-        "readiness on the stepped-down instance must stay NOT_SERVING while its public calls \
-         answer stepped down: {probe:?}"
+        probe.stepped_down_answers > 0
+            && probe.serving_after_step_down == 0
+            && probe.pairs_after_take_back > 0,
+        "readiness on the stepped-down instance must stay NOT_SERVING after the take-back while \
+         its public calls answer stepped down: {probe:?}"
     );
+    // A Watch never ends by itself; the take-back's SERVING would reach it well within this window.
+    tokio::time::sleep(WATCH_OBSERVATION_WINDOW).await;
+    watches.shutdown().await;
+    for (service_name, statuses) in watched {
+        let statuses = statuses
+            .lock()
+            .expect("the status list lock is not poisoned")
+            .clone();
+        let first_not_serving = statuses
+            .iter()
+            .position(|status| *status == ServingStatus::NotServing as i32);
+        assert!(
+            first_not_serving.is_some_and(|position| statuses[position..]
+                .iter()
+                .all(|status| *status != ServingStatus::Serving as i32)),
+            "a Watch of {service_name:?} on the stepped-down instance must report NOT_SERVING \
+             and never SERVING again: {statuses:?}"
+        );
+    }
     group.finish().await;
 }
 
@@ -383,41 +438,76 @@ struct StepDownProbe {
     stepped_down_answers: usize,
     /// Readiness checks that answered SERVING after a public call answered stepped down.
     serving_after_step_down: usize,
+    /// Rounds begun after a new connection read SERVING whose public call answered stepped down.
+    pairs_after_take_back: usize,
 }
 
-/// Alternates readiness checks and public reads on one connection until it closes.
+/// Alternates checks of every readiness name with public reads on one connection until it closes.
 async fn probe_readiness_across_a_step_down(
     mut health: HealthClient<Channel>,
     mut flows: FlowServiceClient<Channel>,
-    stop_probing: CancellationToken,
+    stepped_down: CancellationToken,
+    taken_back: CancellationToken,
 ) -> StepDownProbe {
     let mut probe = StepDownProbe::default();
-    while !stop_probing.is_cancelled() {
-        let status = match readiness(&mut health).await {
-            Ok(status) => status,
-            Err(status) if is_transport_failure(&status) => break,
-            Err(status) => panic!("a readiness check failed: {status}"),
-        };
-        if probe.stepped_down_answers > 0 && status == ServingStatus::Serving {
-            probe.serving_after_step_down += 1;
+    loop {
+        let is_after_take_back = taken_back.is_cancelled();
+        for service_name in READINESS_NAMES {
+            let status = match readiness(&mut health, service_name).await {
+                Ok(status) => status,
+                Err(status) if is_transport_failure(&status) => return probe,
+                Err(status) => panic!("a readiness check failed: {status}"),
+            };
+            if probe.stepped_down_answers > 0 && status == ServingStatus::Serving {
+                probe.serving_after_step_down += 1;
+            }
         }
         match flows.get_flow_summary(summary_request()).await {
             Err(status) if status.message().contains(STEPPED_DOWN_REFUSAL) => {
                 probe.stepped_down_answers += 1;
+                probe.pairs_after_take_back += usize::from(is_after_take_back);
+                stepped_down.cancel();
             }
-            Err(status) if is_transport_failure(&status) => break,
+            Err(status) if is_transport_failure(&status) => return probe,
             _ => {}
         }
         tokio::time::sleep(TAKEOVER_POLL_INTERVAL).await;
     }
-    probe
 }
 
-/// Returns the readiness status of the default service name on `health`'s connection.
-async fn readiness(health: &mut HealthClient<Channel>) -> Result<ServingStatus, tonic::Status> {
+/// Once the old instance stepped down, reads readiness on new connections until one answers SERVING.
+async fn note_take_back_on_new_connections(
+    address: SocketAddr,
+    stepped_down: CancellationToken,
+    taken_back: CancellationToken,
+) {
+    stepped_down.cancelled().await;
+    loop {
+        let connected = Channel::from_shared(format!("http://{address}"))
+            .expect("the slot address is a valid URI")
+            .connect()
+            .await;
+        if let Ok(channel) = connected
+            && matches!(
+                readiness(&mut HealthClient::new(channel), "").await,
+                Ok(ServingStatus::Serving)
+            )
+        {
+            taken_back.cancel();
+            return;
+        }
+        tokio::time::sleep(TAKEOVER_POLL_INTERVAL).await;
+    }
+}
+
+/// Returns the status of `service_name` on `health`'s connection.
+async fn readiness(
+    health: &mut HealthClient<Channel>,
+    service_name: &str,
+) -> Result<ServingStatus, tonic::Status> {
     let response = health
         .check(HealthCheckRequest {
-            service: String::new(),
+            service: service_name.to_owned(),
         })
         .await?;
     Ok(ServingStatus::try_from(response.into_inner().status)
