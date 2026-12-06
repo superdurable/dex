@@ -17,6 +17,7 @@ import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
 import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
+import io.grpc.stub.ServerCallStreamObserver;
 import io.grpc.stub.StreamObserver;
 import io.superdurable.gen.FlowDefinitionUploadOutcome;
 import io.superdurable.gen.FlowDefinitionUploadResult;
@@ -35,8 +36,13 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
@@ -159,43 +165,56 @@ final class FlowDefinitionUploadDeadlineTest {
     @Test
     void stopDuringServerInfoCancelsStartWithinTheStopDeadline() throws Exception {
         final CountDownLatch serverInfoStarted = new CountDownLatch(1);
-        final Server server = startServer(observer -> {
-            serverInfoStarted.countDown();
-            waitUntilCancelled();
-            observer.onError(Status.CANCELLED.asRuntimeException());
-        }, (request, observer) -> respondCreated(request, observer));
+        final CountDownLatch serverInfoCancelled = new CountDownLatch(1);
+        final Server server = startServer(stallServerInfo(serverInfoStarted, serverInfoCancelled),
+                (request, observer) -> respondCreated(request, observer));
         final Worker worker = newWorker(server, Duration.ofMinutes(1));
-        final java.util.concurrent.atomic.AtomicReference<Throwable> startFailure =
-                new java.util.concurrent.atomic.AtomicReference<Throwable>();
-        final Thread workerThread = new Thread(() -> {
-            try {
-                worker.start();
-            } catch (RuntimeException failure) {
-                startFailure.set(failure);
-            }
-        }, "server-info-stall-worker");
-        workerThread.start();
+        final CompletableFuture<Void> started = CompletableFuture.runAsync(worker::start);
         try {
             assertTrue(serverInfoStarted.await(10, TimeUnit.SECONDS));
-            final Thread stopThread = new Thread(worker::stop, "server-info-stall-stop");
-            stopThread.start();
-            stopThread.join(10_000L);
-            assertFalse(stopThread.isAlive(), "stop waited for the stalled GetServerInfo");
-            workerThread.join(10_000L);
-            assertFalse(workerThread.isAlive(), "start did not return after stop");
-            assertTrue(startFailure.get() instanceof java.util.concurrent.CancellationException,
-                    "start failure " + startFailure.get());
+            final CompletableFuture<Void> stopped = CompletableFuture.runAsync(worker::stop);
+            stopped.get(10, TimeUnit.SECONDS);
+            final ExecutionException failure = assertThrows(ExecutionException.class,
+                    () -> started.get(10, TimeUnit.SECONDS));
+            assertTrue(failure.getCause() instanceof CancellationException, "start failure " + failure.getCause());
+            assertTrue(serverInfoCancelled.await(10, TimeUnit.SECONDS));
         } finally {
-            worker.close();
+            // Ends the held RPC first so cleanup never waits for its one-minute deadline.
             server.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+            worker.close();
         }
     }
 
-    private static void waitUntilCancelled() {
-        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
-        while (!io.grpc.Context.current().isCancelled() && System.nanoTime() < deadline) {
-            sleepQuietly(20);
+    @Test
+    void callerContextDeadlineDuringServerInfoKeepsItsOwnStartError() throws Exception {
+        final CountDownLatch serverInfoStarted = new CountDownLatch(1);
+        final Server server = startServer(stallServerInfo(serverInfoStarted, new CountDownLatch(1)),
+                (request, observer) -> respondCreated(request, observer));
+        final Worker worker = newWorker(server, Duration.ofMinutes(1));
+        final ScheduledExecutorService deadlineScheduler = Executors.newSingleThreadScheduledExecutor();
+        final io.grpc.Context.CancellableContext callerContext = io.grpc.Context.current()
+                .withDeadlineAfter(300, TimeUnit.MILLISECONDS, deadlineScheduler);
+        try {
+            final RuntimeException failure = assertThrows(RuntimeException.class,
+                    () -> callerContext.run(worker::start));
+            assertTrue(serverInfoStarted.getCount() == 0, "Worker requested ServerInfo");
+            assertFalse(failure instanceof CancellationException, "start failure " + failure);
+            assertTrue(failure instanceof IllegalStateException, "start failure " + failure);
+        } finally {
+            callerContext.cancel(null);
+            deadlineScheduler.shutdownNow();
+            server.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+            worker.close();
         }
+    }
+
+    // Holds GetServerInfo open without completing it and records its cancellation.
+    private static ServerInfoHandler stallServerInfo(
+            final CountDownLatch serverInfoStarted, final CountDownLatch serverInfoCancelled) {
+        return observer -> {
+            ((ServerCallStreamObserver<ServerInfo>) observer).setOnCancelHandler(serverInfoCancelled::countDown);
+            serverInfoStarted.countDown();
+        };
     }
 
     private static Worker newWorker(final Server server, final Duration timeout) {
