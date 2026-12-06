@@ -1,7 +1,7 @@
 ---
 section: Fixed
 ---
-- Plaintext payload failure text in Worker errors uses only the category and key ID that the SDK recorded when it created a **PayloadDecodeError**. Later changes to its **Category** or **KeyID** fields no longer change that text.
-- With Worker error-text encryption on, a Worker keeps only SDK-written hydration diagnostics in plaintext: the **LoadBlobs** omission text and fixed **BlobMessageTooLargeError** text. Other hydration failures, such as a failed **LoadBlobs** call, are encrypted.
-- With Worker error-text encryption on, a handler error whose **As** method claims to be an SDK diagnostic is still encrypted.
-- A codec error that is a nil **PayloadDecodeError** pointer no longer panics. The key ID of an envelope that **PayloadCodec.Encode** returned and the SDK rejected no longer appears in plaintext Worker text.
+- With Worker error-text encryption on, plaintext Worker error detail for payload and value loading failures is fixed SDK text only. It names no key ID, blob ID, Flow ID, FlowService address, Attribute, Channel, or gRPC message. The Worker log and Client errors keep those details.
+- A **LoadBlobs** omission is reported as fixed text that Dex still recognizes. A **BlobMessageTooLargeError** keeps its Worker error type. Other value loading failures, such as a failed **LoadBlobs** call, are encrypted.
+- The category in plaintext payload failure text comes from what the SDK recorded when it created a **PayloadDecodeError**, so later changes to its **Category** field do not change it.
+- With Worker error-text encryption on, a handler error whose **As** method claims to be an SDK diagnostic is still encrypted. A codec error that is a nil **PayloadDecodeError** pointer no longer panics.

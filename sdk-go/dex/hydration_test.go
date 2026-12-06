@@ -526,10 +526,9 @@ func TestWorkerHydrationFailureKeepsExternalTextOutOfPlaintext(t *testing.T) {
 			wantLoadErrCode: codes.Unavailable,
 		},
 		"single blob too large": {
-			loadErr:      status.Error(codes.ResourceExhausted, sizeMessage),
-			requestValue: blob,
-			wantPlaintext: `dex: blob "large-blob" of Flow ID "flow-1" exceeds the gRPC message size limit ` +
-				"(gRPC status ResourceExhausted); raise GrpcMaxMessageBytes or the Dex server's api.grpcMaxMessageBytes",
+			loadErr:         status.Error(codes.ResourceExhausted, sizeMessage),
+			requestValue:    blob,
+			wantPlaintext:   blobTooLargeWorkerDetail,
 			wantErrorType:   "*dex.BlobMessageTooLargeError",
 			wantCode:        codes.Internal,
 			wantLoadErrCode: codes.ResourceExhausted,

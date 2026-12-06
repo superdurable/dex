@@ -806,6 +806,21 @@ func TestPayloadFailureSummaryIgnoresMutatedPublicFields(t *testing.T) {
 	}
 }
 
+func TestWorkerPayloadFailureDetailIsConstantText(t *testing.T) {
+	encrypted := newSealedTestEnvelopeValue(t)
+	registry, err := NewRegistry([]Flow{payloadEncryptionTestFlow{}})
+	require.NoError(t, err)
+	encryption := newSentinelPayloadEncryption(t, newTestPayloadKeyFile(t, "k1", "k1"), false, true)
+	service := newWorkerService(registry, concreteValueHydrator{}, &capturingPayloadLogger{}, &negotiatedServerProtocol{}, encryption)
+	decryptErr := service.prepareRequestValues(
+		context.Background(), "payloadEncryptionTestFlow", workerStepContext(),
+		valuePointersForFlow(PayloadContext{FlowID: "flow-1"}, []**dexpb.Value{&encrypted}), nil,
+	)
+	require.Error(t, decryptErr)
+	frame := workerFrameForError(t, &capturingPayloadLogger{}, encryption, decryptErr)
+	require.Equal(t, "dex: the Worker could not decrypt payloads: unknown_key", frame.GetDetail(), "no key ID in plaintext")
+}
+
 func TestPayloadFailureSummaryReportsApplicationBuiltErrorsAsCodecFailed(t *testing.T) {
 	for name, err := range map[string]error{
 		"direct":  &PayloadDecodeError{Category: PayloadErrorUnknownKey, KeyID: payloadProviderSentinel},

@@ -12,6 +12,7 @@ package dex
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -284,27 +285,31 @@ func (hydrator *valueHydratorImpl) loadBlobValues(
 	return merged, nil
 }
 
-// workerHydrationFailure keeps only SDK-written diagnostics plaintext; other hydration errors follow error-text encryption.
+// Constant plaintext Worker details; the Server matches "LoadBlobs omitted", and Worker logs keep blob IDs.
+const (
+	blobOmissionWorkerDetail = "dex: LoadBlobs omitted blobs; the Worker log has the blob IDs"
+	blobTooLargeWorkerDetail = "dex: a blob exceeds the gRPC message size limit; " +
+		"raise GrpcMaxMessageBytes or the Dex server's api.grpcMaxMessageBytes"
+)
+
+// workerHydrationFailure sends only constant SDK text in plaintext; other hydration errors follow error-text encryption.
 func workerHydrationFailure(logger Logger, flowID string, err error) error {
 	failure, ok := err.(*workerFailure)
 	if !ok || failure == nil {
 		return err
 	}
+	plaintextDetail := ""
 	if failure.isSDKHydrationDiagnostic {
-		return markSDKGeneratedWorkerError(err)
-	}
-	tooLarge, ok := failure.cause.(*BlobMessageTooLargeError)
-	if !ok || tooLarge == nil {
+		plaintextDetail = blobOmissionWorkerDetail
+	} else if tooLarge, ok := failure.cause.(*BlobMessageTooLargeError); ok && tooLarge != nil {
+		plaintextDetail = blobTooLargeWorkerDetail
+	} else {
 		return err
 	}
-	logger.Warn("LoadBlobs blob exceeds the gRPC message size limit", "flowID", flowID, "error", err)
+	logger.Warn("hydrate Worker request values", "flowID", flowID, "error", err)
 	return &sdkGeneratedWorkerError{
-		cause: newWorkerFailure(failure.code, fmt.Errorf(
-			"dex: blob %q of Flow ID %q exceeds the gRPC message size limit (gRPC status %s); "+
-				"raise GrpcMaxMessageBytes or the Dex server's api.grpcMaxMessageBytes",
-			tooLarge.BlobID, tooLarge.FlowID, status.Code(tooLarge.Err),
-		)),
-		errorType: fmt.Sprintf("%T", tooLarge),
+		cause:     newWorkerFailure(failure.code, errors.New(plaintextDetail)),
+		errorType: workerErrorType(err),
 	}
 }
 

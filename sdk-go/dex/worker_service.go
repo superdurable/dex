@@ -98,7 +98,7 @@ func (service *workerService) prepareRequestValues(
 // payloadWorkerFailure returns a Worker failure whose detail names only the failure category.
 // The SDK's own error text never includes codec or key provider text, so it is safe to log.
 func (service *workerService) payloadWorkerFailure(code codes.Code, operation string, flowID string, err error) error {
-	summary := payloadFailureSummary(err, operation+"_failed")
+	summary := payloadFailureCategory(err, operation+"_failed")
 	service.logger.Warn("payload "+operation+" failed", "flowID", flowID, "error", err)
 	return markSDKGeneratedWorkerError(newWorkerFailure(
 		code,

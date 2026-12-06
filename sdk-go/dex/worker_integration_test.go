@@ -1623,8 +1623,13 @@ func TestWorkerHydrationReportsEveryOmittedBlobAndValue(t *testing.T) {
 	worker, err := newWorkerForTest(t, []Flow{workerFlow}, WorkerOptions{FlowServiceAddress: "  " + flowServiceAddress + "  ", Logger: logger})
 	require.NoError(t, err)
 	defer func() { require.NoError(t, worker.Stop(context.Background())) }()
-	client, closeService := newWorkerClientForFlows(t, []Flow{workerFlow}, worker.pull.service.hydrator)
-	defer closeService()
+	registry, err := NewRegistry([]Flow{workerFlow})
+	require.NoError(t, err)
+	serverProtocol := &negotiatedServerProtocol{}
+	serverProtocol.version.Store(maximumSupportedServerProtocolVersion)
+	client := &workerDispatchTestClient{service: newWorkerService(
+		registry, worker.pull.service.hydrator, logger, serverProtocol, newDisabledPayloadEncryption(),
+	)}
 
 	for _, method := range []string{"WaitFor", "Execute", "RPC", "Timeout"} {
 		t.Run(method, func(t *testing.T) {
@@ -1690,15 +1695,16 @@ func TestWorkerHydrationReportsEveryOmittedBlobAndValue(t *testing.T) {
 					`blob "completion"`, "SubFlow result at index 0 completion at index 0 Step output")
 			}
 			require.Equal(t, codes.Internal, status.Code(invocationError))
-			for _, description := range expected {
-				require.ErrorContains(t, invocationError, description)
-			}
-			require.Equal(t, 1, strings.Count(invocationError.Error(), `blob "live"`))
-			require.Equal(t, 1, strings.Count(invocationError.Error(), `blob "selected"`))
-			require.NotContains(t, invocationError.Error(), `blob "available"`)
 			details := requireWorkerErrorDetail(t, status.Convert(invocationError))
-			require.Equal(t, status.Convert(invocationError).Message(), details.Detail)
-			require.NotContains(t, details.Detail, string(errorDetailTruncationMarker))
+			require.Equal(t, blobOmissionWorkerDetail, details.Detail, "plaintext detail is constant SDK text")
+			require.Equal(t, "*errors.errorString", details.ErrorType)
+			loggedError := logLineContaining(t, logOutput.String(), flowID)
+			for _, description := range expected {
+				require.Contains(t, loggedError, description, "the Worker log keeps the identifiers")
+			}
+			require.Equal(t, 1, strings.Count(loggedError, `blob "live"`))
+			require.Equal(t, 1, strings.Count(loggedError, `blob "selected"`))
+			require.NotContains(t, loggedError, `blob "available"`)
 		})
 	}
 	t.Run("large diagnostic logs every missing value", func(t *testing.T) {
@@ -1713,15 +1719,30 @@ func TestWorkerHydrationReportsEveryOmittedBlobAndValue(t *testing.T) {
 		}
 		_, invocationError := client.InvokeWorkerRPC(context.Background(), request)
 		require.Equal(t, codes.Internal, status.Code(invocationError))
-		require.ErrorContains(t, invocationError, fmt.Sprintf("FlowServiceAddress %q", flowServiceAddress))
-		require.ErrorContains(t, invocationError, "Worker's Flow service may differ from the dispatching Server")
-		require.ErrorContains(t, invocationError, string(errorDetailTruncationMarker))
+		details := requireWorkerErrorDetail(t, status.Convert(invocationError))
+		require.Equal(t, blobOmissionWorkerDetail, details.Detail)
+		loggedError := logLineContaining(t, logOutput.String(), request.Context.FlowId)
+		require.Contains(t, loggedError, fmt.Sprintf("FlowServiceAddress %q", flowServiceAddress))
+		require.Contains(t, loggedError, "Worker's Flow service may differ from the dispatching Server")
 		require.Contains(t, logOutput.String(), request.Context.FlowId)
 		for _, attribute := range request.Attributes {
 			require.Contains(t, logOutput.String(), attribute.Key)
 			require.Contains(t, logOutput.String(), attribute.Value.GetInternalBlobIdForStringValue())
 		}
 	})
+}
+
+// logLineContaining returns the unescaped hydration failure log line that mentions text.
+func logLineContaining(t *testing.T, logs string, text string) string {
+	t.Helper()
+	for _, line := range strings.Split(logs, "\n") {
+		unescaped := strings.ReplaceAll(line, `\"`, `"`)
+		if strings.Contains(unescaped, "hydrate Worker request values") && strings.Contains(unescaped, text) {
+			return unescaped
+		}
+	}
+	require.Failf(t, "missing log line", "no hydration failure log mentions %q", text)
+	return ""
 }
 
 func TestWorkerHydrationReportsMissingBlobsAcrossFlows(t *testing.T) {

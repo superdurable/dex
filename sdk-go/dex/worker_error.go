@@ -142,7 +142,7 @@ func encodeWorkerErrorText(
 	stackTrace, stackTraceErr := encryption.encodeErrorText(ctx, payloadContext, workerError.StackTrace)
 	if encodeErr := errors.Join(detailErr, stackTraceErr); encodeErr != nil {
 		logger.Error("encrypt Worker error text", "flowID", payloadContext.FlowID, "error", encodeErr)
-		workerError.Detail = workerErrorTextEncryptionFailure + payloadFailureSummary(encodeErr, "encrypt_failed")
+		workerError.Detail = workerErrorTextEncryptionFailure + payloadFailureCategory(encodeErr, "encrypt_failed")
 		workerError.StackTrace = ""
 		return
 	}

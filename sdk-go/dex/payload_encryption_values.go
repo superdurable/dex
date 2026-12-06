@@ -577,33 +577,47 @@ func isDefinedPayloadErrorCategory(category PayloadErrorCategory) bool {
 // codec error rebuilt by hidePayloadCodecErrorText. A hidden codec error is checked first, so the
 // codec's own *PayloadDecodeError inside it is never read.
 func payloadFailureSummary(err error, fallback string) string {
+	category, snapshot := payloadFailureCategoryAndSnapshot(err, fallback)
+	if snapshot != nil && snapshot.keyID != "" {
+		return fmt.Sprintf("%s (key id %q)", category, snapshot.keyID)
+	}
+	return category
+}
+
+// payloadFailureCategory returns only constant SDK text for a payload failure, for plaintext
+// Worker errors: a category or fallback, never a key ID.
+func payloadFailureCategory(err error, fallback string) string {
+	category, _ := payloadFailureCategoryAndSnapshot(err, fallback)
+	return category
+}
+
+// payloadFailureCategoryAndSnapshot returns the failure category and, for an SDK-built
+// *PayloadDecodeError with a defined category, its creation-time snapshot.
+func payloadFailureCategoryAndSnapshot(err error, fallback string) (string, *payloadDecodeErrorSnapshot) {
 	if errors.Is(err, ErrPayloadCodecNotConfigured) {
-		return ErrPayloadCodecNotConfigured.Error()
+		return ErrPayloadCodecNotConfigured.Error(), nil
 	}
 	var codecErr *payloadCodecError
 	if errors.As(err, &codecErr) {
-		return "codec_failed"
+		return "codec_failed", nil
 	}
 	var decodeErr *PayloadDecodeError
 	if errors.As(err, &decodeErr) {
 		// Public fields are mutable after creation, so only the creation-time snapshot is trusted.
 		if decodeErr == nil || decodeErr.sdkSnapshot == nil {
-			return "codec_failed"
+			return "codec_failed", nil
 		}
 		snapshot := decodeErr.sdkSnapshot
 		if !isDefinedPayloadErrorCategory(snapshot.category) {
-			return "codec_failed"
+			return "codec_failed", nil
 		}
-		if snapshot.keyID != "" {
-			return fmt.Sprintf("%s (key id %q)", snapshot.category, snapshot.keyID)
-		}
-		return string(snapshot.category)
+		return string(snapshot.category), snapshot
 	}
 	var providerErr *payloadKeyProviderError
 	if errors.As(err, &providerErr) {
-		return "key_provider_failed"
+		return "key_provider_failed", nil
 	}
-	return fallback
+	return fallback, nil
 }
 
 func describeFlowValue(target flowValuePointer) string {
