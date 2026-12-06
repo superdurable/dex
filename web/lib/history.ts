@@ -8,6 +8,8 @@
 
 import {
   compareHistoryEventIds,
+  HISTORY_EVENT_ID_FORMAT_DECIMAL_TEXT,
+  HISTORY_EVENT_ID_FORMAT_PARAM,
   historyPageOf,
   maxHistoryEventId,
   positiveHistoryEventIdOf,
@@ -84,6 +86,7 @@ export function createHistoryPageLoader(flowId: string, runId: string, runAttemp
       runId,
       startInternalEventId: String(startInternalEventId),
       estimatePageSize: String(estimatePageSize),
+      [HISTORY_EVENT_ID_FORMAT_PARAM]: HISTORY_EVENT_ID_FORMAT_DECIMAL_TEXT,
     });
     if (nextPageToken) params.set('nextPageToken', nextPageToken);
     if (runAttempt > 0) params.set(RUN_ATTEMPT_SEARCH_PARAM, String(runAttempt));

@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 import { webURL } from '@/lib/basePath';
-import { CLONE_FORK_POINT_TYPE, ID_REUSE_POLICY } from '@/lib/cloneFork';
+import { CLONE_FORK_API_PATH, CLONE_FORK_POINT_TYPE, ID_REUSE_POLICY } from '@/lib/cloneFork';
 import { readResponseJSON } from '@/lib/http';
 import { encodeReasonText, type CodecEndpoint } from '@/lib/payloadCodec';
 import { isOpenFlowStatusCode } from '../work-queue/liveness';
@@ -143,7 +143,7 @@ export async function sessionForkPayload(request: SessionForkRequest): Promise<R
 
 /** Forks a session through the Web API and returns the new session's run ID. */
 export async function forkAgentSession(request: SessionForkRequest, fetcher: typeof fetch = fetch): Promise<string> {
-  const response = await fetcher(webURL('/api/flows/clone-fork'), {
+  const response = await fetcher(webURL(CLONE_FORK_API_PATH), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(await sessionForkPayload(request)),

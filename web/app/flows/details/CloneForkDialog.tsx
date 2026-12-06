@@ -10,6 +10,7 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 import type { TimezonePreference } from '@/lib/format';
 import { readResponseJSON } from '@/lib/http';
 import {
+  CLONE_FORK_API_PATH,
   CLONE_FORK_POINT_TYPE,
   ID_REUSE_POLICY,
   idReusePolicyOptions,
@@ -226,7 +227,7 @@ export function CloneForkDialog({
     try {
       // The reason belongs to the new Flow, which keeps the source's Flow type.
       payload.reason = await encodeReasonText(codec, { flowId: trimmedFlowId, flowType: summary.flowType }, reason);
-      const response = await fetch(webURL('/api/flows/clone-fork'), {
+      const response = await fetch(webURL(CLONE_FORK_API_PATH), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

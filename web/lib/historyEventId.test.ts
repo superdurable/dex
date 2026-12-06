@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createHistoryPageLoader } from './history';
+import { createHistoryPageLoader, loadNewestHistoryWindow } from './history';
 import {
   compareHistoryEventIds,
   formatHistoryEventId,
@@ -44,8 +44,7 @@ describe('history event IDs', () => {
     const page = historyPageOf(JSON.parse(`{
       "events": [
         {"eventId": "9007199254740993", "eventTime": null, "type": "StepWaitForCompleted", "payload": {}},
-        {"eventId": 12, "eventTime": null, "type": "StepWaitForCompleted", "payload": {}},
-        {"eventTime": null, "type": "StepWaitForCompleted", "payload": {}}
+        {"eventId": 12, "eventTime": null, "type": "StepWaitForCompleted", "payload": {}}
       ],
       "nextPageToken": "token",
       "nextInternalEventId": "9007199254740994",
@@ -57,24 +56,56 @@ describe('history event IDs', () => {
     expect(reportedRetainedHistoryOf(page)).toEqual({
       prunedEventIdRange: { firstEventId: 2n, lastEventId: 9007199254740992n },
     });
+    expect(historyPageOf({ events: [] }).nextInternalEventId).toBe(0n);
+    expect(() => historyPageOf({ events: [{ type: 'StepWaitForCompleted' }] })).toThrow(/not a valid event ID/);
   });
 
-  it('loads a history page and sends the next start event ID unchanged', async () => {
-    const fetchHistory = vi.fn(async () => new Response(
-      '{"events":[{"eventId":"9007199254740993","eventTime":null,"type":"StepWaitForCompleted","payload":{}}],'
-      + '"nextPageToken":"","nextInternalEventId":"9007199254740994"}',
-    ));
-    vi.stubGlobal('fetch', fetchHistory);
+  it('pages across two responses with the exact cursor and token, keeping adjacent IDs above 2^53', async () => {
+    const fetchHistory = stubHistoryResponses([
+      `{"events":[${event('"1"')},${event('"9007199254740992"')}],`
+        + '"nextPageToken":"cGFnZS0y","nextInternalEventId":"9007199254740993"}',
+      `{"events":[${event('"9007199254740993"')},${event('"9007199254740994"')}],`
+        + '"nextPageToken":"","nextInternalEventId":"9007199254740995"}',
+    ]);
 
-    const page = await createHistoryPageLoader('order-1', 'run-1', 0)({
-      startInternalEventId: 9007199254740993n,
-      estimatePageSize: 10,
-      nextPageToken: '',
-    });
+    const window = await loadNewestHistoryWindow(createHistoryPageLoader('order-1', 'run-1', 0), 0n);
 
-    expect(page.events[0].eventId).toBe(9007199254740993n);
-    expect(page.nextInternalEventId).toBe(9007199254740994n);
-    const url = new URL(String((fetchHistory.mock.calls[0] as unknown[])[0]), 'http://dex.test');
-    expect(url.searchParams.get('startInternalEventId')).toBe('9007199254740993');
+    expect(window.events.map((entry) => entry.eventId))
+      .toEqual([1n, 9007199254740992n, 9007199254740993n, 9007199254740994n]);
+    expect(window.nextInternalEventId).toBe(9007199254740995n);
+    const [first, second] = requestedHistoryURLs(fetchHistory);
+    expect(first.searchParams.get('historyEventIdFormat')).toBe('string');
+    expect(second.searchParams.get('startInternalEventId')).toBe('9007199254740993');
+    expect(second.searchParams.get('nextPageToken')).toBe('cGFnZS0y');
+    expect(second.searchParams.get('historyEventIdFormat')).toBe('string');
+  });
+
+  it('fails the history load when an older server sends an event ID above 2^53 as a JSON number', async () => {
+    const fetchHistory = stubHistoryResponses([
+      `{"events":[${event('1')}],"nextPageToken":"cGFnZS0y","nextInternalEventId":9007199254740993}`,
+      `{"events":[${event('9007199254740993')},${event('9007199254740994')}],`
+        + '"nextPageToken":"","nextInternalEventId":9007199254740995}',
+    ]);
+
+    await expect(loadNewestHistoryWindow(createHistoryPageLoader('order-1', 'run-1', 0), 0n))
+      .rejects.toThrow(/nextInternalEventId .* above 2\^53/);
+    expect(fetchHistory).toHaveBeenCalledTimes(1);
+    expect(() => historyPageOf(JSON.parse(`{"events":[${event('9007199254740993')}]}`)))
+      .toThrow(/eventId .* above 2\^53/);
   });
 });
+
+function event(eventIdJSON: string): string {
+  return `{"eventId":${eventIdJSON},"eventTime":null,"type":"StepWaitForCompleted","payload":{}}`;
+}
+
+function stubHistoryResponses(bodies: string[]) {
+  const pending = [...bodies];
+  const fetchHistory = vi.fn(async (_url: string) => new Response(pending.shift() ?? '{"events":[]}'));
+  vi.stubGlobal('fetch', fetchHistory);
+  return fetchHistory;
+}
+
+function requestedHistoryURLs(fetchHistory: ReturnType<typeof stubHistoryResponses>): URL[] {
+  return fetchHistory.mock.calls.map(([url]) => new URL(String(url), 'http://dex.test'));
+}

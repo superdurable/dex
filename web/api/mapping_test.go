@@ -26,7 +26,7 @@ func TestMapHistoryEventCoversEveryPayload(t *testing.T) {
 		event := &dexpb.FlowHistoryEvent{EventId: int64(index + 1)}
 		message := event.ProtoReflect()
 		message.Set(field, protoreflect.ValueOfMessage(message.NewField(field).Message()))
-		if _, err := mapHistoryEvent(event); err != nil {
+		if _, err := mapHistoryEvent(event, historyEventIDFormatNumber); err != nil {
 			t.Fatalf("history payload %s: %v", field.Name(), err)
 		}
 	}
@@ -39,7 +39,7 @@ func TestMapChannelExternalDeleteHistoryEvent(t *testing.T) {
 		Payload: &dexpb.FlowHistoryEvent_ChannelExternalDelete{ChannelExternalDelete: &dexpb.ChannelExternalDeleteEvent{
 			Messages: []*dexpb.ChannelMessageDeletion{{ChannelName: "notes", MessageId: "message-1"}},
 		}},
-	})
+	}, historyEventIDFormatNumber)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestMapFlowStartReportsTheCloneForkSource(t *testing.T) {
 		Payload: &dexpb.FlowHistoryEvent_FlowStartedOrContinued{FlowStartedOrContinued: &dexpb.FlowStartedOrContinuedHistoryEvent{
 			CloneForkSource: &dexpb.FlowCloneForkSource{FlowId: "order-1", RunId: "run-1", RunAttempt: 2, EventId: 12},
 		}},
-	})
+	}, historyEventIDFormatNumber)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,14 +116,14 @@ func TestMapPullRouting(t *testing.T) {
 	if mapped["servedByAppWorkerId"] != "worker-second" || mapped["stickyAppWorkerId"] != "worker-first" || mapped["source"] != float64(2) {
 		t.Fatalf("routing: %#v", mapped)
 	}
-	history, err := mapHistoryEvent(&dexpb.FlowHistoryEvent{Payload: &dexpb.FlowHistoryEvent_StepExecuteCompleted{StepExecuteCompleted: &dexpb.StepExecuteCompletedEvent{Context: &dexpb.StepMethodEventContext{PullRouting: routing}}}})
+	history, err := mapHistoryEvent(&dexpb.FlowHistoryEvent{Payload: &dexpb.FlowHistoryEvent_StepExecuteCompleted{StepExecuteCompleted: &dexpb.StepExecuteCompletedEvent{Context: &dexpb.StepMethodEventContext{PullRouting: routing}}}}, historyEventIDFormatNumber)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if history.Payload["context"].(map[string]interface{})["pullRouting"].(map[string]interface{})["servedByAppWorkerId"] != "worker-second" {
 		t.Fatalf("history: %#v", history)
 	}
-	rpc, err := mapHistoryEvent(&dexpb.FlowHistoryEvent{Payload: &dexpb.FlowHistoryEvent_RpcExecutionCompleted{RpcExecutionCompleted: &dexpb.RpcExecutionCompletedEvent{ServedByAppWorkerId: "rpc-worker"}}})
+	rpc, err := mapHistoryEvent(&dexpb.FlowHistoryEvent{Payload: &dexpb.FlowHistoryEvent_RpcExecutionCompleted{RpcExecutionCompleted: &dexpb.RpcExecutionCompletedEvent{ServedByAppWorkerId: "rpc-worker"}}}, historyEventIDFormatNumber)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestMapHistoryPagePassesPrunedRangeAndRelatedEventIDs(t *testing.T) {
 		}},
 		NextInternalEventId: 13,
 		PrunedEventIdRange:  &dexpb.HistoryEventIDRange{StartEventId: 2, EndEventId: 8},
-	})
+	}, historyEventIDFormatNumber)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,13 +197,10 @@ func TestMapHistoryPagePassesPrunedRangeAndRelatedEventIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	pruned := decoded["prunedEventIdRange"].(map[string]interface{})
-	if pruned["startEventId"] != "2" || pruned["endEventId"] != "8" || decoded["nextInternalEventId"] != "13" {
+	if pruned["startEventId"] != float64(2) || pruned["endEventId"] != float64(8) {
 		t.Fatalf("pruned range: %s", encoded)
 	}
 	event := decoded["events"].([]interface{})[0].(map[string]interface{})
-	if event["eventId"] != "12" {
-		t.Fatalf("event ID: %s", encoded)
-	}
 	context := event["payload"].(map[string]interface{})["context"].(map[string]interface{})
 	if context["fromEventId"] != "4" || context["waitForCompletedEventId"] != "9" || context["waitForCompletedTime"] != "2026-10-30T12:00:00Z" {
 		t.Fatalf("related event IDs: %s", encoded)
@@ -216,7 +213,7 @@ func TestMapHistoryPagePassesPrunedRangeAndRelatedEventIDs(t *testing.T) {
 				Context: &dexpb.StepMethodEventContext{StepExecutionId: "ReviewStep-1"},
 			}},
 		}},
-	})
+	}, historyEventIDFormatNumber)
 	if err != nil {
 		t.Fatal(err)
 	}

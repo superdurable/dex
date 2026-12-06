@@ -181,7 +181,7 @@ describe('Clone fork from the selected event', () => {
 
     await waitFor(() => expect(onCloneForked).toHaveBeenCalledWith({ flowId: 'order-1-copy', runId: 'copy-run' }));
     expect(onClose).toHaveBeenCalled();
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/flows/clone-fork');
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/flows/clone-fork?historyEventIdFormat=string');
     expect(requestBody(fetchMock)).toEqual({
       sourceFlowId: 'order-1',
       sourceRunId: 'run-1',

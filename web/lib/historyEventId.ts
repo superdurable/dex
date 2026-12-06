@@ -11,6 +11,10 @@ import type { FlowHistoryEvent, HistoryPage } from './types';
 /** An int64 history event ID; a JavaScript number would lose IDs above 2^53. */
 export type HistoryEventId = bigint;
 
+/** The query parameter and value that make the Web API write history event IDs as decimal text. */
+export const HISTORY_EVENT_ID_FORMAT_PARAM = 'historyEventIdFormat';
+export const HISTORY_EVENT_ID_FORMAT_DECIMAL_TEXT = 'string';
+
 /** The largest int64 event ID. */
 export const MAX_HISTORY_EVENT_ID: HistoryEventId = 9223372036854775807n;
 const INT64_MAX = MAX_HISTORY_EVENT_ID;
@@ -55,26 +59,37 @@ export function formatHistoryEventId(eventId: HistoryEventId): string {
 /**
  * Reads a `/api/flows/history` response, whose int64 fields are decimal text or, from older Servers, numbers.
  *
- * Returns the page with exact event IDs; it drops events without a valid event ID.
+ * Returns the page with exact event IDs. A missing `nextInternalEventId` reads as 0.
+ * Throws when an event ID or `nextInternalEventId` cannot be read exactly, such as a JSON number above 2^53
+ * from an older Dex Web server, so the page never drops events or restarts paging.
  */
 export function historyPageOf(response: unknown): HistoryPage {
   const page = record(response);
   const events: FlowHistoryEvent[] = [];
   for (const value of Array.isArray(page.events) ? page.events : []) {
     const event = record(value);
-    const eventId = historyEventIdOf(event.eventId);
-    if (eventId === undefined) {
-      console.warn('Dropping a history event without a valid event ID.', event.eventId);
-      continue;
-    }
-    events.push({ ...event, eventId } as FlowHistoryEvent);
+    events.push({ ...event, eventId: exactHistoryEventIdOf('eventId', event.eventId) } as FlowHistoryEvent);
   }
   return {
     ...page,
     events,
     nextPageToken: typeof page.nextPageToken === 'string' ? page.nextPageToken : '',
-    nextInternalEventId: historyEventIdOf(page.nextInternalEventId) ?? 0n,
+    nextInternalEventId: page.nextInternalEventId === undefined || page.nextInternalEventId === null
+      ? 0n
+      : exactHistoryEventIdOf('nextInternalEventId', page.nextInternalEventId),
   } as HistoryPage;
+}
+
+function exactHistoryEventIdOf(field: string, value: unknown): HistoryEventId {
+  const eventId = historyEventIdOf(value);
+  if (eventId !== undefined) return eventId;
+  if (typeof value === 'number' && Number.isInteger(value) && !Number.isSafeInteger(value)) {
+    throw new Error(
+      `The history ${field} ${value} is above 2^53, and this Dex Web server sends it as a JSON number, `
+      + 'which the browser cannot read exactly. Upgrade the Dex Web server to read this history.',
+    );
+  }
+  throw new Error(`The history ${field} ${JSON.stringify(value) ?? String(value)} is not a valid event ID.`);
 }
 
 /** A `JSON.stringify` replacer that writes event IDs and other bigints as decimal text, as the Web API does. */

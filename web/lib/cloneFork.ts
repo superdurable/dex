@@ -6,8 +6,13 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+import { HISTORY_EVENT_ID_FORMAT_DECIMAL_TEXT, HISTORY_EVENT_ID_FORMAT_PARAM } from './historyEventId';
 import { positiveRunAttempt } from './timeTravel';
 import type { FlowHistoryEvent } from './types';
+
+/** The Clone fork endpoint, asking for event IDs as decimal text. */
+export const CLONE_FORK_API_PATH =
+  `/api/flows/clone-fork?${HISTORY_EVENT_ID_FORMAT_PARAM}=${HISTORY_EVENT_ID_FORMAT_DECIMAL_TEXT}`;
 
 /** FlowCloneForkPointType numbers. They differ from the time travel type numbers. */
 export const CLONE_FORK_POINT_TYPE = {

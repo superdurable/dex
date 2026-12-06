@@ -10,18 +10,56 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 )
 
-// historyEventID is an int64 history event ID; JSON carries it as decimal text so browsers keep every digit.
-type historyEventID int64
+// historyEventIDFormatParameter is the query parameter that selects how a response writes history event IDs.
+//
+// GET /api/flows/history and POST /api/flows/clone-fork accept it. "number", the default when it is
+// absent, writes JSON numbers as earlier releases did. "string" writes decimal text, so JavaScript
+// clients keep IDs above 2^53 exact. Other values are rejected.
+const historyEventIDFormatParameter = "historyEventIdFormat"
 
-func (id historyEventID) MarshalJSON() ([]byte, error) {
-	return []byte(strconv.Quote(strconv.FormatInt(int64(id), 10))), nil
+type historyEventIDFormat int
+
+const (
+	historyEventIDFormatNumber historyEventIDFormat = iota
+	historyEventIDFormatDecimalText
+)
+
+// historyEventIDFormatOf returns the event ID format the request selects, or an error for an unknown value.
+func historyEventIDFormatOf(request *http.Request) (historyEventIDFormat, error) {
+	switch value := request.URL.Query().Get(historyEventIDFormatParameter); value {
+	case "", "number":
+		return historyEventIDFormatNumber, nil
+	case "string":
+		return historyEventIDFormatDecimalText, nil
+	default:
+		return historyEventIDFormatNumber, fmt.Errorf("%s must be number or string, got %q", historyEventIDFormatParameter, value)
+	}
 }
 
-// UnmarshalJSON accepts decimal text or a JSON number, which older browsers send.
+// historyEventIDOutput is a response history event ID written in the format the request selected.
+type historyEventIDOutput struct {
+	eventID int64
+	format  historyEventIDFormat
+}
+
+func (output historyEventIDOutput) MarshalJSON() ([]byte, error) {
+	decimal := strconv.FormatInt(output.eventID, 10)
+	if output.format == historyEventIDFormatDecimalText {
+		return []byte(strconv.Quote(decimal)), nil
+	}
+	return []byte(decimal), nil
+}
+
+// historyEventID is a request history event ID.
+type historyEventID int64
+
+// UnmarshalJSON accepts decimal text or a JSON number.
 func (id *historyEventID) UnmarshalJSON(value []byte) error {
 	decimal := string(value)
 	if strings.HasPrefix(decimal, `"`) {
@@ -109,21 +147,21 @@ type flowSummary struct {
 }
 
 type historyPage struct {
-	Events              []historyEvent `json:"events"`
-	NextPageToken       string         `json:"nextPageToken"`
-	NextInternalEventID historyEventID `json:"nextInternalEventId"`
+	Events              []historyEvent       `json:"events"`
+	NextPageToken       string               `json:"nextPageToken"`
+	NextInternalEventID historyEventIDOutput `json:"nextInternalEventId"`
 	// PrunedEventIDRange is the event ID range the history window removed; omitted when none.
 	PrunedEventIDRange *historyEventIDRange `json:"prunedEventIdRange,omitempty"`
 }
 
 // historyEventIDRange is an inclusive range of history event IDs.
 type historyEventIDRange struct {
-	StartEventID historyEventID `json:"startEventId"`
-	EndEventID   historyEventID `json:"endEventId"`
+	StartEventID historyEventIDOutput `json:"startEventId"`
+	EndEventID   historyEventIDOutput `json:"endEventId"`
 }
 
 type historyEvent struct {
-	EventID   historyEventID         `json:"eventId"`
+	EventID   historyEventIDOutput   `json:"eventId"`
 	EventTime *string                `json:"eventTime"`
 	Type      string                 `json:"type"`
 	Payload   map[string]interface{} `json:"payload"`
@@ -266,11 +304,11 @@ type cloneForkFlowRequest struct {
 }
 
 type cloneForkFlowResponse struct {
-	FlowID           string         `json:"flowId"`
-	RunID            string         `json:"runId"`
-	SourceRunID      string         `json:"sourceRunId"`
-	SourceRunAttempt int32          `json:"sourceRunAttempt"`
-	SourceEventID    historyEventID `json:"sourceEventId"`
+	FlowID           string               `json:"flowId"`
+	RunID            string               `json:"runId"`
+	SourceRunID      string               `json:"sourceRunId"`
+	SourceRunAttempt int32                `json:"sourceRunAttempt"`
+	SourceEventID    historyEventIDOutput `json:"sourceEventId"`
 }
 
 type stopFlowRequest struct {
