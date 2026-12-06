@@ -55,6 +55,8 @@ struct AttemptEntry {
     holder: EntryHolder,
     /// Lock releases of the run already seen when the holder last checked locks.
     lock_release_count: u64,
+    /// The holder's attempt returned and is pending again.
+    has_returned: bool,
 }
 
 /// Every attempt entry of this node, behind one mutex that no holder keeps across an await.
@@ -82,6 +84,7 @@ impl AttemptEntries {
                 generation,
                 holder: EntryHolder::Dispatching,
                 lock_release_count,
+                has_returned: false,
             },
         );
         Some(generation)
@@ -99,6 +102,7 @@ impl AttemptEntries {
                         generation,
                         holder: EntryHolder::Dispatching,
                         lock_release_count,
+                        has_returned: false,
                     },
                 );
                 ClaimHolder::Claimed { generation }
@@ -108,6 +112,7 @@ impl AttemptEntries {
                 entry.generation = generation;
                 entry.holder = EntryHolder::Dispatching;
                 entry.lock_release_count = lock_release_count;
+                entry.has_returned = false;
                 ClaimHolder::Claimed { generation }
             }
             Some(entry) if matches!(entry.holder, EntryHolder::Parked { .. }) => {
@@ -165,6 +170,50 @@ impl AttemptEntries {
             .or_default()
             .insert(key.clone());
         HandoutRestart::Done
+    }
+
+    /// Records that the attempt of `key` returned while `generation` holds its entry.
+    pub(crate) fn note_return(&mut self, key: &MethodAttemptKey, generation: u64) {
+        if let Some(entry) = self
+            .entries
+            .get_mut(key)
+            .filter(|entry| entry.generation == generation)
+        {
+            entry.has_returned = true;
+        }
+    }
+
+    /// Ends a hand-out task that unwound. Its entry is removed, unless its attempt returned:
+    /// nothing else would hand that pending attempt out before a rebuild.
+    ///
+    /// Returns the new generation of the kept entry, or `None` when the entry was removed or
+    /// another holder owns it.
+    pub(crate) fn finish_unwound_handout(
+        &mut self,
+        key: &MethodAttemptKey,
+        generation: u64,
+    ) -> Option<u64> {
+        let has_returned = self
+            .entries
+            .get(key)
+            .filter(|entry| entry.generation == generation)?
+            .has_returned;
+        if !has_returned {
+            self.entries.remove(key);
+            return None;
+        }
+        let generation = self.new_generation();
+        let lock_release_count = self.lock_release_count(key.run_id);
+        self.entries.insert(
+            key.clone(),
+            AttemptEntry {
+                generation,
+                holder: EntryHolder::Dispatching,
+                lock_release_count,
+                has_returned: false,
+            },
+        );
+        Some(generation)
     }
 
     /// Records a lock release of `run_id` and wakes its parked attempts.

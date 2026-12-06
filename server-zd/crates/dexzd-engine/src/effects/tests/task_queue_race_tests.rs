@@ -9,6 +9,7 @@
 //! Durable task queue races: QueuedSent takeovers, owed next refs, and same-key requeues.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -32,6 +33,7 @@ use super::{
 use crate::effects::dispatch::{EntryHolder, HandoutEnd};
 use crate::effects::method_request::MethodAttemptKey;
 use crate::effects::state_reads::read_step_execution;
+use crate::effects::task_queue::release_unanswered_claim;
 use crate::effects::{EffectsConfig, RouterMessage};
 use crate::flow_coordination::{CommitUrgency, FlowAddress};
 
@@ -324,6 +326,78 @@ async fn an_owed_next_ref_skips_a_row_cancelled_during_the_backoff() {
             .load(Ordering::SeqCst),
         0
     );
+    harness.shutdown().await;
+}
+
+/// A panic recovery's give-back that ends a Claim before its real reply drops that reply's next
+/// ref; the give-back's later Queued still leads matching to the rows behind.
+#[tokio::test(start_paused = true)]
+async fn a_give_back_before_the_real_claim_reply_still_hands_out_the_later_rows() {
+    let harness = harness_without_periodic_heads();
+    harness
+        .dispatcher
+        .ends_claims_at_first_reply
+        .store(true, Ordering::SeqCst);
+    let flow_ids = flow_ids_in_one_partition(&harness, 3);
+    let rows = queue_rows(&harness, &flow_ids).await;
+    let (_, first) = rows[0].clone();
+    let (_, second) = rows[1].clone();
+    // The real reply's seek of the next row waits on the committed read gate.
+    let committed_reads = Arc::clone(&harness.flow_effect_operations.committed_read_gate);
+    let held_seek = committed_reads.close();
+    harness.dispatcher.claim(1, first.clone());
+    let running = harness.dispatcher.next_dispatch().await;
+    assert_eq!(running.request.flow_id, flow_ids[0]);
+    committed_reads.wait_for_held_reads(1);
+
+    release_unanswered_claim(harness.effect_context(), 1, first.clone(), 0);
+    harness.yield_to_tasks().await;
+    assert_eq!(
+        claim_results(&harness),
+        vec![(1, ClaimResult::RetryLater, None)],
+        "the give-back ends the Claim first"
+    );
+    held_seek.open_and_wait_for_reads();
+    harness.settle().await;
+    let dropped = harness
+        .dispatcher
+        .dropped_claim_replies
+        .lock()
+        .expect("lock")
+        .clone();
+    assert_eq!(dropped.len(), 1, "matching drops the real reply");
+    assert_eq!(dropped[0].1.result, ClaimResult::Started);
+    assert_eq!(dropped[0].1.next, Some(second.clone()));
+
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    harness.settle().await;
+    let refs = queued_refs(&harness);
+    assert_eq!(refs.len(), 4, "the give-back sends the started row back");
+    assert_eq!(refs[3], first);
+    harness.dispatcher.claim(2, refs[3].clone());
+    harness.settle().await;
+    assert_eq!(
+        claim_results(&harness)[1],
+        (2, ClaimResult::Stale, Some(second.clone())),
+        "the started row is stale and leads to the next row"
+    );
+    harness.dispatcher.claim(3, second);
+    let behind = harness.dispatcher.next_dispatch().await;
+    assert_eq!(behind.request.flow_id, flow_ids[1]);
+    harness.settle().await;
+    assert_eq!(
+        claim_results(&harness)[2],
+        (3, ClaimResult::Started, Some(rows[2].1.clone()))
+    );
+    assert_eq!(
+        harness
+            .dispatcher
+            .restored_head_count
+            .load(Ordering::SeqCst),
+        0,
+        "no periodic Heads scan restored a row"
+    );
+    drop(running);
     harness.shutdown().await;
 }
 

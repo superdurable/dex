@@ -202,6 +202,7 @@ async fn handle_claim(context: Arc<EffectContext>, claim: MethodClaim) {
         generation,
         progress: HandoutProgress {
             scheduled_at: pending_instant(&context, &task),
+            should_back_off: false,
         },
     };
     let end = match check {

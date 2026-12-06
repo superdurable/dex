@@ -44,6 +44,8 @@ use crate::flow_coordination::{CommitUrgency, FlowAddress};
 pub(crate) struct HandoutProgress {
     /// When the attempt's pending effect committed, for the schedule-to-start latency.
     pub(crate) scheduled_at: Option<Instant>,
+    /// Set after an earlier hand-out task unwound; the next one waits a backoff first.
+    pub(crate) should_back_off: bool,
 }
 
 /// How a hand-out task ended.
@@ -52,11 +54,14 @@ pub(crate) enum HandoutEnd {
     Released,
     /// A lock key is busy; start again after locks are released.
     LocksBusy(HandoutProgress),
+    /// The task panicked; an attempt it returned may be pending with no holder.
+    Unwound,
 }
 
 /// Reports a hand-out task's end to the router once, when it drops.
 ///
-/// A task that unwinds or is dropped first reports `Released`, which frees its attempt entry.
+/// A task that unwinds reports `Unwound`. A task dropped first reports `Released`, which frees
+/// its attempt entry.
 pub(crate) struct HandoutEndReport {
     context: Arc<EffectContext>,
     /// The hand-out's Flow, attempt, and entry generation, until reported.
@@ -87,11 +92,18 @@ impl HandoutEndReport {
 impl Drop for HandoutEndReport {
     fn drop(&mut self) {
         if let Some((flow, key, generation)) = self.handout.take() {
+            let end = self.end.take().unwrap_or_else(|| {
+                if std::thread::panicking() {
+                    HandoutEnd::Unwound
+                } else {
+                    HandoutEnd::Released
+                }
+            });
             self.context.report(RouterMessage::HandoutFinished {
                 flow,
                 key,
                 generation,
-                end: self.end.take().unwrap_or(HandoutEnd::Released),
+                end,
             });
         }
     }
@@ -157,7 +169,17 @@ impl AttemptHandout {
     /// Dispatches the attempt until it ends, is queued, or waits for locks. A return of the
     /// attempt commits before the hand-out ends, so an attempt drain never counts it finished
     /// earlier.
-    pub(crate) async fn run(self) -> HandoutEnd {
+    pub(crate) async fn run(mut self) -> HandoutEnd {
+        // A panic that repeats then retries at backoff pace instead of spinning.
+        if std::mem::take(&mut self.progress.should_back_off)
+            && !self
+                .context
+                .retry_backoff()
+                .wait(&self.context.shutdown)
+                .await
+        {
+            return HandoutEnd::Released;
+        }
         self.run_from(None).await
     }
 
@@ -314,6 +336,9 @@ impl AttemptHandout {
             match end {
                 StartedAttemptEnd::Ended => return HandoutEnd::Released,
                 StartedAttemptEnd::Returned => {
+                    self.context
+                        .attempt_entries()
+                        .note_return(&self.key, self.generation);
                     *has_uncommitted_return = true;
                     backoff = self.context.retry_backoff();
                 }

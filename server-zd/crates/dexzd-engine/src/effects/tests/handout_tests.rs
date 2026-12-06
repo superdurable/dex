@@ -472,6 +472,39 @@ async fn a_hand_out_that_panics_before_its_start_frees_its_entry() {
     harness.shutdown().await;
 }
 
+/// A hand-out that panics after a SYNC return applied hands the attempt out again after a
+/// backoff, without a rebuild.
+#[tokio::test(start_paused = true)]
+async fn a_hand_out_that_panics_after_a_return_hands_the_attempt_out_again() {
+    let (harness, run_id, first) = start(StepDurability::Sync).await;
+    let panics = Arc::clone(&harness.dispatcher.slot_panics);
+    // The hand-out panics when it asks the slot it reserved after the return for its Worker.
+    panics.should_panic_at_routing.store(true, Ordering::SeqCst);
+    first.reject(PollWorkerTaskRejectReason::UnknownStep, true);
+    harness.settle().await;
+    assert!(!panics.should_panic_at_routing.load(Ordering::SeqCst));
+    assert_eq!(returns(&harness).len(), 1);
+    assert_eq!(started_task_ids(&harness).len(), 1);
+    assert_eq!(
+        invocation(&harness, run_id).phase,
+        StepInvocationPhase::Pending as i32
+    );
+
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    harness.settle().await;
+    let retry = harness
+        .dispatcher
+        .try_next_dispatch()
+        .await
+        .expect("the attempt is handed out again without a rebuild");
+    assert_eq!(retry.context().attempt, 1, "the return used no retry");
+    assert_eq!(started_task_ids(&harness).len(), 2);
+    assert!(failures(&harness).is_empty());
+    retry.complete_wait_for(InvokeWaitForMethodResponse::default());
+    let _execute = harness.dispatcher.next_dispatch().await;
+    harness.shutdown().await;
+}
+
 /// A hand-out that panics after its start ends the attempt's registration, so a rebuild fails
 /// it as interrupted and retries it.
 #[tokio::test(start_paused = true)]

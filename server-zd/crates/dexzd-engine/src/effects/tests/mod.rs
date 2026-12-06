@@ -1124,6 +1124,10 @@ pub(super) struct FakeDispatcher {
     pub(super) rebuilt_heads: Mutex<Vec<QueuedTaskRef>>,
     /// Replies to the Claims the test injected, in order.
     pub(super) claim_replies: Mutex<Vec<(u64, ClaimReply)>>,
+    /// When set, a Claim's first reply ends it, as in matching; later replies are dropped.
+    pub(super) ends_claims_at_first_reply: AtomicBool,
+    /// Replies that arrived after their Claim ended, in order.
+    pub(super) dropped_claim_replies: Mutex<Vec<(u64, ClaimReply)>>,
     claims: Mutex<mpsc::UnboundedSender<MethodClaim>>,
     claim_receiver: tokio::sync::Mutex<mpsc::UnboundedReceiver<MethodClaim>>,
     /// Issues periodic Heads tokens and merges scans like production matching.
@@ -1199,6 +1203,8 @@ impl FakeDispatcher {
             queued_refs: Mutex::new(Vec::new()),
             rebuilt_heads: Mutex::new(Vec::new()),
             claim_replies: Mutex::new(Vec::new()),
+            ends_claims_at_first_reply: AtomicBool::new(false),
+            dropped_claim_replies: Mutex::new(Vec::new()),
             claims: Mutex::new(claim_sender),
             claim_receiver: tokio::sync::Mutex::new(claim_receiver),
             heads_matching: WorkerDispatch::new(
@@ -1327,6 +1333,20 @@ impl MethodDispatcher for FakeDispatcher {
         claim_id: u64,
         reply: ClaimReply,
     ) {
+        if self.ends_claims_at_first_reply.load(Ordering::SeqCst)
+            && !self
+                .partition_removals
+                .untracked_claim_ids
+                .lock()
+                .expect("lock")
+                .insert(claim_id)
+        {
+            self.dropped_claim_replies
+                .lock()
+                .expect("lock")
+                .push((claim_id, reply));
+            return;
+        }
         self.claim_replies
             .lock()
             .expect("lock")
