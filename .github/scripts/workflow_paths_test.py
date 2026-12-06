@@ -56,6 +56,13 @@ on:
     - 'web/**'
 """
 
+S3LOCAL = """name: S3local CI
+on:
+  pull_request:
+    paths:
+      - 's3local/**'
+"""
+
 
 class GlobTest(unittest.TestCase):
     def test_globs_match_like_github_paths_filters(self) -> None:
@@ -152,13 +159,17 @@ jobs:
               - '**/*.proto'
             web:
               - 'web/**'
+            s3local:
+              - 's3local/**'
       - name: Wait for required workflows
         env:
           FILTER_SDK_GO: ${{ steps.filter.outputs.sdk_go }}
           FILTER_WEB: ${{ steps.filter.outputs.web }}
+          FILTER_S3LOCAL: ${{ steps.filter.outputs.s3local }}
         run: |
           [[ "$FILTER_SDK_GO" == "true" ]] && expected+=("Go SDK CI")
           [[ "$FILTER_WEB" == "true" ]] && expected+=("Web CI")
+          [[ "$FILTER_S3LOCAL" == "true" ]] && expected+=("S3local CI")
 """
 
 
@@ -168,6 +179,7 @@ class CheckGateFiltersTest(unittest.TestCase):
         self.workflows = Path(self.temporary_directory.name)
         (self.workflows / "sdk-go-ci.yml").write_text(SDK_GO, encoding="utf-8")
         (self.workflows / "web-ci.yml").write_text(WEB, encoding="utf-8")
+        (self.workflows / "s3local-ci.yml").write_text(S3LOCAL, encoding="utf-8")
 
     def tearDown(self) -> None:
         self.temporary_directory.cleanup()
@@ -182,6 +194,14 @@ class CheckGateFiltersTest(unittest.TestCase):
         differences = workflow_paths.check_gate_filters(self.workflows)
         self.assertEqual(len(differences), 1)
         self.assertIn("only in the gate ['sdk-rust/**']", differences[0])
+
+    def test_a_filter_with_digits_reports_path_mismatches(self) -> None:
+        gate = GATE.replace("'s3local/**'", "'s3local/src/**'")
+        (self.workflows / "check-gate-ci.yml").write_text(gate, encoding="utf-8")
+        differences = workflow_paths.check_gate_filters(self.workflows)
+        self.assertEqual(len(differences), 1)
+        self.assertIn("filter s3local differs from s3local-ci.yml", differences[0])
+        self.assertIn("only in the workflow ['s3local/**']", differences[0])
 
 
 class RepositoryWorkflowsTest(unittest.TestCase):
