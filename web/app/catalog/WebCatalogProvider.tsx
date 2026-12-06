@@ -152,7 +152,6 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
   const [flowTypeDefinitions, setFlowTypeDefinitions] = useState<Record<string, FlowTypeDefinitionsState>>({});
   const [definitionUpdateKey, setDefinitionUpdateKey] = useState(0);
   const [isDefinitionRefreshPending, setIsDefinitionRefreshPending] = useState(false);
-  const [notice, setNotice] = useState('');
   const [listNotice, setListNotice] = useState('');
   const [hasConnectorSetup, setHasConnectorSetup] = useState(false);
   const [serverProtocolVersion, setServerProtocolVersion] = useState(0);
@@ -476,7 +475,6 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
     if (!(failedRequest instanceof DexAPIError) || failedRequest.code !== 'FLOW_DEFINITION_CHANGED') {
       return false;
     }
-    setNotice('Flow Definition updated. Review the refreshed definition and confirm the operation again.');
     // Only the Flow types of the failed request are read again, each once per refresh.
     const named = (flowTypesOfRequest ?? [...subscriberCounts.current.keys()])
       .filter((flowType) => !refreshedConflictFlowTypes.current.has(flowType));
@@ -542,7 +540,6 @@ export function WebCatalogProvider({ children }: { children: ReactNode }) {
 
   return (
     <WebCatalogContext.Provider value={value}>
-      {notice && <div className="error-banner" role="status">{notice}</div>}
       {listNotice && <div className="error-banner" role="status">{listNotice}</div>}
       {children}
     </WebCatalogContext.Provider>

@@ -23,6 +23,7 @@ import { WORK_QUEUE_COPY } from './copy';
 import { WorkQueueWorkspace } from './WorkQueueWorkspace';
 
 const view = (rpcName: string) => ({ rpcName, fields: [] });
+const reconfirmOperationNotice = /confirm the operation again/;
 
 /** The scan callback of the newest scanner the page opened, so a test can answer it late. */
 let lastQRScan: (value: string) => void = () => {};
@@ -116,6 +117,7 @@ let contractsAtRevision: Record<string, ReturnType<typeof contract>> = {};
 let writes: { path: string; revision: string; ran: boolean; body: Record<string, unknown> }[] = [];
 /** False makes Start run when its revision is current; true answers FLOW_DEFINITION_CHANGED always. */
 let isStartAlwaysChanged = true;
+let isSearchAlwaysChanged = false;
 /** What Display reads answer for display and attributeSnapshot. */
 let displayAnswer: { display: Record<string, unknown>; attributeSnapshot: Record<string, unknown> } = {
   display: {}, attributeSnapshot: {},
@@ -203,7 +205,12 @@ function stubServer(flowsFor: (body: SearchBody) => unknown[], nextPageToken = '
     if (url === '/api/v2/search') {
       const body = JSON.parse(String(init?.body)) as SearchBody;
       searches.push(body);
-      searchedRevisions.push(new Headers(init?.headers).get('X-Dex-Flow-Definition-Revision') ?? '');
+      const revision = new Headers(init?.headers).get('X-Dex-Flow-Definition-Revision') ?? '';
+      searchedRevisions.push(revision);
+      if (isSearchAlwaysChanged
+        || !body.flowTypes.every((flowType) => revision.split(',').includes(currentDefinitionRevision(flowType)))) {
+        return new Response(JSON.stringify({ error: 'changed', code: 'FLOW_DEFINITION_CHANGED' }), { status: 409 });
+      }
       return json({ flows: flowsFor(body), nextPageToken });
     }
     return new Response('{}', { status: 404 });
@@ -293,6 +300,7 @@ afterEach(() => {
   heldListReads = null;
   contractsAtRevision = {};
   isStartAlwaysChanged = true;
+  isSearchAlwaysChanged = false;
   displayAnswer = { display: {}, attributeSnapshot: {} };
   heldDisplayReads = new Map();
   clearFlowTypeDefinitionCache();
@@ -520,6 +528,41 @@ describe('Work Queue search', () => {
     expect(searches).toHaveLength(1);
   });
 
+  it('refreshes a stale run list after returning from Flows without asking to confirm an operation', async () => {
+    revisionSuffixes = { RefundFlow: '' };
+    stubServer(() => []);
+    renderQueueWithRail();
+    expect(await screen.findByText(WORK_QUEUE_COPY.clear)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Flows' }));
+    await screen.findByText('Flows page');
+    let releaseListRead = () => {};
+    heldListReads = new Promise<void>((resolve) => { releaseListRead = resolve; });
+    revisionSuffixes.RefundFlow = '-2';
+
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Work Queue' }));
+    await waitFor(() => expect(searchedRevisions).toEqual(['r-RefundFlow', 'r-RefundFlow']));
+    expect(writes).toEqual([]);
+    await act(async () => { releaseListRead(); });
+    await waitFor(() => expect(searchedRevisions).toContain('r-RefundFlow-2'));
+    expect(await screen.findByText(WORK_QUEUE_COPY.clear)).toBeTruthy();
+    expect(screen.queryByText(reconfirmOperationNotice)).toBeNull();
+  });
+
+  it('offers to retry when the run-list read still conflicts after refreshing the definition', async () => {
+    isSearchAlwaysChanged = true;
+    const searches = stubServer(() => []);
+    renderQueue();
+
+    expect(await screen.findByText(WORK_QUEUE_COPY.definitionChangedAgain)).toBeTruthy();
+    expect(screen.queryByText(reconfirmOperationNotice)).toBeNull();
+    expect(searches).toHaveLength(2);
+
+    isSearchAlwaysChanged = false;
+    fireEvent.click(screen.getByRole('button', { name: WORK_QUEUE_COPY.searchAgain }));
+    expect(await screen.findByText(WORK_QUEUE_COPY.clear)).toBeTruthy();
+  });
+
   it('sends the rendered revision, so an old Action never skips the confirmation a newer definition requires', async () => {
     revisionSuffixes = { OrderFlow: '', PayFlow: '', RefundFlow: '' };
     const refundContract = contracts.RefundFlow;
@@ -546,6 +589,7 @@ describe('Work Queue search', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]).toMatchObject({ path: '/api/v2/actions', revision: 'r-RefundFlow', ran: false });
+    expect(await screen.findByText(reconfirmOperationNotice)).toBeTruthy();
     expect(screen.queryByText('Loading Dex Web…')).toBeNull();
 
     // RefundFlow loads before OrderFlow: its Approve now asks first.
@@ -557,6 +601,7 @@ describe('Work Queue search', () => {
     fireEvent.click(within(confirmation).getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(writes[1]).toMatchObject({ revision: 'r-RefundFlow-2', ran: true });
+    expect(screen.queryByText(reconfirmOperationNotice)).toBeNull();
     await act(async () => { release.get('OrderFlow')?.(); });
   });
 
@@ -930,6 +975,7 @@ describe('Work Queue search', () => {
     failingListReads = 1;
     renderQueue();
     expect((await screen.findByRole('alert')).textContent).toContain('catalog unavailable');
+    expect(screen.queryByText(reconfirmOperationNotice)).toBeNull();
     expect(screen.getByLabelText('location').textContent).toBe('/v1/work-queue/RefundFlow');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(searches).toHaveLength(1));
