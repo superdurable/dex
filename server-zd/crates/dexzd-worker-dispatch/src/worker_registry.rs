@@ -55,8 +55,8 @@ pub use step_reservation::{
 };
 use stream_registry::Registry;
 use task_frames::{
-    build_task, disconnected_outcome, is_final, system_time_micros, validate_dispatch,
-    validate_registration,
+    WorkerStreamOutput, build_task, disconnected_outcome, is_final, system_time_micros,
+    validate_dispatch, validate_registration,
 };
 use unsupported_types::{TaskKind, TaskTypeKey, UnsupportedTypeCache};
 pub use worker_protocol::WorkerTaskService;
@@ -132,7 +132,7 @@ struct WorkerStream {
     backlog_flow_types: Vec<String>,
     app_worker_id: String,
     slot: StreamSlot,
-    output: mpsc::UnboundedSender<Result<PollWorkerTaskResponse, Status>>,
+    output: mpsc::UnboundedSender<WorkerStreamOutput>,
     close: watch::Sender<bool>,
     state: Mutex<WorkerState>,
 }
@@ -541,7 +541,7 @@ impl WorkerDispatch {
                         task_id,
                         request.deadline,
                         dispatch_end,
-                        &request.payload,
+                        request.payload.as_ref(),
                         events,
                         cancel,
                         &mut frames,
@@ -745,13 +745,13 @@ impl WorkerDispatch {
     ) {
         if worker
             .output
-            .send(Ok(PollWorkerTaskResponse {
+            .send(WorkerStreamOutput::from(Ok(PollWorkerTaskResponse {
                 frame: Some(poll_worker_task_response::Frame::CancelTask(
                     PollWorkerTaskCancelTask {
                         task_id: task_id.to_owned(),
                     },
                 )),
-            }))
+            })))
             .is_err()
         {
             self.disconnect(worker.id);

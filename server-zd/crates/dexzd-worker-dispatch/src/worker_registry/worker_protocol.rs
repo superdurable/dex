@@ -24,7 +24,7 @@ pub struct WorkerTaskService {
 
 /// Owns the Worker reader task and closes its registration when the gRPC stream ends.
 pub struct PollResponseStream {
-    receiver: UnboundedReceiverStream<Result<PollWorkerTaskResponse, Status>>,
+    receiver: UnboundedReceiverStream<WorkerStreamOutput>,
     reader: JoinHandle<()>,
     dispatch: WorkerDispatch,
     worker_id: Uuid,
@@ -34,7 +34,10 @@ impl Stream for PollResponseStream {
     type Item = Result<PollWorkerTaskResponse, Status>;
 
     fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        Pin::new(&mut self.receiver).poll_next(context)
+        // Task frames are built here, outside the registry, Worker state, and admission locks.
+        Pin::new(&mut self.receiver)
+            .poll_next(context)
+            .map(|output| output.map(WorkerStreamOutput::into_response))
     }
 }
 
@@ -130,15 +133,18 @@ impl worker_task_service_server::WorkerTaskService for WorkerTaskService {
             u32::try_from(self.dispatch.inner.config.max_concurrent_tasks_cap).unwrap_or(u32::MAX);
         if worker
             .output
-            .send(Ok(PollWorkerTaskResponse {
-                frame: Some(poll_worker_task_response::Frame::Registered(
-                    PollWorkerTaskRegistered {
-                        supports_unknown_name_rejection: true,
-                        max_concurrent_tasks_per_app_worker,
-                        task_queue: worker.task_queue.clone(),
-                    },
-                )),
-            }))
+            .send(
+                Ok(PollWorkerTaskResponse {
+                    frame: Some(poll_worker_task_response::Frame::Registered(
+                        PollWorkerTaskRegistered {
+                            supports_unknown_name_rejection: true,
+                            max_concurrent_tasks_per_app_worker,
+                            task_queue: worker.task_queue.clone(),
+                        },
+                    )),
+                })
+                .into(),
+            )
             .is_err()
         {
             self.dispatch.disconnect(worker.id);
@@ -187,7 +193,7 @@ async fn read_worker_stream(
                 Ok(Some(frame)) => match process_worker_frame(&dispatch, &worker, frame).await {
                     Ok(should_continue) => if !should_continue { break },
                     Err(status) => {
-                        if worker.output.send(Err(status)).is_err() { tracing::debug!("Worker response stream closed"); }
+                        if worker.output.send(Err(status).into()).is_err() { tracing::debug!("Worker response stream closed"); }
                         break;
                     }
                 },
@@ -229,7 +235,7 @@ fn send_stream_keepalive(worker: &WorkerStream) -> bool {
     };
     worker
         .output
-        .send(Ok(PollWorkerTaskResponse { frame }))
+        .send(Ok(PollWorkerTaskResponse { frame }).into())
         .is_ok()
 }
 

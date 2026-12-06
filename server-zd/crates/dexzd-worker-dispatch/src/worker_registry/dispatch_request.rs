@@ -6,7 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-use std::sync::MutexGuard;
+use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, SystemTime};
 
 use dexzd_keyspace::PartitionId;
@@ -102,7 +102,8 @@ pub struct DispatchRequest {
     /// Worker process ID preferred while the sticky wait lasts.
     pub sticky_app_worker_id: Option<String>,
     /// Worker request sent without modifying its application payload.
-    pub payload: DispatchTaskPayload,
+    /// Shared with the Worker stream that builds the task frame, so waiting holds no copy.
+    pub payload: Arc<DispatchTaskPayload>,
     /// Method deadline, including Worker processing time.
     pub deadline: SystemTime,
     /// Override for the 5-second sticky wait; zero skips the sticky search.
@@ -192,7 +193,7 @@ impl DispatchRequest {
 
     /// Returns the task type the payload runs, as the unsupported type cache names it.
     pub(super) fn task_type(&self) -> TaskTypeKey {
-        let (kind, name) = match &self.payload {
+        let (kind, name) = match &*self.payload {
             DispatchTaskPayload::WaitFor(value) => (TaskKind::Step, &value.step_type),
             DispatchTaskPayload::Execute(value) => (TaskKind::Step, &value.step_type),
             DispatchTaskPayload::Rpc(value) => (TaskKind::Rpc, &value.rpc_name),
@@ -207,7 +208,7 @@ impl DispatchRequest {
     }
 
     pub(super) fn unknown_name_detail(&self) -> String {
-        match &self.payload {
+        match &*self.payload {
             DispatchTaskPayload::WaitFor(value) => format!(
                 "no pull Worker registered Step {} for Flow type {}",
                 quote_go_string(&value.step_type),

@@ -132,11 +132,11 @@ fn request(tenant_id: u64, flow_id: &str) -> DispatchRequest {
         flow_type: "Flow".to_owned(),
         task_queue: String::new(),
         sticky_app_worker_id: None,
-        payload: DispatchTaskPayload::WaitFor(InvokeWaitForMethodRequest {
+        payload: Arc::new(DispatchTaskPayload::WaitFor(InvokeWaitForMethodRequest {
             flow_type: "Flow".to_owned(),
             step_type: "WorkStep".to_owned(),
             ..Default::default()
-        }),
+        })),
         deadline: SystemTime::now() + Duration::from_secs(10),
         sticky_wait: None,
         dispatch_wait: Some(Duration::from_millis(400)),
@@ -793,11 +793,11 @@ async fn an_older_rpc_reply_keeps_the_newer_step_worker_preference() {
     let mut worker_a = register_worker(&server.channel, registration("Flow", "worker-a")).await;
     let mut worker_b = register_worker(&server.channel, registration("Flow", "worker-b")).await;
     let mut rpc_request = request(0, "rpc-then-step-flow");
-    rpc_request.payload = DispatchTaskPayload::Rpc(InvokeWorkerRpcRequest {
+    rpc_request.payload = Arc::new(DispatchTaskPayload::Rpc(InvokeWorkerRpcRequest {
         flow_type: "Flow".to_owned(),
         rpc_name: "Lookup".to_owned(),
         ..Default::default()
-    });
+    }));
     let mut rpc = dispatch.dispatch(rpc_request).expect("RPC dispatch starts");
     let rpc_task_id = task_id(&mut worker_a).await;
     assert!(is_assigned_to(&next_event(&mut rpc).await, "worker-a"));
@@ -808,7 +808,7 @@ async fn an_older_rpc_reply_keeps_the_newer_step_worker_preference() {
     let mut step = step
         .send_task(
             "later-step".to_owned(),
-            step_request.payload,
+            Arc::unwrap_or_clone(step_request.payload),
             step_request.deadline,
             None,
         )
@@ -843,11 +843,11 @@ async fn unknown_rpc_and_worker_error_are_terminal_outcomes() {
     let server = start_server(dispatch.clone(), 0).await;
     let mut worker = register_worker(&server.channel, registration("Flow", "worker")).await;
     let mut rpc_request = request(0, "rpc-flow");
-    rpc_request.payload = DispatchTaskPayload::Rpc(InvokeWorkerRpcRequest {
+    rpc_request.payload = Arc::new(DispatchTaskPayload::Rpc(InvokeWorkerRpcRequest {
         flow_type: "Flow".to_owned(),
         rpc_name: "get\x7fStatus".to_owned(),
         ..Default::default()
-    });
+    }));
     rpc_request.dispatch_wait = Some(Duration::from_millis(50));
     let mut rpc = dispatch.dispatch(rpc_request).expect("dispatch starts");
     let rpc_task = task_id(&mut worker).await;
@@ -894,11 +894,12 @@ async fn empty_step_method_frames_finish_dispatch_before_the_deadline() {
     for method in ["WaitFor", "Execute"] {
         let mut dispatch_request = request(0, method);
         if method == "Execute" {
-            dispatch_request.payload = DispatchTaskPayload::Execute(InvokeExecuteMethodRequest {
-                flow_type: "Flow".to_owned(),
-                step_type: "WorkStep".to_owned(),
-                ..InvokeExecuteMethodRequest::default()
-            });
+            dispatch_request.payload =
+                Arc::new(DispatchTaskPayload::Execute(InvokeExecuteMethodRequest {
+                    flow_type: "Flow".to_owned(),
+                    step_type: "WorkStep".to_owned(),
+                    ..InvokeExecuteMethodRequest::default()
+                }));
         }
         let mut handle = dispatch
             .dispatch(dispatch_request)
@@ -1459,11 +1460,11 @@ impl Service<Uri> for InMemoryConnector {
 
 fn request_for_step(flow_id: &str, step_type: &str) -> DispatchRequest {
     let mut step_request = request(0, flow_id);
-    step_request.payload = DispatchTaskPayload::WaitFor(InvokeWaitForMethodRequest {
+    step_request.payload = Arc::new(DispatchTaskPayload::WaitFor(InvokeWaitForMethodRequest {
         flow_type: "Flow".to_owned(),
         step_type: step_type.to_owned(),
         ..Default::default()
-    });
+    }));
     step_request.dispatch_wait = Some(Duration::from_secs(5));
     step_request
 }

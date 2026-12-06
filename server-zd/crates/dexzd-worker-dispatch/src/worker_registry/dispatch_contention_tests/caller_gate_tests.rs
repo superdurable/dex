@@ -51,10 +51,10 @@ fn gated_rpc_request(index: usize, gate: &DispatchCallerGate) -> DispatchRequest
 /// Returns the IDs of the task frames already queued on a Worker stream.
 fn queued_task_ids(responses: &mut WorkerResponses) -> Vec<String> {
     let mut task_ids = Vec::new();
-    while let Ok(response) = responses.try_recv() {
+    while let Ok(output) = responses.try_recv() {
         if let Ok(PollWorkerTaskResponse {
             frame: Some(poll_worker_task_response::Frame::Task(task)),
-        }) = response
+        }) = output.into_response()
         {
             task_ids.push(task.task_id);
         }

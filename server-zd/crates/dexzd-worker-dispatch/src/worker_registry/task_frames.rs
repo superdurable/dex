@@ -6,12 +6,14 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use dexzd_clock::WallClock;
 use dexzd_protocol::dex::{
     self, DispatchTaskErrorReason, PollWorkerSlotKind, PollWorkerTask, PollWorkerTaskFrame,
-    PollWorkerTaskRegister, poll_worker_task, poll_worker_task_frame,
+    PollWorkerTaskRegister, PollWorkerTaskResponse, poll_worker_task, poll_worker_task_frame,
+    poll_worker_task_response,
 };
 use dexzd_protocol::task_queue_names::registered_task_queue_name_error;
 use dexzd_request_validation::quote_go_string;
@@ -19,6 +21,41 @@ use tonic::Status;
 
 use super::{DispatchOutcome, DispatchRequest, DispatchTaskPayload};
 use crate::MatchingConfig;
+
+/// What a Worker stream's output queue holds until the gRPC response stream sends it.
+pub(super) enum WorkerStreamOutput {
+    Response(Box<Result<PollWorkerTaskResponse, Status>>),
+    /// A matched task whose frame the response stream builds, outside matching's locks.
+    Task {
+        task_id: String,
+        deadline: SystemTime,
+        payload: Arc<DispatchTaskPayload>,
+    },
+}
+
+impl WorkerStreamOutput {
+    /// Returns the response to send, building a matched task's frame from its shared payload.
+    pub(super) fn into_response(self) -> Result<PollWorkerTaskResponse, Status> {
+        match self {
+            Self::Response(response) => *response,
+            Self::Task {
+                task_id,
+                deadline,
+                payload,
+            } => Ok(PollWorkerTaskResponse {
+                frame: Some(poll_worker_task_response::Frame::Task(build_task(
+                    &task_id, &payload, deadline,
+                ))),
+            }),
+        }
+    }
+}
+
+impl From<Result<PollWorkerTaskResponse, Status>> for WorkerStreamOutput {
+    fn from(response: Result<PollWorkerTaskResponse, Status>) -> Self {
+        Self::Response(Box::new(response))
+    }
+}
 
 pub(super) fn build_task(
     task_id: &str,

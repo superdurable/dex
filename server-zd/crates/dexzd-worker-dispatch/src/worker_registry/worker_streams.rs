@@ -185,7 +185,10 @@ pub(super) fn send_task_frame(
     // RPC hand-outs must pass hand-out admission, which records them.
     debug_assert_eq!(task_type.kind, TaskKind::Step, "an RPC skipped admission");
     let admit_always = || Ok::<(), std::convert::Infallible>(());
-    let prepared = PreparedTaskFrame::new(task_id, task_type, task_frame);
+    let response = Ok(PollWorkerTaskResponse {
+        frame: Some(poll_worker_task_response::Frame::Task(task_frame)),
+    });
+    let prepared = PreparedTaskFrame::new(task_id, task_type, response.into());
     send_admitted_task_frame(dispatch, worker, prepared, admit_always).map_err(
         |error| match error {
             AdmittedSendError::Send(error) => error,
@@ -196,19 +199,15 @@ pub(super) fn send_task_frame(
     )
 }
 
-/// A task frame and its assignment, built before hand-out admission so admission is last.
+/// A task's stream output and its assignment, built before hand-out admission so admission is last.
 pub(super) struct PreparedTaskFrame {
     assignment: Assignment,
-    response: Result<PollWorkerTaskResponse, Status>,
+    output: WorkerStreamOutput,
     receiver: mpsc::Receiver<AssignmentFrame>,
 }
 
 impl PreparedTaskFrame {
-    pub(super) fn new(
-        task_id: &str,
-        task_type: &TaskTypeKey,
-        task_frame: dexzd_protocol::dex::PollWorkerTask,
-    ) -> Self {
+    pub(super) fn new(task_id: &str, task_type: &TaskTypeKey, output: WorkerStreamOutput) -> Self {
         let (sender, receiver) = mpsc::channel(32);
         Self {
             assignment: Assignment {
@@ -217,21 +216,24 @@ impl PreparedTaskFrame {
                 frames: sender,
                 has_output: false,
             },
-            response: Ok(PollWorkerTaskResponse {
-                frame: Some(poll_worker_task_response::Frame::Task(task_frame)),
-            }),
+            output,
             receiver,
         }
     }
 
-    /// Prepares the task frame of `request` for a stream that is not picked yet.
+    /// Prepares the task of `request` for a stream that is not picked yet. It shares the payload;
+    /// the stream's response side builds the frame.
     pub(super) fn for_dispatch(
         task_id: &str,
         task_type: &TaskTypeKey,
         request: &DispatchRequest,
     ) -> Self {
-        let task_frame = build_task(task_id, &request.payload, request.deadline);
-        Self::new(task_id, task_type, task_frame)
+        let output = WorkerStreamOutput::Task {
+            task_id: task_id.to_owned(),
+            deadline: request.deadline,
+            payload: request.payload.clone(),
+        };
+        Self::new(task_id, task_type, output)
     }
 }
 
@@ -312,7 +314,7 @@ pub(super) fn send_admitted_task_frame<G: HandOutAdmission, E>(
         hook();
     }
     state.current = Some(prepared.assignment);
-    let is_sent = worker.output.send(prepared.response).is_ok();
+    let is_sent = worker.output.send(prepared.output).is_ok();
     if is_sent {
         admission.record_enqueued();
     }
@@ -429,13 +431,16 @@ pub(super) fn record_protocol_error(dispatch: &WorkerDispatch, error: WorkerStre
 pub(super) fn send_reconnect(worker: &WorkerStream, reason: &str) {
     if worker
         .output
-        .send(Ok(PollWorkerTaskResponse {
-            frame: Some(poll_worker_task_response::Frame::Reconnect(
-                PollWorkerTaskReconnect {
-                    reason: reason.to_owned(),
-                },
-            )),
-        }))
+        .send(
+            Ok(PollWorkerTaskResponse {
+                frame: Some(poll_worker_task_response::Frame::Reconnect(
+                    PollWorkerTaskReconnect {
+                        reason: reason.to_owned(),
+                    },
+                )),
+            })
+            .into(),
+        )
         .is_err()
     {
         tracing::debug!("Worker response stream closed before reconnect");

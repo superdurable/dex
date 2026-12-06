@@ -349,7 +349,9 @@ mod tests {
                     flow_type: "Flow".to_owned(),
                     task_queue: String::new(),
                     sticky_app_worker_id: Some(format!("absent-{index}")),
-                    payload: DispatchTaskPayload::WaitFor(InvokeWaitForMethodRequest::default()),
+                    payload: Arc::new(DispatchTaskPayload::WaitFor(
+                        InvokeWaitForMethodRequest::default(),
+                    )),
                     deadline: SystemTime::now() + Duration::from_secs(1),
                     sticky_wait: Some(Duration::ZERO),
                     dispatch_wait: Some(Duration::from_millis(1)),

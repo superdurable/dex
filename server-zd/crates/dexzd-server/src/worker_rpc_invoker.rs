@@ -6,6 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use dexzd_engine::{RpcInvokeError, RpcWorkerInvoker, WorkerRpcInvocation, WorkerRpcResult};
@@ -46,7 +47,7 @@ impl PullWorkerRpcInvoker {
                 task_queue: task_queue.clone(),
                 sticky_app_worker_id: Some(sticky_app_worker_id.clone())
                     .filter(|worker| !worker.is_empty()),
-                payload: DispatchTaskPayload::Rpc(invocation.request),
+                payload: Arc::new(DispatchTaskPayload::Rpc(invocation.request)),
                 deadline: SystemTime::now() + remaining,
                 sticky_wait: None,
                 dispatch_wait: None,

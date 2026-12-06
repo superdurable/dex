@@ -23,7 +23,7 @@ const TENANT_ID: u64 = 7;
 /// Each stream serves its sticky queue and all of these, as a reserved-slot SDK registers.
 const FLOW_TYPES: [&str; 6] = ["Audit", "Billing", "Flow", "Report", "Search", "Shipping"];
 
-type WorkerResponses = mpsc::UnboundedReceiver<Result<PollWorkerTaskResponse, Status>>;
+type WorkerResponses = mpsc::UnboundedReceiver<WorkerStreamOutput>;
 
 mod caller_gate_tests;
 
@@ -97,11 +97,11 @@ fn rpc_request(index: usize, sticky_app_worker_id: Option<String>) -> DispatchRe
         flow_type: flow_type.to_owned(),
         task_queue: String::new(),
         sticky_app_worker_id,
-        payload: DispatchTaskPayload::Rpc(InvokeWorkerRpcRequest {
+        payload: Arc::new(DispatchTaskPayload::Rpc(InvokeWorkerRpcRequest {
             flow_type: flow_type.to_owned(),
             rpc_name: "getStatus".to_owned(),
             ..Default::default()
-        }),
+        })),
         deadline: SystemTime::now() + Duration::from_secs(30),
         sticky_wait: Some(Duration::from_secs(5)),
         dispatch_wait: Some(Duration::from_secs(20)),
@@ -120,7 +120,7 @@ fn rpc_request(index: usize, sticky_app_worker_id: Option<String>) -> DispatchRe
 /// stream error status, which these tests never expect.
 async fn next_task_id(responses: &mut WorkerResponses) -> Option<String> {
     loop {
-        let response = match responses.recv().await? {
+        let response = match responses.recv().await?.into_response() {
             Ok(response) => response,
             Err(status) => panic!("the Worker stream failed: {status:?}"),
         };
