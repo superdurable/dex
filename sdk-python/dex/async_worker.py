@@ -238,7 +238,25 @@ class AsyncWorker:
         finally:
             self._pull.registration.finish_start(start_error)
             if self._state in ("starting", "uploading", "running"):
-                await self.stop()
+                await self._stop_after_start_ends(start_error)
+            elif (
+                self._state == "stopping"
+                and start_error is not None
+                and not isinstance(start_error, asyncio.CancelledError)
+            ):
+                # A concurrent stop may have failed; finish or retry its shutdown.
+                await self._stop_after_start_ends(start_error)
+
+    async def _stop_after_start_ends(self, start_error: BaseException | None) -> None:
+        try:
+            await self.stop()
+        except Exception:
+            if start_error is None:
+                raise
+            # The start failure stays primary; a later stop or close retries cleanup.
+            _LOGGER.warning(
+                "cannot finish AsyncWorker shutdown after start failed", exc_info=True
+            )
 
     async def wait_pull_registered(self, timeout: float | None = None) -> None:
         """Wait until the required execution slot kinds have registered.

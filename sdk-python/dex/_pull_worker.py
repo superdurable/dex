@@ -283,6 +283,11 @@ class PullWorkerRuntime:
                 if channel is not None:
                     await channel.close(grace=None)
                     self._unclosed_outbound_channel = None
+            except Exception:
+                if self._permanent_error is None:
+                    raise
+                # The permanent error stays primary; close_outbound_channel retries.
+                _LOGGER.warning("cannot close the Worker task channel", exc_info=True)
             finally:
                 self._loop_thread_id = None
                 self._outbound_channel_close_attempted.set()

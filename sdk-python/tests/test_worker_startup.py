@@ -859,6 +859,173 @@ async def _async_worker_start_reports_rejection_when_first_drain_fails(
                 server.stop(grace=None).wait(timeout=5)
 
 
+@asynccontextmanager
+async def _rejected_async_worker() -> AsyncIterator[AsyncWorker]:
+    """Build an AsyncWorker whose pull streams are permanently rejected."""
+    service = SyncService(poll_rejection=grpc.StatusCode.PERMISSION_DENIED)
+    server, port = _start_flow_server(service)
+    worker = AsyncWorker(
+        Registry((IndexedFlow(),), allow_async_handlers=True),
+        MemoryBlobCache(),
+        WorkerOptions(
+            pull=PullWorkerOptions(
+                max_concurrent_tasks=2, stop_on_permanent_stream_rejection=True
+            ),
+            server_address=f"127.0.0.1:{port}",
+        ),
+    )
+    try:
+        yield worker
+    finally:
+        try:
+            await asyncio.wait_for(worker.close(), timeout=10)
+        finally:
+            server.stop(grace=None).wait(timeout=5)
+
+
+def test_async_worker_start_retries_concurrent_stop_after_rejection_drain_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asyncio.run(
+        _async_worker_start_retries_concurrent_stop_after_rejection_drain_fails(
+            monkeypatch
+        )
+    )
+
+
+async def _async_worker_start_retries_concurrent_stop_after_rejection_drain_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with _rejected_async_worker() as worker:
+        drain = worker._pull._drain_stopped_streams
+        first_drain_entered = asyncio.Event()
+        release_first_drain = asyncio.Event()
+        drain_calls: list[int] = []
+
+        async def fail_first_drain_when_released() -> None:
+            drain_calls.append(1)
+            if len(drain_calls) == 1:
+                first_drain_entered.set()
+                await release_first_drain.wait()
+                raise RuntimeError("transient drain failure")
+            await drain()
+
+        release_resources = worker._release_resources
+        shutdown_started = asyncio.Event()
+
+        async def observe_shutdown() -> None:
+            shutdown_started.set()
+            await release_resources()
+
+        monkeypatch.setattr(
+            worker._pull, "_drain_stopped_streams", fail_first_drain_when_released
+        )
+        monkeypatch.setattr(worker, "_release_resources", observe_shutdown)
+        worker_task = asyncio.create_task(worker.start())
+        stopping: asyncio.Task[None] | None = None
+        try:
+            try:
+                await asyncio.wait_for(first_drain_entered.wait(), timeout=10)
+                stopping = asyncio.create_task(worker.stop())
+                await asyncio.wait_for(shutdown_started.wait(), timeout=5)
+                assert worker._state == "stopping"
+            finally:
+                release_first_drain.set()
+            assert stopping is not None
+            with pytest.raises(RuntimeError, match="transient drain failure"):
+                await asyncio.wait_for(stopping, timeout=5)
+            with pytest.raises(PullRegistrationError):
+                await asyncio.wait_for(worker_task, timeout=10)
+            assert len(drain_calls) == 2
+            assert worker._state == "stopped"
+            assert worker._stopped.is_set()
+            assert worker._pull._unclosed_outbound_channel is None
+            assert worker._flow_channel.get_state() == grpc.ChannelConnectivity.SHUTDOWN
+        finally:
+            await _cancel_and_collect(stopping, worker_task)
+
+
+def test_async_worker_start_keeps_rejection_when_cleanup_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asyncio.run(_async_worker_start_keeps_rejection_when_cleanup_fails(monkeypatch))
+
+
+async def _async_worker_start_keeps_rejection_when_cleanup_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with _rejected_async_worker() as worker:
+        drain = worker._pull._drain_stopped_streams
+        drain_failures = [
+            RuntimeError("drain failure 2"),
+            RuntimeError("drain failure 1"),
+        ]
+
+        async def fail_two_drains() -> None:
+            if drain_failures:
+                raise drain_failures.pop()
+            await drain()
+
+        monkeypatch.setattr(worker._pull, "_drain_stopped_streams", fail_two_drains)
+        worker_task = asyncio.create_task(worker.start())
+        try:
+            with pytest.raises(PullRegistrationError):
+                await asyncio.wait_for(worker_task, timeout=10)
+            assert drain_failures == []
+            assert worker._state == "stopping"
+            assert not worker._stopped.is_set()
+
+            await asyncio.wait_for(worker.close(), timeout=10)
+            assert worker._state == "closed"
+            assert worker._stopped.is_set()
+            assert worker._flow_channel.get_state() == grpc.ChannelConnectivity.SHUTDOWN
+        finally:
+            await _cancel_and_collect(worker_task)
+
+
+def test_async_worker_start_keeps_rejection_when_pull_channel_close_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asyncio.run(
+        _async_worker_start_keeps_rejection_when_pull_channel_close_fails(monkeypatch)
+    )
+
+
+async def _async_worker_start_keeps_rejection_when_pull_channel_close_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    create_pull_channel = pull_worker_module.outbound_worker_task_channel
+    close_attempts: list[int] = []
+
+    def create_failing_pull_channel(*args: Any, **kwargs: Any) -> grpc.aio.Channel:
+        channel = create_pull_channel(*args, **kwargs)
+        close_channel = channel.close
+
+        async def fail_first_close(*close_args: Any, **close_kwargs: Any) -> Any:
+            close_attempts.append(1)
+            if len(close_attempts) == 1:
+                raise RuntimeError("outbound close failure")
+            return await close_channel(*close_args, **close_kwargs)
+
+        monkeypatch.setattr(channel, "close", fail_first_close)
+        return channel
+
+    monkeypatch.setattr(
+        pull_worker_module, "outbound_worker_task_channel", create_failing_pull_channel
+    )
+    async with _rejected_async_worker() as worker:
+        worker_task = asyncio.create_task(worker.start())
+        try:
+            with pytest.raises(PullRegistrationError):
+                await asyncio.wait_for(worker_task, timeout=10)
+            assert len(close_attempts) == 2
+            assert worker._pull._unclosed_outbound_channel is None
+            assert worker._state == "stopped"
+            assert worker._stopped.is_set()
+        finally:
+            await _cancel_and_collect(worker_task)
+
+
 def test_async_worker_retries_failed_channel_close(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
