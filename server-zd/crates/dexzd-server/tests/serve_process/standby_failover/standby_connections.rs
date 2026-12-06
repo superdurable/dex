@@ -11,8 +11,8 @@
 use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -348,8 +348,7 @@ async fn a_stepped_down_instance_stays_not_serving_after_a_take_back() {
         ServingStatus::Serving,
         "the serving instance is ready before the step down"
     );
-    let mut watches = JoinSet::new();
-    let mut watched = Vec::new();
+    let mut watches = Vec::new();
     for service_name in READINESS_NAMES {
         let mut stream = health
             .watch(HealthCheckRequest {
@@ -358,16 +357,12 @@ async fn a_stepped_down_instance_stays_not_serving_after_a_take_back() {
             .await
             .expect("the serving instance accepts a readiness Watch")
             .into_inner();
-        let statuses = Arc::new(Mutex::new(Vec::new()));
-        watched.push((service_name, statuses.clone()));
-        watches.spawn(async move {
-            while let Ok(Some(response)) = stream.message().await {
-                statuses
-                    .lock()
-                    .expect("the status list lock is not poisoned")
-                    .push(response.status);
-            }
-        });
+        assert_eq!(
+            next_watch_status(&mut stream, service_name).await,
+            Some(ServingStatus::Serving as i32),
+            "a Watch of {service_name:?} starts SERVING on the serving instance"
+        );
+        watches.push((service_name, stream));
     }
     let stepped_down = CancellationToken::new();
     let taken_back = CancellationToken::new();
@@ -410,26 +405,45 @@ async fn a_stepped_down_instance_stays_not_serving_after_a_take_back() {
         "readiness on the stepped-down instance must stay NOT_SERVING after the take-back while \
          its public calls answer stepped down: {probe:?}"
     );
-    // A Watch never ends by itself; the take-back's SERVING would reach it well within this window.
-    tokio::time::sleep(WATCH_OBSERVATION_WINDOW).await;
-    watches.shutdown().await;
-    for (service_name, statuses) in watched {
-        let statuses = statuses
-            .lock()
-            .expect("the status list lock is not poisoned")
-            .clone();
-        let first_not_serving = statuses
-            .iter()
-            .position(|status| *status == ServingStatus::NotServing as i32);
-        assert!(
-            first_not_serving.is_some_and(|position| statuses[position..]
-                .iter()
-                .all(|status| *status != ServingStatus::Serving as i32)),
-            "a Watch of {service_name:?} on the stepped-down instance must report NOT_SERVING \
-             and never SERVING again: {statuses:?}"
+    let mut later_statuses = JoinSet::new();
+    for (service_name, mut stream) in watches {
+        assert_eq!(
+            next_watch_status(&mut stream, service_name).await,
+            Some(ServingStatus::NotServing as i32),
+            "a Watch of {service_name:?} reports NOT_SERVING after the step down"
         );
+        later_statuses.spawn(async move {
+            while let Ok(Some(response)) = stream.message().await {
+                assert_ne!(
+                    response.status,
+                    ServingStatus::Serving as i32,
+                    "a Watch of {service_name:?} on the stepped-down instance reported SERVING"
+                );
+            }
+        });
+    }
+    // The retired instance keeps its open Watch calls past this window; SERVING would arrive in it.
+    let watched = tokio::time::timeout(WATCH_OBSERVATION_WINDOW, async {
+        while let Some(read) = later_statuses.join_next().await {
+            read.expect("no Watch on the stepped-down instance reports SERVING");
+        }
+    });
+    if watched.await.is_err() {
+        later_statuses.shutdown().await;
     }
     group.finish().await;
+}
+
+/// Returns the next status of `stream`, or `None` when it ended.
+async fn next_watch_status(
+    stream: &mut tonic::Streaming<tonic_health::pb::HealthCheckResponse>,
+    service_name: &str,
+) -> Option<i32> {
+    tokio::time::timeout(RETIRED_CONNECTION_CLOSE_BOUND, stream.message())
+        .await
+        .unwrap_or_else(|_| panic!("a Watch of {service_name:?} sent no status"))
+        .unwrap_or_else(|status| panic!("a Watch of {service_name:?} failed: {status}"))
+        .map(|response| response.status)
 }
 
 /// What readiness and public calls answered on one connection across a step down.

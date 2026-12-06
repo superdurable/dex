@@ -157,7 +157,7 @@ impl Health for LeaseCheckedHealth {
             reported,
             public_calls: self.public_calls.clone(),
             instance_changes,
-            last_sent_status: None,
+            has_sent_not_serving: false,
         }))
     }
 }
@@ -168,23 +168,7 @@ struct InstanceHealthWatchStream {
     public_calls: InstancePublicCalls,
     /// Wakes the stream when the instance stops serving; `None` for names other than readiness names.
     instance_changes: Option<WatchStream<bool>>,
-    last_sent_status: Option<i32>,
-}
-
-impl InstanceHealthWatchStream {
-    /// Drains instance switch changes; returns NOT_SERVING once the instance stopped and it was not sent.
-    fn poll_instance_stop(&mut self, context: &mut Context<'_>) -> Option<HealthCheckResponse> {
-        let changes = self.instance_changes.as_mut()?;
-        while let Poll::Ready(Some(_)) = Pin::new(&mut *changes).poll_next(context) {}
-        let not_serving = health_check_response::ServingStatus::NotServing as i32;
-        if self.public_calls.is_serving() || self.last_sent_status == Some(not_serving) {
-            return None;
-        }
-        self.last_sent_status = Some(not_serving);
-        Some(HealthCheckResponse {
-            status: not_serving,
-        })
-    }
+    has_sent_not_serving: bool,
 }
 
 impl Stream for InstanceHealthWatchStream {
@@ -192,22 +176,25 @@ impl Stream for InstanceHealthWatchStream {
 
     fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = &mut *self;
-        if let Some(stopped) = this.poll_instance_stop(context) {
-            return Poll::Ready(Some(Ok(stopped)));
-        }
+        let Some(instance_changes) = this.instance_changes.as_mut() else {
+            return Pin::new(&mut this.reported).poll_next(context);
+        };
+        while let Poll::Ready(Some(_)) = Pin::new(&mut *instance_changes).poll_next(context) {}
         loop {
-            let mut response = match Pin::new(&mut this.reported).poll_next(context) {
+            if !this.public_calls.is_serving() && !this.has_sent_not_serving {
+                this.has_sent_not_serving = true;
+                return Poll::Ready(Some(Ok(HealthCheckResponse {
+                    status: health_check_response::ServingStatus::NotServing as i32,
+                })));
+            }
+            let response = match Pin::new(&mut this.reported).poll_next(context) {
                 Poll::Ready(Some(Ok(response))) => response,
                 other => return other,
             };
-            if this.instance_changes.is_some() && !this.public_calls.is_serving() {
-                response.status = health_check_response::ServingStatus::NotServing as i32;
+            // A stopped instance sends one NOT_SERVING and then no shared status.
+            if this.public_calls.is_serving() {
+                return Poll::Ready(Some(Ok(response)));
             }
-            if this.last_sent_status == Some(response.status) {
-                continue;
-            }
-            this.last_sent_status = Some(response.status);
-            return Poll::Ready(Some(Ok(response)));
         }
     }
 }
@@ -273,6 +260,9 @@ mod tests {
         for stream in &mut readiness_watches {
             assert_eq!(next_status(stream).await, None);
         }
+        assert_eq!(next_status(&mut hot_standby_watch).await, Some(SERVING));
+        // Every hot standby publish reaches the Watch, even one that repeats the last status.
+        status.set_hot_standby(true).await;
         assert_eq!(next_status(&mut hot_standby_watch).await, Some(SERVING));
     }
 

@@ -169,7 +169,10 @@ TCP or exec startup probe and liveness probe.
 
 A standby closes each client connection after about 3 seconds. A client that
 reached it, for example through a Service endpoint that was not yet updated,
-then reconnects and reaches the active process.
+then reconnects and reaches the active process. Until then, the readiness names
+stay **NOT_SERVING** on that connection, also on a gRPC health **Watch** and
+also after the standby takes over. Changed in 0.1.40: earlier releases sent
+**SERVING** to such a **Watch** after a takeover.
 
 A process can find that its node lease is no longer valid, for example when it
 resumes after a freeze longer than its lease. It then immediately answers public

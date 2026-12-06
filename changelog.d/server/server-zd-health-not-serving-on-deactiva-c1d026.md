@@ -1,4 +1,5 @@
 ---
 section: Fixed
 ---
-- After a step down that ends in a take-back by the same process, a client connection to the stepped-down period no longer reads gRPC health **SERVING** for about 250 ms while its public calls answer that the process stepped down. Readiness **Check** calls on that connection answer **NOT_SERVING** until it closes, and readiness **Watch** streams on it report **NOT_SERVING** and never **SERVING** again. Readiness **Watch** streams on a standby connection no longer report a serving period's **SERVING** either. [Reference](/reference/server/high-availability#step-down-single-replica).
+- A connection to a stepped-down gRPC instance now reads gRPC health **NOT_SERVING** after the same process takes the lease back, through both **Check** and **Watch**. [Reference](/reference/server/high-availability#step-down-single-replica).
+- A readiness **Watch** on a standby connection now stays **NOT_SERVING** after a takeover; open a new connection to see the active process. **dex.HotStandby** is unchanged. [Reference](/reference/server/high-availability#hot-standby-health).
