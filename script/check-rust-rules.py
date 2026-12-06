@@ -63,11 +63,11 @@ def is_generated(path, source):
     )
 
 
-def walk_files(root, filename=None):
+def walk_files(root):
     for directory, children, files in os.walk(root):
         children[:] = sorted(set(children) - IGNORED_DIRECTORIES)
         for name in sorted(files):
-            if name == filename or (filename is None and name.endswith(".rs")):
+            if name.endswith(".rs"):
                 yield Path(directory) / name
 
 
@@ -261,8 +261,26 @@ def read_toml(path):
 
 
 def discover_workspaces(root):
+    manifest_paths = subprocess.run(
+        [
+            "git",
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "-z",
+            "--",
+            "*Cargo.toml",
+        ],
+        cwd=root,
+        capture_output=True,
+        check=True,
+    ).stdout
     workspaces = {}
-    for manifest in walk_files(root, "Cargo.toml"):
+    for manifest_path in sorted(set(manifest_paths.split(b"\0"))):
+        manifest = root / os.fsdecode(manifest_path)
+        if manifest.name != "Cargo.toml" or not manifest.is_file():
+            continue
         result = subprocess.run(
             [
                 "cargo",
