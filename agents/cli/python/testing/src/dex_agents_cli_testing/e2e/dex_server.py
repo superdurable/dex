@@ -20,6 +20,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -28,6 +29,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from dex_agents_cli_core.process_exit import wait_until_exited
 
 _READY_SECONDS = 180.0
 CONNECTIONS_SCHEMA_VERSION = "connectors.dex.dev/local-connections/v1alpha1"
@@ -201,6 +204,10 @@ class DexServer:
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
+        leader_exited = threading.Event()
+        threading.Thread(
+            target=_watch_leader_exit, args=(self._process.pid, leader_exited), daemon=True
+        ).start()
         deadline = time.monotonic() + _READY_SECONDS
         while time.monotonic() < deadline:
             if self.is_answering():
@@ -208,25 +215,25 @@ class DexServer:
                     f"started a private dexcli dev on {self.address} and {self.web_url} "
                     f"(directory {server_dir}, log {log_path})"
                 )
-            if self._process.poll() is not None:
+            if leader_exited.wait(1):
                 break
-            time.sleep(1)
         raise RuntimeError(f"dexcli dev did not become ready; see {log_path}")
 
     def stop_if_started(self) -> None:
-        """Stop the dexcli dev this object started, with every process of its group.
+        """Stop the dexcli dev this object started, including its process group.
 
-        The group is stopped even after dexcli itself exited, since its children can
-        outlive it. A reused server is never stopped.
+        Children can outlive dexcli, so signal the group while its leader is
+        unreaped. Report any group that remains after cleanup. A reused server
+        is never stopped.
         """
         process = self._process
         if process is None:
             return
         # start_new_session made dexcli the leader, so its PID is the group ID.
         process_group_id = process.pid
-        _signal_process_group(process_group_id, signal.SIGTERM)
+        _signal_process_group(process, signal.SIGTERM)
         if not _wait_for_process_group_exit(process, process_group_id, _STOP_SECONDS):
-            _signal_process_group(process_group_id, signal.SIGKILL)
+            _signal_process_group(process, signal.SIGKILL)
             if not _wait_for_process_group_exit(process, process_group_id, _KILL_SECONDS):
                 raise RuntimeError(f"dexcli dev process group {process_group_id} did not exit")
         self._process = None
@@ -407,9 +414,16 @@ def _post_json_rpc(
     return json.loads(text), response_headers
 
 
-def _signal_process_group(process_group_id: int, signal_number: signal.Signals) -> None:
+def _watch_leader_exit(pid: int, leader_exited: threading.Event) -> None:
+    wait_until_exited(pid)
+    leader_exited.set()
+
+
+def _signal_process_group(leader: subprocess.Popen[bytes], signal_number: signal.Signals) -> None:
+    if leader.returncode is not None:
+        return
     with contextlib.suppress(ProcessLookupError):
-        os.killpg(process_group_id, signal_number)
+        os.killpg(leader.pid, signal_number)
 
 
 def _wait_for_process_group_exit(
@@ -424,6 +438,8 @@ def _wait_for_process_group_exit(
             os.killpg(process_group_id, 0)
         except ProcessLookupError:
             return True
+        except PermissionError:
+            pass
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.1)

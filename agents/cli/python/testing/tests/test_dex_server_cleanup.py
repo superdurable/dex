@@ -6,18 +6,21 @@
 #
 # SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-"""A private dexcli dev that fails to start leaves no process behind its exited parent."""
+"""Private dexcli dev process group cleanup."""
 
 from __future__ import annotations
 
 import contextlib
 import os
 import signal
+import subprocess
 import time
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
+from dex_agents_cli_testing.e2e import dex_server
 from dex_agents_cli_testing.e2e.dex_server import DexServer
 
 FAKE_DEXCLI = """#!/bin/sh
@@ -50,6 +53,34 @@ def test_stop_if_started_stops_children_after_dexcli_exits(
         if child_pid is not None:
             with contextlib.suppress(ProcessLookupError):
                 os.kill(child_pid, signal.SIGKILL)
+
+
+@pytest.mark.parametrize("is_already_reaped", [False, True])
+def test_stop_if_started_only_probes_after_reaping(
+    monkeypatch: pytest.MonkeyPatch, is_already_reaped: bool
+) -> None:
+    leader = Mock(spec=subprocess.Popen)
+    leader.pid = 12345
+    leader.returncode = 0 if is_already_reaped else None
+
+    def reap_leader() -> int:
+        leader.returncode = 0
+        return 0
+
+    leader.poll.side_effect = reap_leader
+    kill_group = Mock()
+    monkeypatch.setattr(os, "killpg", kill_group)
+    monkeypatch.setattr(dex_server, "_STOP_SECONDS", 0)
+    monkeypatch.setattr(dex_server, "_KILL_SECONDS", 0)
+    server = DexServer(Path("dexcli"), 0, 0, is_private=True, _process=leader)
+
+    with pytest.raises(RuntimeError, match="process group 12345 did not exit"):
+        server.stop_if_started()
+
+    expected_signals = [0, 0] if is_already_reaped else [signal.SIGTERM, 0, 0]
+    assert [call.args for call in kill_group.call_args_list] == [
+        (leader.pid, signal_number) for signal_number in expected_signals
+    ]
 
 
 def _wait_until_gone(pid: int, timeout_seconds: float) -> bool:

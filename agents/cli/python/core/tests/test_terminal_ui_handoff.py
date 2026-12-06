@@ -91,6 +91,12 @@ from tests.slow_worker_host_exit_cli import (
     MARKER_DIRECTORY_VARIABLE,
     WORKER_HOST_CLOSING_MARKER,
 )
+from tests.startup_notices_cli import (
+    LONG_STARTUP_LINE,
+    STARTUP_LINE,
+    STARTUP_LINE_COUNT,
+    STARTUP_MODE,
+)
 from tests.test_cli_chat import read_start_flow_input
 from tests.test_cli_images import png_bytes
 
@@ -453,6 +459,72 @@ async def test_worker_notices_reach_the_terminal_ui_in_the_launch_document(
     assert_replayed(fake, screen)
     # The launcher printed it nowhere: dexcli shows it once its first frame is up.
     assert notice not in screen.getvalue()
+
+
+async def test_launch_notices_fit_the_utf8_budget(
+    cli_home: CliHome, tmp_path: Path, screen: io.StringIO
+) -> None:
+    transcript = chat_transcript([])
+    transcript["steps"][0]["ignore"].append("notices")
+    fake = FakeTerminalUi(tmp_path / "tui", transcript, is_launch_notice_recorded=True)
+    child = start_chat(
+        cli_home,
+        fake,
+        screen,
+        command_module="tests.startup_notices_cli",
+        environment={STARTUP_MODE: "many"},
+    )
+    await read_session_id(child)
+    assert await wait_for_exit(child) == 0
+    assert_replayed(fake, screen)
+    launch = await fake.wait_for("received", type="launch")
+    notices = launch["notices"]
+    encoded_notices = json.dumps(notices, ensure_ascii=False, separators=(",", ":"))
+    assert len(encoded_notices.encode()) <= 64 * 1024
+    assert notices[0] == {"level": "warning", "text": LONG_STARTUP_LINE}
+    omitted_count = STARTUP_LINE_COUNT - len(notices) + 1
+    assert notices[-1] == {
+        "level": "warning",
+        "text": f"… {omitted_count} more lines in ~/.dex/agents/scripted.log",
+    }
+    log_path = cli_home.home / ".dex" / "agents" / "scripted.log"
+    assert log_path.read_text().count(LONG_STARTUP_LINE) == STARTUP_LINE_COUNT
+
+
+async def test_worker_host_startup_failure_prints_the_startup_notices(
+    cli_home: CliHome, tmp_path: Path, screen: io.StringIO
+) -> None:
+    fake = FakeTerminalUi(tmp_path / "tui")
+    child = start_chat(
+        cli_home,
+        fake,
+        screen,
+        command_module="tests.startup_notices_cli",
+        environment={STARTUP_MODE: "failure"},
+    )
+    await expect(child, STARTUP_LINE)
+    await expect(child, f"{COMMAND}: The test Worker host could not start.")
+    assert await wait_for_exit(child) == 2
+    assert not fake.was_run()
+
+
+async def test_launch_send_failure_stops_the_worker_host_and_falls_back(
+    cli_home: CliHome, tmp_path: Path, screen: io.StringIO
+) -> None:
+    fake = FakeTerminalUi(tmp_path / "tui")
+    child = start_chat(
+        cli_home,
+        fake,
+        screen,
+        command_module="tests.startup_notices_cli",
+        environment={STARTUP_MODE: "handoff"},
+    )
+    await read_session_id(child)
+    await expect(child, "Plain chat: the terminal UI handoff failed:")
+    await expect(child, "> ")
+    assert not list((cli_home.home / ".dex" / "agents" / "run").glob("*.json"))
+    child.sendeof()
+    assert await wait_for_exit(child) == 0
 
 
 async def test_the_dexcli_dev_the_command_starts_is_shown_in_the_terminal_ui_too(

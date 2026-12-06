@@ -261,10 +261,13 @@ The steps of a run:
    pulls.
 2. It starts the Worker host with a `socketpair` control channel, passes the
    actual fd number with `--control-fd`, and waits for `worker_ready`. A
-   startup failure exits with the code and message the plain chat would. A
+   startup failure prints the Worker host's startup notices and exits with
+   the code and message the plain chat would. A
    control channel that ends first stops the Worker host and continues in the
-   plain chat. Startup notices, the session line, and the Dex Web line print before the
-   handoff, so they stay above the terminal UI. `worker_ready` carries the
+   plain chat. The session and Dex Web lines print before the handoff. The
+   launcher sends dexcli dev and Worker host notices to the terminal UI with
+   a 64 KiB budget for the notice array. A final warning counts omitted lines
+   and points to the log. `worker_ready` carries the
    launch document's `capabilities`, including `reasoning_effort` with the
    harness's `supported_reasoning_efforts` when it declares any. The
    launcher adds `display.models` for `/model`: the configured model, the
