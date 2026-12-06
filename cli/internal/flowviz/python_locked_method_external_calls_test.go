@@ -622,6 +622,13 @@ func TestPythonLockedMethodExternalCall(t *testing.T) {
 			},
 			messages: []string{"and calls chosen.send; Dex fails that RPC"},
 		},
+		"or assigned inside an if block is definite": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "if input:\n            chosen = None or DEFAULT_PARSER\n            chosen.parse(input)",
+				modulePrelude: pythonMaybePureParsers,
+			},
+			messages: []string{"and calls chosen.parse; Dex fails that RPC"},
+		},
 		"or with a subscripted injected service operand is definite": {
 			source: pythonLockedMethodCase{
 				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = [self.mailer][0] or DEFAULT_PARSER\n        chosen.send(input)",
