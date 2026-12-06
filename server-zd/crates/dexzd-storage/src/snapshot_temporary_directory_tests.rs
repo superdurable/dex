@@ -166,13 +166,13 @@ async fn an_expired_deadline_stops_cleanup_and_the_next_call_continues() {
     store.delete_leftover_snapshot_checkpoints(Instant::now());
     assert_eq!(entry_names(&leftover).len(), 3);
 
-    // Checks: open, next entry, next child, unlink; the fifth check expires.
+    // Checks: store, checkpoints directory, entry, child, unlink; the sixth expires.
     let mut checks = 0;
     delete_leftover_snapshot_checkpoints_until(&path, &mut || {
         checks += 1;
-        checks > 4
+        checks > 5
     });
-    assert_eq!(checks, 5);
+    assert_eq!(checks, 6);
     assert_eq!(entry_names(&leftover).len(), 2, "one file was deleted");
 
     store.delete_leftover_snapshot_checkpoints(Instant::now() + CLEANUP_BUDGET);
@@ -258,61 +258,54 @@ async fn an_unwritable_checkpoints_directory_falls_back_to_a_legacy_directory() 
 }
 
 #[test]
-fn a_checkpoint_path_that_is_too_long_falls_back_to_a_legacy_directory() {
+fn a_rocksdb_checkpoint_error_is_returned_after_one_attempt() {
     let directory = tempfile::tempdir().expect("temporary directory exists");
-    let path = directory.path().join("db");
+    // An error text that names this path must not look like permission denied.
+    let parent = directory.path().join("Permission denied");
+    fs::create_dir(&parent).expect("store parent");
+    let path = parent.join("db");
     let store = open_store(&path);
-    // A name over 255 bytes stands in for a store path near the platform's path limit.
-    let too_long_name = "c".repeat(300);
+    let mut attempts = Vec::new();
 
-    let (temporary, (exported, _)) = SnapshotTemporaryDirectory::export_into_new(
-        Some(&path),
-        Some(directory.path()),
-        |temporary| {
-            let checkpoint = if temporary.starts_with(&path) {
-                temporary.join(&too_long_name)
-            } else {
-                temporary.join("checkpoint")
-            };
-            Ok((
-                temporary.to_path_buf(),
-                store.export_snapshot(&checkpoint, 1)?,
-            ))
-        },
-    )
-    .expect("the legacy directory works");
+    let failure =
+        SnapshotTemporaryDirectory::export_into_new(Some(&path), Some(&parent), |temporary| {
+            attempts.push(temporary.to_path_buf());
+            store.export_snapshot(&temporary.join("missing").join("checkpoint"), 1)
+        });
 
-    assert!(is_legacy_directory(&exported, directory.path()));
-    assert!(exported.join("checkpoint").join("CURRENT").is_file());
+    let error = match failure {
+        Err(StorageError::RocksDb(error)) => error,
+        Err(other) => panic!("the RocksDB error is returned, not {other}"),
+        Ok(_) => panic!("the export fails"),
+    };
+    assert!(error.to_string().contains("Permission denied"), "{error}");
+    assert_eq!(attempts.len(), 1);
+    assert!(attempts[0].starts_with(&path));
     assert!(
-        !path.join(CHECKPOINTS_DIRECTORY_NAME).exists(),
-        "the attempt removes the checkpoints directory it created"
+        entry_names(&path.join(CHECKPOINTS_DIRECTORY_NAME)).is_empty(),
+        "the failed attempt keeps the checkpoints directory and removes its own"
     );
-    drop(temporary);
-    assert_eq!(entry_names(directory.path()), ["db"]);
+    assert_eq!(entry_names(&parent), ["db"]);
 }
 
-#[test]
-fn other_export_errors_do_not_fall_back() {
+#[tokio::test]
+async fn a_deadline_reached_after_opening_the_store_skips_the_checkpoints_directory() {
     let directory = tempfile::tempdir().expect("temporary directory exists");
     let path = directory.path().join("db");
     let _store = open_store(&path);
-    let mut attempts = Vec::new();
+    // A file here ends the call at its open, so only checks before that open count.
+    fs::write(path.join(CHECKPOINTS_DIRECTORY_NAME), b"a file").expect("file");
 
-    let failure = SnapshotTemporaryDirectory::export_into_new(
-        Some(&path),
-        Some(directory.path()),
-        |temporary| -> Result<(), StorageError> {
-            attempts.push(temporary.to_path_buf());
-            Err(StorageError::Invalid("export failed".into()))
-        },
+    let mut checks = 0;
+    delete_leftover_snapshot_checkpoints_until(&path, &mut || {
+        checks += 1;
+        checks > 1
+    });
+
+    assert_eq!(
+        checks, 2,
+        "the second check comes before opening the directory"
     );
-
-    assert!(matches!(failure, Err(StorageError::Invalid(_))));
-    assert_eq!(attempts.len(), 1);
-    assert!(attempts[0].starts_with(&path));
-    assert!(entry_names(&path.join(CHECKPOINTS_DIRECTORY_NAME)).is_empty());
-    assert_eq!(entry_names(directory.path()), ["db"]);
 }
 
 /// Returns whether `exported` is a `dexzd-snapshot-<uuidv7>` directory in `parent`.

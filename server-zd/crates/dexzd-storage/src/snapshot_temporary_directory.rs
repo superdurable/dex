@@ -20,7 +20,7 @@ use rustix::fs::{
 use rustix::io::Errno;
 use uuid::{Uuid, Variant, Version};
 
-use crate::local_store::{StorageError, StorageResult};
+use crate::local_store::StorageResult;
 
 /// Store subdirectory holding snapshot checkpoints; only the store's lock holder uses it.
 ///
@@ -29,14 +29,6 @@ const SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME: &str = "dexzd-snapshot-checkpoints";
 
 /// Name prefix of a checkpoint directory outside a store directory.
 const LEGACY_PREFIX: &str = "dexzd-snapshot-";
-
-/// RocksDB reports an errno only as its `strerror` text; musl says "Filename too long".
-const ROCKSDB_IN_STORE_LAYOUT_FAILURE_MESSAGES: [&str; 4] = [
-    "Permission denied",
-    "Operation not permitted",
-    "File name too long",
-    "Filename too long",
-];
 
 /// A directory that holds one snapshot's checkpoint and is removed when dropped.
 pub(crate) struct SnapshotTemporaryDirectory {
@@ -50,90 +42,70 @@ enum TemporaryDirectoryRemoval {
     InStore {
         store_directory: PathBuf,
         name: CString,
-        has_created_checkpoints_directory: bool,
     },
     /// A `dexzd-snapshot-<uuidv7>` directory, removed recursively.
     Legacy,
-    Removed,
 }
 
 impl SnapshotTemporaryDirectory {
-    /// Runs `export` on a new temporary directory and keeps that directory for the upload.
+    /// Runs `export` once on a new temporary directory and keeps that directory for the upload.
     ///
-    /// It tries `<store>/dexzd-snapshot-checkpoints/<uuidv7>` first. It falls back once to a
+    /// The directory is `<store>/dexzd-snapshot-checkpoints/<uuidv7>`. It is a
     /// `dexzd-snapshot-<uuidv7>` directory in `legacy_parent`, or in the temporary directory,
-    /// when `store_directory` is `None` or its checkpoints path is unusable. It also falls back
-    /// when creating the in-store directory or exporting into it fails with permission denied or
-    /// a name that is too long; it first removes what that attempt created.
+    /// when `store_directory` is `None` or its checkpoints path is unusable. It is also a legacy
+    /// directory when the `mkdirat` or `openat` that creates or opens the in-store directories
+    /// fails with permission denied or a name that is too long.
     ///
-    /// Returns the directory with the value of `export`, or the first other error.
+    /// Returns the directory with the value of `export`, or the first error, including any error
+    /// of `export`.
     pub(crate) fn export_into_new<T>(
         store_directory: Option<&Path>,
         legacy_parent: Option<&Path>,
-        mut export: impl FnMut(&Path) -> StorageResult<T>,
+        export: impl FnOnce(&Path) -> StorageResult<T>,
     ) -> StorageResult<(Self, T)> {
-        if let Some(store_directory) = store_directory {
-            match Self::create_in_store(store_directory) {
-                Ok(Some(temporary)) => match export(&temporary.path) {
-                    Ok(exported) => return Ok((temporary, exported)),
+        let temporary = match store_directory {
+            Some(store_directory) => {
+                let store = open_store_directory(store_directory)?;
+                match Self::create_in_store(&store, store_directory) {
+                    Ok(Some(temporary)) => temporary,
+                    Ok(None) => Self::create_legacy(legacy_parent)?,
                     Err(error) if is_in_store_layout_failure(&error) => {
-                        tracing::warn!(path = %temporary.path.display(), %error, "snapshot export failed inside the store directory; using a legacy directory");
-                        temporary.discard();
+                        tracing::warn!(path = %store_directory.join(SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME).display(), %error, "cannot create a snapshot directory inside the store directory; using a legacy directory");
+                        Self::create_legacy(legacy_parent)?
                     }
-                    Err(error) => return Err(error),
-                },
-                Ok(None) => {}
-                Err(error) if is_in_store_layout_failure(&error) => {
-                    tracing::warn!(path = %store_directory.join(SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME).display(), %error, "cannot create a snapshot directory inside the store directory; using a legacy directory");
+                    Err(error) => return Err(error.into()),
                 }
-                Err(error) => return Err(error),
             }
-        }
-        let temporary = Self::create_legacy(legacy_parent)?;
+            None => Self::create_legacy(legacy_parent)?,
+        };
         let exported = export(&temporary.path)?;
         Ok((temporary, exported))
     }
 
-    /// Creates `<store_directory>/dexzd-snapshot-checkpoints/<uuidv7>`.
+    /// Creates `<store_directory>/dexzd-snapshot-checkpoints/<uuidv7>` through the open store
+    /// directory `store`. The checkpoints directory is reserved and stays, even when empty.
     ///
     /// Returns `None` when the checkpoints path is a link, not a directory, or another file
-    /// system. Returns an I/O error when a directory cannot be created or opened; a checkpoints
-    /// directory that this call created is then removed.
-    fn create_in_store(store_directory: &Path) -> StorageResult<Option<Self>> {
-        let store = open_store_directory(store_directory)?;
-        let has_created_checkpoints_directory =
-            match mkdirat(&store, SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME, Mode::RWXU) {
-                Ok(()) => true,
-                Err(Errno::EXIST) => false,
-                Err(error) => return Err(io::Error::from(error).into()),
-            };
-        let id = Uuid::now_v7().to_string();
-        let created = open_checkpoints_directory_in(&store, store_directory).and_then(|opened| {
-            let Some((checkpoints, _)) = opened else {
-                return Ok(false);
-            };
-            mkdirat(&checkpoints, id.as_str(), Mode::RWXU)?;
-            Ok(true)
-        });
-        match created {
-            Ok(true) => Ok(Some(Self {
-                path: store_directory
-                    .join(SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME)
-                    .join(&id),
-                removal: TemporaryDirectoryRemoval::InStore {
-                    store_directory: store_directory.to_path_buf(),
-                    name: CString::new(id).expect("a UUID has no NUL byte"),
-                    has_created_checkpoints_directory,
-                },
-            })),
-            Ok(false) => Ok(None),
-            Err(error) => {
-                if has_created_checkpoints_directory {
-                    remove_empty_checkpoints_directory(&store, store_directory);
-                }
-                Err(error.into())
-            }
+    /// system. Returns the I/O error of a failed `mkdirat` or `openat`.
+    fn create_in_store(store: &OwnedFd, store_directory: &Path) -> io::Result<Option<Self>> {
+        match mkdirat(store, SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME, Mode::RWXU) {
+            Ok(()) | Err(Errno::EXIST) => {}
+            Err(error) => return Err(error.into()),
         }
+        let Some((checkpoints, _)) = open_checkpoints_directory_in(store, store_directory)? else {
+            return Ok(None);
+        };
+        let id = Uuid::now_v7().to_string();
+        mkdirat(&checkpoints, id.as_str(), Mode::RWXU)?;
+        Ok(Some(Self {
+            path: store_directory
+                .join(SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME)
+                .join(&id),
+            removal: TemporaryDirectoryRemoval::InStore {
+                store_directory: store_directory.to_path_buf(),
+                name: CString::new(id).expect("a UUID has no NUL byte"),
+            },
+        }))
     }
 
     /// Creates a `dexzd-snapshot-<uuidv7>` directory in `legacy_parent` or the temporary
@@ -149,41 +121,20 @@ impl SnapshotTemporaryDirectory {
             removal: TemporaryDirectoryRemoval::Legacy,
         })
     }
-
-    /// Removes this directory now, and the checkpoints directory when this attempt created it.
-    fn discard(mut self) {
-        self.remove(true);
-    }
-
-    /// Removes this directory, and its checkpoints directory when
-    /// `should_remove_created_checkpoints_directory` and this attempt created it.
-    fn remove(&mut self, should_remove_created_checkpoints_directory: bool) {
-        let removal = std::mem::replace(&mut self.removal, TemporaryDirectoryRemoval::Removed);
-        let removed = match removal {
-            TemporaryDirectoryRemoval::InStore {
-                store_directory,
-                name,
-                has_created_checkpoints_directory,
-            } => delete_checkpoint(&store_directory, &name).and_then(|()| {
-                if should_remove_created_checkpoints_directory && has_created_checkpoints_directory
-                {
-                    let store = open_store_directory(&store_directory)?;
-                    remove_empty_checkpoints_directory(&store, &store_directory);
-                }
-                Ok(())
-            }),
-            TemporaryDirectoryRemoval::Legacy => fs::remove_dir_all(&self.path),
-            TemporaryDirectoryRemoval::Removed => Ok(()),
-        };
-        if let Err(error) = removed {
-            tracing::warn!(path = %self.path.display(), %error, "failed to remove snapshot temporary directory");
-        }
-    }
 }
 
 impl Drop for SnapshotTemporaryDirectory {
     fn drop(&mut self) {
-        self.remove(false);
+        let removed = match &self.removal {
+            TemporaryDirectoryRemoval::InStore {
+                store_directory,
+                name,
+            } => delete_checkpoint(store_directory, name),
+            TemporaryDirectoryRemoval::Legacy => fs::remove_dir_all(&self.path),
+        };
+        if let Err(error) = removed {
+            tracing::warn!(path = %self.path.display(), %error, "failed to remove snapshot temporary directory");
+        }
     }
 }
 
@@ -196,8 +147,9 @@ pub(crate) fn delete_leftover_snapshot_checkpoints(store_directory: &Path, deadl
 /// Deletes the UUIDv7-named entries of `<store_directory>/dexzd-snapshot-checkpoints` and keeps
 /// every other entry.
 ///
-/// It stops once `has_expired` returns true. It asks before it opens the directory, before it
-/// handles each entry, and before each unlink. Failures only log; a later call continues.
+/// It stops once `has_expired` returns true. It asks before it opens the store directory, before
+/// it opens the checkpoints directory, before it handles each entry, and before each unlink.
+/// Failures only log; a later call continues.
 pub(crate) fn delete_leftover_snapshot_checkpoints_until(
     store_directory: &Path,
     has_expired: &mut dyn FnMut() -> bool,
@@ -210,7 +162,18 @@ pub(crate) fn delete_leftover_snapshot_checkpoints_until(
         out_of_time();
         return;
     }
-    let (checkpoints, device) = match open_checkpoints_directory(store_directory) {
+    let store = match open_store_directory(store_directory) {
+        Ok(store) => store,
+        Err(error) => {
+            tracing::warn!(path = %store_directory.display(), %error, "failed to open the store directory to delete leftover snapshot checkpoints");
+            return;
+        }
+    };
+    if has_expired() {
+        out_of_time();
+        return;
+    }
+    let (checkpoints, device) = match open_checkpoints_directory_in(&store, store_directory) {
         Ok(Some(opened)) => opened,
         Ok(None) => return,
         Err(error) => {
@@ -292,23 +255,13 @@ enum TreeRemoval {
     OutOfTime,
 }
 
-/// Returns whether `error` means the store directory cannot hold a checkpoint: permission
-/// denied or a name that is too long.
-fn is_in_store_layout_failure(error: &StorageError) -> bool {
-    match error {
-        StorageError::Io(error) => error.raw_os_error().is_some_and(|code| {
-            [Errno::ACCESS, Errno::PERM, Errno::NAMETOOLONG]
-                .iter()
-                .any(|errno| errno.raw_os_error() == code)
-        }),
-        StorageError::RocksDb(error) => {
-            let message = error.to_string();
-            ROCKSDB_IN_STORE_LAYOUT_FAILURE_MESSAGES
-                .iter()
-                .any(|failure| message.contains(failure))
-        }
-        _ => false,
-    }
+/// Returns whether `error` is permission denied or a name that is too long.
+fn is_in_store_layout_failure(error: &io::Error) -> bool {
+    error.raw_os_error().is_some_and(|code| {
+        [Errno::ACCESS, Errno::PERM, Errno::NAMETOOLONG]
+            .iter()
+            .any(|errno| errno.raw_os_error() == code)
+    })
 }
 
 /// Opens the checkpoints directory of `store_directory` with its device.
@@ -348,21 +301,6 @@ fn open_checkpoints_directory_in(
         return Ok(None);
     }
     Ok(Some((checkpoints, device)))
-}
-
-/// Removes the checkpoints directory of the open store directory `store` when it is empty.
-fn remove_empty_checkpoints_directory(store: &OwnedFd, store_directory: &Path) {
-    match unlinkat(
-        store,
-        SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME,
-        AtFlags::REMOVEDIR,
-    ) {
-        // Another snapshot may have put its own directory there meanwhile.
-        Ok(()) | Err(Errno::NOENT | Errno::NOTEMPTY | Errno::EXIST) => {}
-        Err(error) => {
-            tracing::warn!(path = %store_directory.join(SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME).display(), %error, "failed to remove the snapshot checkpoints directory");
-        }
-    }
 }
 
 /// Removes checkpoint `name` of the checkpoints directory of `store_directory`.
