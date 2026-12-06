@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/tools/go/ast/astutil"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -1096,7 +1097,7 @@ func (analyzer *goAnalyzer) isPredeclaredNil(expression ast.Expr) bool {
 		return isNil
 	}
 	// Files outside the type-checked package, such as _test.go files, have no type information.
-	return !fileDeclaresName(analyzer.file, "nil")
+	return !nameIsDeclaredAt(analyzer.file, identifier)
 }
 
 func (analyzer *goAnalyzer) isTypeExpression(expression ast.Expr) bool {
@@ -1112,47 +1113,117 @@ func (analyzer *goAnalyzer) isTypeExpression(expression ast.Expr) bool {
 	return false
 }
 
-// fileDeclaresName reports whether any declaration in file binds name, shadowing a predeclared identifier.
-func fileDeclaresName(file *ast.File, name string) bool {
+// nameIsDeclaredAt reports whether a declaration of identifier's name is in scope at identifier.
+func nameIsDeclaredAt(file *ast.File, identifier *ast.Ident) bool {
 	if file == nil {
 		return false
 	}
-	declares := false
-	bindsName := func(identifiers []*ast.Ident) {
-		for _, identifier := range identifiers {
-			declares = declares || identifier.Name == name
+	path, _ := astutil.PathEnclosingInterval(file, identifier.Pos(), identifier.End())
+	for _, node := range path {
+		for _, declared := range scopeDeclarations(node, identifier.Pos()) {
+			if declared.Name == identifier.Name {
+				return true
+			}
 		}
 	}
-	ast.Inspect(file, func(current ast.Node) bool {
-		switch node := current.(type) {
-		case *ast.AssignStmt:
-			if node.Tok == token.DEFINE {
-				for _, target := range node.Lhs {
-					if identifier, ok := target.(*ast.Ident); ok {
-						bindsName([]*ast.Ident{identifier})
-					}
+	return false
+}
+
+// scopeDeclarations returns the names that node's scope declares and that are visible at position.
+func scopeDeclarations(node ast.Node, position token.Pos) []*ast.Ident {
+	switch current := node.(type) {
+	case *ast.File:
+		names := make([]*ast.Ident, 0)
+		for _, declaration := range current.Decls {
+			switch topLevel := declaration.(type) {
+			case *ast.FuncDecl:
+				if topLevel.Recv == nil {
+					names = append(names, topLevel.Name)
 				}
+			case *ast.GenDecl:
+				names = append(names, genericDeclarationNames(topLevel)...)
 			}
-		case *ast.RangeStmt:
-			if node.Tok == token.DEFINE {
-				for _, target := range []ast.Expr{node.Key, node.Value} {
-					if identifier, ok := target.(*ast.Ident); ok {
-						bindsName([]*ast.Ident{identifier})
-					}
-				}
-			}
-		case *ast.ValueSpec:
-			bindsName(node.Names)
-		case *ast.Field:
-			bindsName(node.Names)
-		case *ast.TypeSpec:
-			bindsName([]*ast.Ident{node.Name})
-		case *ast.FuncDecl:
-			bindsName([]*ast.Ident{node.Name})
 		}
-		return !declares
-	})
-	return declares
+		return names
+	case *ast.FuncDecl:
+		return append(fieldNames(current.Recv), append(fieldNames(current.Type.Params), fieldNames(current.Type.Results)...)...)
+	case *ast.FuncLit:
+		return append(fieldNames(current.Type.Params), fieldNames(current.Type.Results)...)
+	case *ast.BlockStmt:
+		return statementDeclarations(current.List, position)
+	case *ast.CaseClause:
+		return statementDeclarations(current.Body, position)
+	case *ast.CommClause:
+		return statementDeclarations(append([]ast.Stmt{current.Comm}, current.Body...), position)
+	case *ast.IfStmt:
+		return statementDeclarations([]ast.Stmt{current.Init}, position)
+	case *ast.SwitchStmt:
+		return statementDeclarations([]ast.Stmt{current.Init}, position)
+	case *ast.TypeSwitchStmt:
+		return statementDeclarations([]ast.Stmt{current.Init, current.Assign}, position)
+	case *ast.ForStmt:
+		return statementDeclarations([]ast.Stmt{current.Init}, position)
+	case *ast.RangeStmt:
+		names := make([]*ast.Ident, 0)
+		if current.Tok == token.DEFINE && position >= current.Body.Pos() {
+			for _, target := range []ast.Expr{current.Key, current.Value} {
+				if identifier, ok := target.(*ast.Ident); ok {
+					names = append(names, identifier)
+				}
+			}
+		}
+		return names
+	}
+	return nil
+}
+
+// statementDeclarations returns the names declared by statements that end before position.
+func statementDeclarations(statements []ast.Stmt, position token.Pos) []*ast.Ident {
+	names := make([]*ast.Ident, 0)
+	for _, statement := range statements {
+		if statement == nil || statement.End() > position {
+			continue
+		}
+		switch current := statement.(type) {
+		case *ast.AssignStmt:
+			if current.Tok == token.DEFINE {
+				for _, target := range current.Lhs {
+					if identifier, ok := target.(*ast.Ident); ok {
+						names = append(names, identifier)
+					}
+				}
+			}
+		case *ast.DeclStmt:
+			if declaration, ok := current.Decl.(*ast.GenDecl); ok {
+				names = append(names, genericDeclarationNames(declaration)...)
+			}
+		}
+	}
+	return names
+}
+
+func genericDeclarationNames(declaration *ast.GenDecl) []*ast.Ident {
+	names := make([]*ast.Ident, 0)
+	for _, specification := range declaration.Specs {
+		switch current := specification.(type) {
+		case *ast.ValueSpec:
+			names = append(names, current.Names...)
+		case *ast.TypeSpec:
+			names = append(names, current.Name)
+		}
+	}
+	return names
+}
+
+func fieldNames(fields *ast.FieldList) []*ast.Ident {
+	names := make([]*ast.Ident, 0)
+	if fields == nil {
+		return names
+	}
+	for _, field := range fields.List {
+		names = append(names, field.Names...)
+	}
+	return names
 }
 
 // namedResultIsNeverAssigned reports whether the named result at index keeps its zero value.

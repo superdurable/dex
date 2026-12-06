@@ -392,18 +392,22 @@ func graphHasLabeledEdge(graph *Graph, kind string, from string, to string, labe
 
 func TestGoAnalyzerNilReturnsInTestFile(t *testing.T) {
 	const recognizedLast = "\n\treturn dex.ForceComplete(nil), nil"
+	const unrelatedNil = "func unrelated() {\n\tnil := 1\n\t_ = nil\n}"
 	cases := map[string]struct {
 		execute     string
+		extra       string
 		hiddenCount int
 	}{
-		"untyped nil with error":    {"if !input {\n\t\treturn nil, errors.New(\"not ready\")\n\t}" + recognizedLast, 0},
-		"typed nil with error":      {"if !input {\n\t\treturn (*dex.StepDecision)(nil), errors.New(\"not ready\")\n\t}" + recognizedLast, 0},
-		"shadowed nil is a value":   {"if !input {\n\t\tnil := dex.ForceComplete(nil)\n\t\tvar noError error\n\t\treturn nil, noError\n\t}" + recognizedLast, 1},
-		"untyped nil without error": {"if !input {\n\t\treturn nil, nil\n\t}" + recognizedLast, 1},
+		"untyped nil with error":          {"if !input {\n\t\treturn nil, errors.New(\"not ready\")\n\t}" + recognizedLast, "", 0},
+		"typed nil with error":            {"if !input {\n\t\treturn (*dex.StepDecision)(nil), errors.New(\"not ready\")\n\t}" + recognizedLast, "", 0},
+		"shadowed nil is a value":         {"if !input {\n\t\tnil := dex.ForceComplete(nil)\n\t\tvar noError error\n\t\treturn nil, noError\n\t}" + recognizedLast, "", 1},
+		"nil declared in another scope":   {"if !input {\n\t\treturn nil, errors.New(\"not ready\")\n\t}" + recognizedLast, unrelatedNil, 0},
+		"nil declared in a sibling block": {"if input {\n\t\tnil := 1\n\t\t_ = nil\n\t}\n\tif !input {\n\t\treturn nil, errors.New(\"not ready\")\n\t}" + recognizedLast, "", 0},
+		"untyped nil without error":       {"if !input {\n\t\treturn nil, nil\n\t}" + recognizedLast, "", 1},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
-			source := strings.Replace(fmt.Sprintf(goHiddenDecisionSource, "(*dex.StepDecision, error)", testCase.execute, ""), "package hiddendecision", "package hiddendecision_test", 1)
+			source := strings.Replace(fmt.Sprintf(goHiddenDecisionSource, "(*dex.StepDecision, error)", testCase.execute, testCase.extra), "package hiddendecision", "package hiddendecision_test", 1)
 			graph := analyzeGoHiddenDecisionFile(t, source, "workflow_test.go")
 			hiddenCount := 0
 			for _, diagnostic := range graph.Diagnostics {
