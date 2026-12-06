@@ -307,10 +307,11 @@ def test_worker_concurrent_shutdown_during_startup_waits_for_the_first(
         worker = _sync_worker(flow_port)
         first_in_cleanup = threading.Event()
         release_cleanup = threading.Event()
-        second_waiting = threading.Event()
+        lifecycle = _SignalingCondition()
+        second_waiting = lifecycle.waiting
+        worker._lifecycle = lifecycle
         executor_shutdowns: list[None] = []
         shutdown_executor = worker._executor.shutdown
-        wait_for_attempt = worker_module._ShutdownAttempt.wait
 
         def hold_first_cleanup(
             wait: bool = True, *, cancel_futures: bool = False
@@ -320,12 +321,7 @@ def test_worker_concurrent_shutdown_during_startup_waits_for_the_first(
             release_cleanup.wait(timeout=10)
             shutdown_executor(wait=wait, cancel_futures=cancel_futures)
 
-        def record_waiter(attempt: Any) -> None:
-            second_waiting.set()
-            wait_for_attempt(attempt)
-
         monkeypatch.setattr(worker._executor, "shutdown", hold_first_cleanup)
-        monkeypatch.setattr(worker_module._ShutdownAttempt, "wait", record_waiter)
         failures: list[BaseException] = []
         shutdown_failures: list[BaseException] = []
         start_thread = _start_worker_thread(worker, failures)
@@ -358,8 +354,9 @@ def test_worker_concurrent_shutdown_during_startup_waits_for_the_first(
         flow_server.stop(grace=None).wait(timeout=5)
 
 
+@pytest.mark.parametrize("hold_point", ["before_publish", "after_publish"])
 def test_worker_stop_before_pull_loop_starts_opens_no_stream(
-    monkeypatch: pytest.MonkeyPatch,
+    hold_point: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     service = SyncService()
     flow_server, flow_port = _start_flow_server(service)
@@ -367,14 +364,17 @@ def test_worker_stop_before_pull_loop_starts_opens_no_stream(
         worker = _sync_worker(flow_port)
         pull_run_reached = threading.Event()
         release_pull_run = threading.Event()
-        run_pull = worker._pull.run
+        # Holds either before the loop is handed to stop or after it is.
+        owner: Any = worker if hold_point == "before_publish" else worker._pull
+        method_name = "_run_pull_loop" if hold_point == "before_publish" else "run"
+        run_pull = getattr(owner, method_name)
 
         async def hold_pull_run() -> None:
             pull_run_reached.set()
             await asyncio.to_thread(release_pull_run.wait, 10)
             await run_pull()
 
-        monkeypatch.setattr(worker._pull, "run", hold_pull_run)
+        monkeypatch.setattr(owner, method_name, hold_pull_run)
         failures: list[BaseException] = []
         stop_failures: list[BaseException] = []
         start_thread = _start_worker_thread(worker, failures)
@@ -426,8 +426,123 @@ def test_worker_failed_cleanup_lets_a_later_stop_retry(
         worker.close()
 
 
-def test_worker_interrupted_upload_releases_resources(
+def test_worker_close_after_failed_cleanup_stays_retryable(
     monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = _sync_worker(1)
+    _fail_first_executor_shutdown(worker, monkeypatch)
+    with pytest.raises(OSError, match="executor shutdown failed"):
+        worker.close()
+    assert worker._state == "stop_failed"
+    worker.stop()
+    assert worker._state == "stopped"
+    assert worker._executor._shutdown
+    worker.close()
+    assert worker._state == "closed"
+
+
+def test_worker_close_waiting_on_a_failed_stop_stays_retryable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = _sync_worker(1)
+    lifecycle = _SignalingCondition()
+    worker._lifecycle = lifecycle
+    in_cleanup = threading.Event()
+    release_cleanup = threading.Event()
+    shutdown_executor = worker._executor.shutdown
+    attempts: list[None] = []
+
+    def fail_first_after_release(
+        wait: bool = True, *, cancel_futures: bool = False
+    ) -> None:
+        attempts.append(None)
+        if len(attempts) == 1:
+            in_cleanup.set()
+            release_cleanup.wait(timeout=10)
+            raise OSError("executor shutdown failed")
+        shutdown_executor(wait=wait, cancel_futures=cancel_futures)
+
+    monkeypatch.setattr(worker._executor, "shutdown", fail_first_after_release)
+    stop_failures: list[BaseException] = []
+    close_failures: list[BaseException] = []
+    stop_thread = _call_in_thread(worker.stop, stop_failures)
+    close_thread = _call_in_thread(worker.close, close_failures)
+    try:
+        stop_thread.start()
+        assert in_cleanup.wait(timeout=5)
+        close_thread.start()
+        assert lifecycle.waiting.wait(timeout=5), "close waits for the running stop"
+        release_cleanup.set()
+        _join_started_threads(stop_thread, close_thread)
+        assert not close_thread.is_alive(), "close waited forever"
+        assert [type(failure) for failure in stop_failures] == [OSError]
+        assert len(close_failures) == 1
+        assert isinstance(close_failures[0], RuntimeError)
+        assert isinstance(close_failures[0].__cause__, OSError)
+        assert worker._state == "stop_failed"
+        worker.close()
+        assert worker._state == "closed"
+        assert worker._executor._shutdown
+    finally:
+        release_cleanup.set()
+        _join_started_threads(stop_thread, close_thread)
+        if not close_thread.is_alive():
+            worker.close()
+
+
+def test_worker_interrupted_stop_reports_failure_to_waiters_and_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = _sync_worker(1)
+    lifecycle = _SignalingCondition()
+    worker._lifecycle = lifecycle
+    in_notification = threading.Event()
+    release_notification = threading.Event()
+    record_stopping = worker._pull.registration.record_stopping
+    notifications: list[None] = []
+
+    def interrupt_first_notification() -> None:
+        notifications.append(None)
+        if len(notifications) == 1:
+            in_notification.set()
+            release_notification.wait(timeout=10)
+            raise KeyboardInterrupt
+        record_stopping()
+
+    monkeypatch.setattr(
+        worker._pull.registration, "record_stopping", interrupt_first_notification
+    )
+    first_failures: list[BaseException] = []
+    waiter_failures: list[BaseException] = []
+    first = _call_in_thread(worker.stop, first_failures)
+    waiter = _call_in_thread(worker.stop, waiter_failures)
+    try:
+        first.start()
+        assert in_notification.wait(timeout=5)
+        waiter.start()
+        assert lifecycle.waiting.wait(timeout=5), "the second stop waits"
+        release_notification.set()
+        _join_started_threads(first, waiter)
+        assert not waiter.is_alive(), "the waiting stop waited forever"
+        assert [type(failure) for failure in first_failures] == [KeyboardInterrupt]
+        assert len(waiter_failures) == 1
+        assert isinstance(waiter_failures[0], RuntimeError)
+        assert worker._state == "stop_failed"
+        worker.stop()
+        assert worker._state == "stopped"
+        assert worker._executor._shutdown
+    finally:
+        release_notification.set()
+        _join_started_threads(first, waiter)
+        if not waiter.is_alive():
+            worker.close()
+
+
+@pytest.mark.parametrize("should_cleanup_fail", [False, True])
+def test_worker_interrupted_upload_releases_resources(
+    should_cleanup_fail: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     service = SyncService()
     flow_server, flow_port = _start_flow_server(service)
@@ -438,16 +553,49 @@ def test_worker_interrupted_upload_releases_resources(
             raise KeyboardInterrupt
 
         monkeypatch.setattr(worker_module, "upload_worker_flow_definitions", interrupt)
+        if should_cleanup_fail:
+            _fail_first_executor_shutdown(worker, monkeypatch)
         try:
             with pytest.raises(KeyboardInterrupt):
                 worker.start()
+            assert service.poll_calls == []
+            if should_cleanup_fail:
+                assert worker._state == "stop_failed"
+                assert "release Worker resources after start ended" in caplog.text
+                worker.stop()
             assert worker._state == "stopped"
             assert worker._executor._shutdown
-            assert service.poll_calls == []
         finally:
             worker.close()
     finally:
         flow_server.stop(grace=None).wait(timeout=5)
+
+
+class _SignalingCondition(threading.Condition):
+    """Signals ``waiting`` once any caller starts waiting on the lifecycle."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.waiting = threading.Event()
+
+    def wait(self, timeout: float | None = None) -> bool:
+        self.waiting.set()
+        return super().wait(timeout)
+
+
+def _fail_first_executor_shutdown(
+    worker: Worker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shutdown_executor = worker._executor.shutdown
+    attempts: list[None] = []
+
+    def fail_first_shutdown(wait: bool = True, *, cancel_futures: bool = False) -> None:
+        attempts.append(None)
+        if len(attempts) == 1:
+            raise OSError("executor shutdown failed")
+        shutdown_executor(wait=wait, cancel_futures=cancel_futures)
+
+    monkeypatch.setattr(worker._executor, "shutdown", fail_first_shutdown)
 
 
 def test_worker_interrupted_startup_releases_resources(
@@ -502,7 +650,8 @@ def _call_in_thread(
         except BaseException as failure:
             failures.append(failure)
 
-    return threading.Thread(target=run_call)
+    # Daemon, so a call that never returns fails its test instead of hanging the run.
+    return threading.Thread(target=run_call, daemon=True)
 
 
 def _join_started_threads(*threads: threading.Thread) -> None:

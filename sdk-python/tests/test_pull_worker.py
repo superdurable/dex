@@ -312,7 +312,7 @@ def test_sync_close_after_start_returns_on_same_thread() -> None:
     )
     runtime._loop_thread_id = threading.get_ident()
     context_worker = object.__new__(Worker)
-    context_worker._lock = threading.Lock()
+    context_worker._lifecycle = threading.Condition()
     context_worker._state = "stopped"
     context_worker._pull = runtime
     context_worker._credential_runner = None
@@ -321,7 +321,7 @@ def test_sync_close_after_start_returns_on_same_thread() -> None:
     assert context_worker._state == "closed"
 
     finally_worker = object.__new__(Worker)
-    finally_worker._lock = threading.Lock()
+    finally_worker._lifecycle = threading.Condition()
     finally_worker._state = "stopped"
     finally_worker._pull = runtime
     finally_worker._credential_runner = None

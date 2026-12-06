@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from types import TracebackType
@@ -44,26 +45,10 @@ from dex.pull_registration import PullRegistrationState, PullSlotStreamState
 from dex.worker_options import _DEFAULT_MAX_CONCURRENT_TASKS, WorkerOptions
 
 
-class _ShutdownAttempt:
-    """One cleanup run that concurrent stop and close calls wait for."""
+_LOGGER = logging.getLogger(__name__)
 
-    def __init__(self) -> None:
-        self._finished = threading.Event()
-        self._failure: BaseException | None = None
-
-    def finish(self, failure: BaseException | None) -> None:
-        self._failure = failure
-        self._finished.set()
-
-    def wait(self) -> None:
-        """Wait for the cleanup to finish.
-
-        Raises:
-            RuntimeError: The cleanup failed; a later stop retries it.
-        """
-        self._finished.wait()
-        if self._failure is not None:
-            raise RuntimeError("Worker shutdown failed") from self._failure
+# Lifecycle states that a failed start or a stop may move to "stopping".
+_STARTUP_STATES = ("starting", "uploading", "running")
 
 
 class Worker:
@@ -133,10 +118,12 @@ class Worker:
             else None
         )
         app_worker_id = resolve_app_worker_id(registry, self.options.pull)
-        self._lock = threading.Lock()
+        # Guards the lifecycle: created, starting, uploading, running, stopping,
+        # then stopped, stop_failed, or closed. Waiters wait on it.
+        self._lifecycle = threading.Condition()
         self._state = "created"
-        # Replaced by each shutdown that takes ownership; read only in "stopping".
-        self._shutdown_attempt = _ShutdownAttempt()
+        self._pull_loop: asyncio.AbstractEventLoop | None = None
+        self._shutdown_failure: BaseException | None = None
         self._flow_channel = sync_channel(
             self.options.server_address,
             self.options.credential,
@@ -235,7 +222,9 @@ class Worker:
            A ``stop`` or ``close`` during protocol negotiation or Attribute index
            synchronization ends those requests instead of waiting for them.
            ``start`` then raises ``RuntimeError`` with the message
-           "Worker stopped during startup".
+           "Worker stopped during startup". When ``start`` fails, it releases
+           its resources and still raises its original error; a cleanup error
+           is logged.
 
         Raises:
             PullRegistrationError: A permanent stream rejection stops this Worker.
@@ -246,10 +235,11 @@ class Worker:
                 ``min_open_slots``, index synchronization fails, or ``stop``
                 runs during protocol negotiation or index synchronization.
         """
-        with self._lock:
+        with self._lifecycle:
             if self._has_start_called or self._state != "created":
                 raise RuntimeError(f"Worker cannot start from state {self._state}")
             self._has_start_called = True
+            self._state = "starting"
         start_error: BaseException | None = None
         try:
             self._start()
@@ -258,8 +248,6 @@ class Worker:
             raise
         finally:
             self._pull.registration.finish_start(start_error)
-            if self._state == "running":
-                self.stop()
 
     def wait_pull_registered(self, timeout: float | None = None) -> None:
         """Wait until the required execution slot kinds have registered.
@@ -362,44 +350,84 @@ class Worker:
         return self._pull.slot_stream_state()
 
     def _start(self) -> None:
-        with self._lock:
-            if self._state != "created":
-                raise RuntimeError(f"Worker cannot start from state {self._state}")
-            self._state = "starting"
+        # Whoever moves a startup state to "stopping" owns cleanup; here, a failed or ended start.
+        try:
+            self._run_startup()
+        except BaseException:
+            if self._claim_shutdown_after_start():
+                self._shut_down_after_start()
+            raise
+        if self._claim_shutdown_after_start():
+            self._shut_down_after_start()
+
+    def _run_startup(self) -> None:
         try:
             self._negotiate_and_sync_attribute_indexes()
-        except BaseException as failure:
-            if not self._shut_down_after_start_failure("starting"):
-                if isinstance(failure, Exception):
-                    raise RuntimeError("Worker stopped during startup") from failure
+        except Exception as failure:
+            with self._lifecycle:
+                is_stopped_during_startup = self._state != "starting"
+            if is_stopped_during_startup:
+                raise RuntimeError("Worker stopped during startup") from failure
             raise
-        with self._lock:
-            if self._state != "starting":
-                raise RuntimeError("Worker stopped during startup")
-            self._state = "uploading"
-        try:
-            # Stop closes the channel, which cancels an in-flight upload.
-            upload_worker_flow_definitions(
-                lambda request, timeout: self._flow_service.UploadFlowDefinitions(
-                    request, timeout=timeout
-                ),
-                self._flow_definitions,
-                self.registry._registered_flows.keys(),
-                flow_definition_uploader(self._sdk_version),
-                self.options.attribute_index_sync_timeout.total_seconds(),
-            )
-        except BaseException:
-            # Upload logs every Exception, so only interruptions such as KeyboardInterrupt reach here.
-            self._shut_down_after_start_failure("uploading")
-            raise
-        with self._lock:
-            if self._state != "uploading":
+        if not self._advance_startup("starting", "uploading"):
+            raise RuntimeError("Worker stopped during startup")
+        # Stop closes the channel, which cancels an in-flight upload.
+        upload_worker_flow_definitions(
+            lambda request, timeout: self._flow_service.UploadFlowDefinitions(
+                request, timeout=timeout
+            ),
+            self._flow_definitions,
+            self.registry._registered_flows.keys(),
+            flow_definition_uploader(self._sdk_version),
+            self.options.attribute_index_sync_timeout.total_seconds(),
+        )
+        if self._advance_startup("uploading", "running"):
+            asyncio.run(self._run_pull_loop())
+
+    def _advance_startup(self, from_state: str, to_state: str) -> bool:
+        """Move the lifecycle from ``from_state`` to ``to_state``.
+
+        Returns:
+            True after the move, or False when a stop already moved the
+            lifecycle out of ``from_state``.
+        """
+        with self._lifecycle:
+            if self._state != from_state:
+                return False
+            self._state = to_state
+            return True
+
+    async def _run_pull_loop(self) -> None:
+        # Publishing the loop under the lifecycle lock is the handoff with stop.
+        with self._lifecycle:
+            if self._state != "running":
                 return
-            self._state = "running"
-        asyncio.run(self._pull.run())
+            self._pull_loop = asyncio.get_running_loop()
+        try:
+            await self._pull.run()
+        finally:
+            with self._lifecycle:
+                self._pull_loop = None
+                self._lifecycle.notify_all()
+
+    def _claim_shutdown_after_start(self) -> bool:
+        with self._lifecycle:
+            if self._state not in _STARTUP_STATES:
+                return False
+            self._state = "stopping"
+            return True
+
+    def _shut_down_after_start(self) -> None:
+        # The start error, if any, wins; a cleanup error is only logged.
+        failure = self._release_resources(is_stop_requested=False)
+        if failure is not None:
+            _LOGGER.warning(
+                "dex: release Worker resources after start ended",
+                exc_info=failure,
+            )
 
     def _negotiate_and_sync_attribute_indexes(self) -> None:
-        # Runs without self._lock; stop closes the channel, which ends these requests.
+        # Runs without the lifecycle lock; stop closes the channel, which ends these requests.
         timeout = self.options.attribute_index_sync_timeout.total_seconds()
         try:
             server_info = self._flow_service.GetServerInfo(
@@ -458,7 +486,7 @@ class Worker:
            A ``stop`` or ``close`` that arrives while another shutdown is in
            progress waits for that shutdown to finish instead of repeating it.
            If that shutdown fails, the waiting calls raise ``RuntimeError`` and a
-           later ``stop`` retries the cleanup. A stop that arrives before the
+           later ``stop`` or ``close`` retries the cleanup. A stop that arrives before the
            pull loop starts keeps it from opening task streams and no longer
            waits up to 10 seconds for it.
 
@@ -466,67 +494,71 @@ class Worker:
             RuntimeError: If called on the pull Worker's ``start`` thread, or
                 if a concurrent shutdown that this call waited for failed.
         """
-        with self._lock:
+        with self._lifecycle:
             if self._state in ("stopped", "closed"):
                 return
             if self._pull.is_loop_thread():
                 raise RuntimeError(
                     "pull Worker.stop() must be called from another thread"
                 )
-            owns_shutdown = self._state != "stopping"
-            is_pull_loop_possible = self._state in ("running", "stop_failed")
-            if owns_shutdown:
-                attempt = self._begin_shutdown_locked()
-            else:
-                attempt = self._shutdown_attempt
-        if not owns_shutdown:
-            # The first stop, or a failed start, owns cleanup; later calls wait for it.
-            attempt.wait()
-            return
-        self._pull.registration.record_stopping()
-        self._run_shutdown(attempt, is_pull_loop_possible)
+            if self._state == "stopping":
+                # The first stop, or a failed start, owns cleanup; later calls wait for it.
+                self._lifecycle.wait_for(lambda: self._state != "stopping")
+                if self._state == "stop_failed":
+                    raise RuntimeError(
+                        "Worker shutdown failed"
+                    ) from self._shutdown_failure
+                return
+            self._state = "stopping"
+        failure = self._release_resources(is_stop_requested=True)
+        if failure is not None:
+            raise failure
 
-    def _begin_shutdown_locked(self) -> _ShutdownAttempt:
-        attempt = _ShutdownAttempt()
-        self._shutdown_attempt = attempt
-        self._state = "stopping"
-        return attempt
+    def _release_resources(self, is_stop_requested: bool) -> BaseException | None:
+        """Run the single cleanup routine and publish its result.
 
-    def _shut_down_after_start_failure(self, start_phase: str) -> bool:
-        """Release resources after start fails in ``start_phase``.
+        Only the caller that moved the lifecycle to "stopping" runs it.
 
         Returns:
-            True when start owned and finished the cleanup, or False when a
-            stop already owns it.
+            None after cleanup, or the cleanup failure. A failure leaves
+            "stop_failed", so a later ``stop`` or ``close`` retries cleanup.
         """
-        with self._lock:
-            if self._state != start_phase:
-                return False
-            attempt = self._begin_shutdown_locked()
-        self._run_shutdown(attempt, is_pull_loop_possible=False)
-        return True
-
-    def _run_shutdown(
-        self, attempt: _ShutdownAttempt, is_pull_loop_possible: bool
-    ) -> None:
+        failure: BaseException | None = None
         try:
-            if is_pull_loop_possible:
-                self._pull.stop_threadsafe()
+            if is_stop_requested:
+                self._pull.registration.record_stopping()
+            self._stop_pull_loop()
             self._flow_channel.close()
             self._executor.shutdown(wait=True, cancel_futures=True)
             if self._credential_runner is not None:
                 self._credential_runner.close()
-        except BaseException as failure:
-            # A later stop may take over and retry the cleanup.
-            with self._lock:
-                if self._state != "closed":
-                    self._state = "stop_failed"
-            attempt.finish(failure)
-            raise
-        with self._lock:
-            if self._state != "closed":
-                self._state = "stopped"
-        attempt.finish(None)
+        except BaseException as error:
+            failure = error
+        with self._lifecycle:
+            self._shutdown_failure = failure
+            self._state = "stopped" if failure is None else "stop_failed"
+            self._lifecycle.notify_all()
+        return failure
+
+    def _stop_pull_loop(self) -> None:
+        with self._lifecycle:
+            pull_loop = self._pull_loop
+            if pull_loop is None:
+                # _run_pull_loop sees "stopping" and never opens task streams.
+                return
+            drained = asyncio.run_coroutine_threadsafe(self._pull.stop(), pull_loop)
+            drained.add_done_callback(lambda _: self._notify_lifecycle())
+            # The loop may end before running the drain; its exit also wakes this wait.
+            self._lifecycle.wait_for(
+                lambda: drained.done() or self._pull_loop is not pull_loop
+            )
+        # A loop that ended on its own cancels the pending drain; that needs no cleanup.
+        if drained.done() and not drained.cancelled():
+            drained.result()
+
+    def _notify_lifecycle(self) -> None:
+        with self._lifecycle:
+            self._lifecycle.notify_all()
 
     def close(self) -> None:
         """Stop the Worker and permanently mark it closed.
@@ -537,11 +569,16 @@ class Worker:
         Pull streams finish their bounded EOF wait before the channel closes; a
         stream still open at the deadline is reset.
         ``close`` is idempotent; a closed Worker cannot be started again.
+
+        .. versionchanged:: 1.45.19
+           If cleanup fails, ``close`` raises and leaves the Worker open, so a
+           later ``stop`` or ``close`` retries the cleanup.
+
+        Raises:
+            RuntimeError: If called on the pull Worker's ``start`` thread, or
+                if a concurrent shutdown that this call waited for failed.
         """
-        try:
-            self.stop()
-        finally:
-            if self._credential_runner is not None:
-                self._credential_runner.close()
-            with self._lock:
+        self.stop()
+        with self._lifecycle:
+            if self._state == "stopped":
                 self._state = "closed"
