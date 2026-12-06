@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "generatedAt": "2026-11-10T21:14:31Z",
+  "generatedAt": "2026-12-06T12:01:24Z",
   "valid": true,
   "source": {
     "language": "python",
@@ -10,9 +10,9 @@
     "name": "CronScheduleFlow",
     "startStepId": "step:_Start",
     "span": {
-      "startLine": 144,
+      "startLine": 141,
       "startColumn": 1,
-      "endLine": 161,
+      "endLine": 158,
       "endColumn": 48
     }
   },
@@ -24,9 +24,9 @@
       "parentId": "step:_Run",
       "phase": "execute",
       "span": {
-        "startLine": 139,
+        "startLine": 136,
         "startColumn": 5,
-        "endLine": 141,
+        "endLine": 138,
         "endColumn": 69
       }
     },
@@ -52,21 +52,21 @@
       "span": {
         "startLine": 111,
         "startColumn": 5,
-        "endLine": 126,
+        "endLine": 131,
         "endColumn": 10
       }
     },
     {
-      "id": "decision:step:_Run:141:16",
+      "id": "decision:step:_Run:138:16",
       "kind": "decision",
       "name": "gracefulComplete",
       "parentId": "step:_Run",
       "condition": "input.is_final",
       "phase": "execute",
       "span": {
-        "startLine": 141,
+        "startLine": 138,
         "startColumn": 16,
-        "endLine": 141,
+        "endLine": 138,
         "endColumn": 35
       },
       "decision": {
@@ -74,16 +74,16 @@
       }
     },
     {
-      "id": "decision:step:_Run:141:59",
+      "id": "decision:step:_Run:138:59",
       "kind": "decision",
       "name": "deadEnd",
       "parentId": "step:_Run",
       "condition": "not (input.is_final)",
       "phase": "execute",
       "span": {
-        "startLine": 141,
+        "startLine": 138,
         "startColumn": 59,
-        "endLine": 141,
+        "endLine": 138,
         "endColumn": 69
       },
       "decision": {
@@ -125,16 +125,50 @@
       }
     },
     {
-      "id": "decision:step:_WaitForSchedule:119:20",
+      "id": "decision:step:_WaitForSchedule:114:24",
+      "kind": "decision",
+      "name": "gracefulComplete",
+      "parentId": "step:_WaitForSchedule",
+      "condition": "self.skip.results(context) and state.remaining_runs == 1",
+      "phase": "execute",
+      "span": {
+        "startLine": 114,
+        "startColumn": 24,
+        "endLine": 114,
+        "endColumn": 43
+      },
+      "decision": {
+        "type": "gracefulComplete"
+      }
+    },
+    {
+      "id": "decision:step:_WaitForSchedule:115:20",
       "kind": "decision",
       "name": "goTo",
       "parentId": "step:_WaitForSchedule",
-      "condition": "run_input.is_final",
+      "condition": "self.skip.results(context) and not (state.remaining_runs == 1)",
       "phase": "execute",
       "span": {
-        "startLine": 119,
+        "startLine": 115,
         "startColumn": 20,
-        "endLine": 119,
+        "endLine": 118,
+        "endColumn": 14
+      },
+      "decision": {
+        "type": "goTo"
+      }
+    },
+    {
+      "id": "decision:step:_WaitForSchedule:124:20",
+      "kind": "decision",
+      "name": "goTo",
+      "parentId": "step:_WaitForSchedule",
+      "condition": "not (self.skip.results(context)) and run_input.is_final",
+      "phase": "execute",
+      "span": {
+        "startLine": 124,
+        "startColumn": 20,
+        "endLine": 124,
         "endColumn": 42
       },
       "decision": {
@@ -142,16 +176,16 @@
       }
     },
     {
-      "id": "decision:step:_WaitForSchedule:120:16",
+      "id": "decision:step:_WaitForSchedule:125:16",
       "kind": "decision",
       "name": "goToMany",
       "parentId": "step:_WaitForSchedule",
-      "condition": "not (run_input.is_final)",
+      "condition": "not (self.skip.results(context)) and not (run_input.is_final)",
       "phase": "execute",
       "span": {
-        "startLine": 120,
+        "startLine": 125,
         "startColumn": 16,
-        "endLine": 126,
+        "endLine": 131,
         "endColumn": 10
       },
       "decision": {
@@ -163,9 +197,9 @@
       "kind": "channel",
       "name": "cron-schedule-skip",
       "span": {
-        "startLine": 147,
+        "startLine": 144,
         "startColumn": 9,
-        "endLine": 147,
+        "endLine": 144,
         "endColumn": 68
       },
       "resource": {
@@ -177,9 +211,9 @@
       "kind": "channel",
       "name": "cron-schedule-trigger",
       "span": {
-        "startLine": 146,
+        "startLine": 143,
         "startColumn": 9,
-        "endLine": 146,
+        "endLine": 143,
         "endColumn": 74
       },
       "resource": {
@@ -191,9 +225,9 @@
       "kind": "rpc",
       "name": "trigger_now",
       "span": {
-        "startLine": 159,
+        "startLine": 156,
         "startColumn": 5,
-        "endLine": 161,
+        "endLine": 158,
         "endColumn": 48
       }
     },
@@ -203,9 +237,9 @@
       "name": "_Run",
       "phase": "execute",
       "span": {
-        "startLine": 153,
+        "startLine": 150,
         "startColumn": 75,
-        "endLine": 153,
+        "endLine": 150,
         "endColumn": 83
       },
       "metadata": {
@@ -219,9 +253,9 @@
       "phase": "execute",
       "start": true,
       "span": {
-        "startLine": 153,
+        "startLine": 150,
         "startColumn": 36,
-        "endLine": 153,
+        "endLine": 150,
         "endColumn": 46
       },
       "metadata": {
@@ -234,9 +268,9 @@
       "name": "_WaitForSchedule",
       "phase": "wait_for+execute",
       "span": {
-        "startLine": 153,
+        "startLine": 150,
         "startColumn": 60,
-        "endLine": 153,
+        "endLine": 150,
         "endColumn": 73
       },
       "metadata": {
@@ -312,44 +346,57 @@
     {
       "id": "edge:0002",
       "kind": "transition",
-      "from": "decision:step:_WaitForSchedule:119:20",
-      "to": "step:_Run",
+      "from": "decision:step:_WaitForSchedule:115:20",
+      "to": "step:_WaitForSchedule",
       "label": "go_to",
       "span": {
-        "startLine": 119,
+        "startLine": 115,
         "startColumn": 20,
-        "endLine": 119,
-        "endColumn": 42
+        "endLine": 118,
+        "endColumn": 14
       }
     },
     {
       "id": "edge:0003",
       "kind": "transition",
-      "from": "decision:step:_WaitForSchedule:120:16",
+      "from": "decision:step:_WaitForSchedule:124:20",
       "to": "step:_Run",
-      "label": "fan-out",
+      "label": "go_to",
       "span": {
-        "startLine": 121,
-        "startColumn": 13,
-        "endLine": 121,
-        "endColumn": 45
+        "startLine": 124,
+        "startColumn": 20,
+        "endLine": 124,
+        "endColumn": 42
       }
     },
     {
       "id": "edge:0004",
       "kind": "transition",
-      "from": "decision:step:_WaitForSchedule:120:16",
-      "to": "step:_WaitForSchedule",
+      "from": "decision:step:_WaitForSchedule:125:16",
+      "to": "step:_Run",
       "label": "fan-out",
       "span": {
-        "startLine": 122,
+        "startLine": 126,
         "startColumn": 13,
-        "endLine": 125,
-        "endColumn": 14
+        "endLine": 126,
+        "endColumn": 45
       }
     },
     {
       "id": "edge:0005",
+      "kind": "transition",
+      "from": "decision:step:_WaitForSchedule:125:16",
+      "to": "step:_WaitForSchedule",
+      "label": "fan-out",
+      "span": {
+        "startLine": 127,
+        "startColumn": 13,
+        "endLine": 130,
+        "endColumn": 14
+      }
+    },
+    {
+      "id": "edge:0006",
       "kind": "resource_read",
       "from": "resource:channel:CronScheduleFlow.skip",
       "to": "step:_WaitForSchedule",
@@ -365,7 +412,7 @@
       }
     },
     {
-      "id": "edge:0006",
+      "id": "edge:0007",
       "kind": "wait_condition",
       "from": "resource:channel:CronScheduleFlow.skip",
       "to": "wait:_WaitForSchedule:105:16:0",
@@ -378,7 +425,7 @@
       }
     },
     {
-      "id": "edge:0007",
+      "id": "edge:0008",
       "kind": "wait_condition",
       "from": "resource:channel:CronScheduleFlow.trigger",
       "to": "wait:_WaitForSchedule:105:16:0",
@@ -391,15 +438,15 @@
       }
     },
     {
-      "id": "edge:0008",
+      "id": "edge:0009",
       "kind": "resource_publish",
       "from": "rpc:trigger_now",
       "to": "resource:channel:CronScheduleFlow.trigger",
       "label": "publish",
       "span": {
-        "startLine": 161,
+        "startLine": 158,
         "startColumn": 13,
-        "endLine": 161,
+        "endLine": 158,
         "endColumn": 48
       },
       "metadata": {
