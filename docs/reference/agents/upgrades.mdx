@@ -107,12 +107,15 @@ lists the other requests that can repeat.
 
 The example helper below retries a send with a new request ID each time. Before
 each retry it counts the copies of the text among the recent and queued
-messages, and at the end it deletes an extra queued copy with
-`delete_queued_message`. Its duplicate check is best effort. A send can commit
-after the helper reads the session, a copy can start a turn before the delete,
-and two sends of the same text at the same time look like copies of one
-message. Each tab shows the whole module. A Go session cannot delete the copy;
-see the Eino tab of [Agent SDK adapters: Limits](/reference/agents/agent-sdk-adapters#limits).
+messages, and at the end it attempts to delete visible excess copies with
+**delete_queued_message** while they are still queued. Its duplicate check is
+best effort. A send can commit after the helper reads the session, a copy can
+start a turn before the delete, and two sends of the same text at the same
+time look like copies of one message. The helper raises an error when the
+session rejects the send or when a copy is no longer queued at deletion time.
+An error during cleanup can follow a successful send. Each tab shows the
+whole module. A Go session cannot delete the copy.
+See the Eino tab of [Agent SDK adapters: Limits](/reference/agents/agent-sdk-adapters#limits).
 
 <SdkTabs
   examples={{
@@ -122,7 +125,7 @@ see the Eino tab of [Agent SDK adapters: Limits](/reference/agents/agent-sdk-ada
 <SdkSnippet lang="python">
 
 ```python
-"""Sends a user message to a session once, even when a send must be retried."""
+"""Retries a session message send with best-effort duplicate detection."""
 from __future__ import annotations
 
 import asyncio
@@ -135,12 +138,14 @@ from dex_agents import AgentSnapshot, MessageRole
 # A lost response leaves a send's outcome unknown; these codes mean "check first".
 UNCERTAIN_CODES = (grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED)
 
+
 class MessageSessions(Protocol):
     async def get_agent_snapshot(self, session_id: str) -> AgentSnapshot: ...
 
     async def send_user_message(self, session_id: str, text: str) -> bool: ...
 
     async def delete_queued_message(self, session_id: str, message_id: str) -> bool: ...
+
 
 async def send_user_message_once(
     sessions: MessageSessions,
@@ -150,19 +155,24 @@ async def send_user_message_once(
     attempts: int = 5,
     retry_delay_seconds: float = 1.0,
 ) -> None:
-    """Queues one user message, retrying a failed send without queuing it twice.
+    """Retries an uncertain send using recent and queued messages to count exact text matches.
 
-    Before each retry it reads the session, and stops when a new copy of the
-    text is there. At the end it deletes any extra queued copy. It tells
-    messages apart by their text, so call it once for each message a user sends.
+    A higher count before a retry ends the retry loop. Cleanup attempts to delete
+    visible excess copies that are still queued. A late send can commit after a
+    snapshot, a turn can take a copy before cleanup, and identical messages from
+    separate sends can be mistaken for duplicates.
 
     Raises:
-        DexServiceError: When no attempt reached a Worker, or on any other error.
+        DexServiceError: On an RPC error outside the retry policy or when retries run out.
+            The final uncertain send may still commit.
+        RuntimeError: If the session rejects the message or a queued copy is no longer
+            available to delete. A send may already have queued a message.
     """
     copies_before = _copies(await sessions.get_agent_snapshot(session_id), text)
     for attempt in range(1, attempts + 1):
         try:
-            await sessions.send_user_message(session_id, text)
+            if not await sessions.send_user_message(session_id, text):
+                raise RuntimeError("The session rejected the user message.")
             break
         except DexServiceError as error:
             if error.code not in UNCERTAIN_CODES or attempt == attempts:
@@ -171,6 +181,7 @@ async def send_user_message_once(
         if _copies(await sessions.get_agent_snapshot(session_id), text) > copies_before:
             break
     await _delete_extra_copies(sessions, session_id, text, copies_before + 1)
+
 
 async def _delete_extra_copies(
     sessions: MessageSessions, session_id: str, text: str, wanted: int
@@ -181,7 +192,9 @@ async def _delete_extra_copies(
     if extra <= 0:
         return
     for item in reversed(queued[max(0, len(queued) - extra) :]):
-        await sessions.delete_queued_message(session_id, item.message_id)
+        if not await sessions.delete_queued_message(session_id, item.message_id):
+            raise RuntimeError("An extra copy was no longer queued when deletion ran.")
+
 
 def _copies(snapshot: AgentSnapshot, text: str) -> int:
     delivered = sum(
@@ -195,7 +208,7 @@ def _copies(snapshot: AgentSnapshot, text: str) -> int:
 <SdkSnippet lang="typescript">
 
 ```ts
-// Queues one user message without queuing it twice when a send is retried.
+// Retries a session message send with best-effort duplicate detection.
 
 import { DexServiceError, type Client } from "@superdurable/dex";
 import {
@@ -229,10 +242,14 @@ export function messageSessions(
 }
 
 /**
- * Queues one user message, retrying a failed send without queuing it twice.
- * Before each retry it reads the session and stops when a new copy of the text is there.
- * At the end it deletes any extra queued copy. It tells messages apart by their text,
- * so call it once for each message a user sends.
+ * Retries an uncertain send using recent and queued messages to count exact text matches.
+ * A higher count before a retry ends the retry loop. Cleanup attempts to delete
+ * visible excess copies that are still queued. A late send can commit after a
+ * snapshot, a turn can take a copy before cleanup, and identical messages from
+ * separate sends can be mistaken for duplicates.
+ *
+ * Throws on rejection, a failed delete, or an RPC error outside the retry policy.
+ * The final uncertain send may still commit when retries run out.
  */
 export async function sendUserMessageOnce(
   sessions: MessageSessions,
@@ -243,7 +260,9 @@ export async function sendUserMessageOnce(
   const copiesBefore = countCopies(await sessions.getAgentSnapshot(sessionId), text);
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      await sessions.sendUserMessage(sessionId, text);
+      if (!(await sessions.sendUserMessage(sessionId, text))) {
+        throw new Error("The session rejected the user message.");
+      }
       break;
     } catch (error) {
       const isUncertain = error instanceof DexServiceError && UNCERTAIN_CODES.includes(error.code);
@@ -272,7 +291,9 @@ async function deleteExtraCopies(
   }
   const queued = (snapshot.queuedMessages ?? []).filter((item) => item.message.text === text);
   for (const item of queued.slice(Math.max(0, queued.length - extra)).reverse()) {
-    await sessions.deleteQueuedMessage(sessionId, item.messageId);
+    if (!(await sessions.deleteQueuedMessage(sessionId, item.messageId))) {
+      throw new Error("An extra copy was no longer queued when deletion ran.");
+    }
   }
 }
 

@@ -65,7 +65,7 @@ export function newThreadSessionStartTarget(
   );
 }
 
-/** Sends each thread reply to the session once. Every redelivery keeps one request ID. */
+/** Reuses each reply's request ID on redelivery. Dex deduplicates replies while it retains their request IDs. */
 export function newThreadReplyTarget(
   client: Client,
   flow: ThreadAgentFlow,

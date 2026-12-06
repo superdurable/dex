@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// Queues one user message without queuing it twice when a send is retried.
+// Retries a session message send with best-effort duplicate detection.
 
 import { DexServiceError, type Client } from "@superdurable/dex";
 import {
@@ -47,10 +47,14 @@ export function messageSessions(
 }
 
 /**
- * Queues one user message, retrying a failed send without queuing it twice.
- * Before each retry it reads the session and stops when a new copy of the text is there.
- * At the end it deletes any extra queued copy. It tells messages apart by their text,
- * so call it once for each message a user sends.
+ * Retries an uncertain send using recent and queued messages to count exact text matches.
+ * A higher count before a retry ends the retry loop. Cleanup attempts to delete
+ * visible excess copies that are still queued. A late send can commit after a
+ * snapshot, a turn can take a copy before cleanup, and identical messages from
+ * separate sends can be mistaken for duplicates.
+ *
+ * Throws on rejection, a failed delete, or an RPC error outside the retry policy.
+ * The final uncertain send may still commit when retries run out.
  */
 export async function sendUserMessageOnce(
   sessions: MessageSessions,
@@ -61,7 +65,9 @@ export async function sendUserMessageOnce(
   const copiesBefore = countCopies(await sessions.getAgentSnapshot(sessionId), text);
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      await sessions.sendUserMessage(sessionId, text);
+      if (!(await sessions.sendUserMessage(sessionId, text))) {
+        throw new Error("The session rejected the user message.");
+      }
       break;
     } catch (error) {
       const isUncertain = error instanceof DexServiceError && UNCERTAIN_CODES.includes(error.code);
@@ -90,7 +96,9 @@ async function deleteExtraCopies(
   }
   const queued = (snapshot.queuedMessages ?? []).filter((item) => item.message.text === text);
   for (const item of queued.slice(Math.max(0, queued.length - extra)).reverse()) {
-    await sessions.deleteQueuedMessage(sessionId, item.messageId);
+    if (!(await sessions.deleteQueuedMessage(sessionId, item.messageId))) {
+      throw new Error("An extra copy was no longer queued when deletion ran.");
+    }
   }
 }
 

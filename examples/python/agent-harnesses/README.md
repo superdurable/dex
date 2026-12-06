@@ -10,7 +10,7 @@ Every agent has the same two tools on the same in-memory order system
 | Tool | Policy | What Dex does |
 | --- | --- | --- |
 | `look_up_order(order_id)` | `ToolPolicy(ToolEffect.READ)` | Runs without approval and retries on failure. |
-| `cancel_order(order_id, reason)` | `ToolPolicy(ToolEffect.NON_IDEMPOTENT_WRITE)` | Waits in `AwaitToolApproval`, then runs at most once. |
+| `cancel_order(order_id, reason)` | `ToolPolicy(ToolEffect.NON_IDEMPOTENT_WRITE)` | Waits in `AwaitToolApproval`, then gets one attempt for that call. |
 
 | Framework | Package | Agent | Model variable | Provider key |
 | --- | --- | --- | --- | --- |
@@ -114,6 +114,12 @@ The first argument picks the framework: `claude-agent-sdk` (needs
 lines: the OpenAI Agents SDK says it skips trace export without a key, and
 Google ADK prints `Skipping missing token usage metadata` lines for the demo
 model.
+
+The [message-send helper](agent_harness_examples/quick_start/safe_send.py)
+uses exact text matches in recent and queued messages to detect duplicates
+on a best-effort basis. The [reconciliation helper](agent_harness_examples/quick_start/reconcile.py)
+looks for earlier reports in the latest 200 history messages. Reruns can
+repeat a report that is still queued or has aged out of that window.
 
 ### Approve a write
 

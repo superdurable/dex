@@ -269,7 +269,7 @@ Agent 把这个 tool source 和它自己的 tool 一起传入：
 	return dexeino.NewAgentSessionFlow(config, EinoOrderSupportFlowType,
 		dexeino.WithToolEffects(map[string]dexagents.ToolEffect{
 			"look_up_order": dexagents.ToolEffectRead,
-			// Not safe to repeat, so Dex asks for approval first and runs it at most once.
+			// Not safe to repeat, so Dex asks for approval first and allows one attempt for this call.
 			"cancel_order": dexagents.ToolEffectNonIdempotentWrite,
 		}),
 		dexeino.WithToolSources(toolSources...))

@@ -82,7 +82,7 @@ func NewEinoOrderSupportFlow(
 	return dexeino.NewAgentSessionFlow(config, EinoOrderSupportFlowType,
 		dexeino.WithToolEffects(map[string]dexagents.ToolEffect{
 			"look_up_order": dexagents.ToolEffectRead,
-			// Not safe to repeat, so Dex asks for approval first and runs it at most once.
+			// Not safe to repeat, so Dex asks for approval first and allows one attempt for this call.
 			"cancel_order": dexagents.ToolEffectNonIdempotentWrite,
 		}),
 		dexeino.WithToolSources(toolSources...))
