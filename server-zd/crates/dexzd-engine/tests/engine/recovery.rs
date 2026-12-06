@@ -269,22 +269,15 @@ async fn a_restart_deletes_leftover_snapshot_checkpoints_of_its_store_only() {
     first.commit_prompt("snapshot-leftover-flow", 1).await;
     first.node.shutdown().await.expect("lease released");
 
-    // The owned directory and marker that snapshots of `store` create.
-    let owned = directory.path().join("store.snapshot-tmp");
-    std::fs::create_dir(&owned).expect("create owned directory");
-    std::fs::write(
-        owned.join("dexzd-snapshot-owner"),
-        b"dexzd snapshot checkpoints of store directory store\n",
-    )
-    .expect("write owner marker");
+    let checkpoints = store_directory.join("dexzd-snapshot-checkpoints");
     let leftovers =
-        [uuid::Uuid::now_v7(), uuid::Uuid::now_v7()].map(|id| owned.join(id.to_string()));
+        [uuid::Uuid::now_v7(), uuid::Uuid::now_v7()].map(|id| checkpoints.join(id.to_string()));
     for leftover in &leftovers {
         let checkpoint = leftover.join("checkpoint");
         std::fs::create_dir_all(&checkpoint).expect("create leftover");
         std::fs::write(checkpoint.join("000001.sst"), b"pinned table").expect("leftover file");
     }
-    // Legacy directories name no store, so another process may still use them.
+    // A legacy directory names no store, so another process may still use it.
     let legacy = directory
         .path()
         .join(format!("dexzd-snapshot-{}", uuid::Uuid::now_v7()));
@@ -304,7 +297,6 @@ async fn a_restart_deletes_leftover_snapshot_checkpoints_of_its_store_only() {
     for leftover in &leftovers {
         assert!(!leftover.exists(), "{} must be deleted", leftover.display());
     }
-    assert!(owned.join("dexzd-snapshot-owner").is_file());
     assert!(legacy.join("checkpoint").is_dir());
     assert!(unrelated.is_file());
     second.node.shutdown().await.expect("lease released");

@@ -29,6 +29,7 @@ mod purging_reads;
 mod queued_restart;
 mod removed_history_keys;
 mod robustness;
+mod s3_request_gate;
 mod search_outbox;
 mod single_node_listen;
 mod single_node_partition_count;

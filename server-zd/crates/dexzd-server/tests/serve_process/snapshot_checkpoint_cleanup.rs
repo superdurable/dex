@@ -8,6 +8,7 @@
 
 //! A SIGKILL during a snapshot upload leaves its checkpoint, and the next start deletes it.
 
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -17,21 +18,26 @@ use s3local_server::SignatureVerification;
 use tempfile::TempDir;
 
 use super::harness::{S3Emulator, ServeConfig, ServeProcess, free_loopback_address};
+use super::s3_request_gate::{HeldOperation, S3RequestGate};
 use super::{
     PRIMARY_BUCKET, PRIMARY_PREFIX, SHUTDOWN_BUDGET, run_greeting_flow, start_greeting_worker,
 };
 
-/// Holds every snapshot upload for longer than the test runs.
-const HELD_UPLOAD_MILLISECONDS: u64 = 600_000;
-/// A held upload keeps its checkpoint this long; an unheld one of this small store ends sooner.
-const HELD_CHECKPOINT_PROOF: Duration = Duration::from_secs(2);
-const CHECKPOINT_BUDGET: Duration = Duration::from_secs(60);
+/// Path-style URI path prefix of the snapshot objects, `/<bucket>/<prefix>/snapshot/`.
+const SNAPSHOT_PATH_PREFIX: &str = "/dex-serve/cluster-a/snapshot/";
+const HELD_UPLOAD_BUDGET: Duration = Duration::from_secs(60);
+const SIGKILL: i32 = 9;
 const FLOW_ID: &str = "snapshot-kill-flow";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_restart_deletes_the_checkpoint_of_a_snapshot_killed_mid_upload() {
+    assert_eq!(
+        SNAPSHOT_PATH_PREFIX,
+        format!("/{PRIMARY_BUCKET}/{PRIMARY_PREFIX}/snapshot/")
+    );
     let primary = S3Emulator::start(PRIMARY_BUCKET, SignatureVerification::Strict).await;
-    let endpoint = primary.endpoint();
+    let gate = S3RequestGate::start(primary.endpoint()).await;
+    let endpoint = gate.endpoint();
     let directory = TempDir::new().expect("a temporary test directory can be created");
     let store_directory = directory.path().join("store");
     let unrelated_file = directory.path().join("unrelated");
@@ -59,33 +65,40 @@ async fn a_restart_deletes_the_checkpoint_of_a_snapshot_killed_mid_upload() {
 
     let mut first = spawn_process("first");
     let channel = first.wait_until_serving().await;
-    primary
-        .set_fault_rules(&format!(
-            r#"[{{"operation":"PutObject","key_prefix":"{PRIMARY_PREFIX}/snapshot/","action":{{"type":"delay","milliseconds":{HELD_UPLOAD_MILLISECONDS}}}}}]"#
-        ))
-        .await;
+    let held_before = gate.held_request_count();
+    gate.hold(HeldOperation::PutObjectWithPathPrefix(SNAPSHOT_PATH_PREFIX));
     let worker = start_greeting_worker(channel.clone()).await;
     let run_id = run_greeting_flow(&mut FlowServiceClient::new(channel), FLOW_ID).await;
-    let owned_directory = directory.path().join("store.snapshot-tmp");
-    let leftover = wait_for_held_checkpoint(&owned_directory, &first).await;
+    gate.wait_for_held_request(
+        HeldOperation::PutObjectWithPathPrefix(SNAPSHOT_PATH_PREFIX),
+        held_before,
+        HELD_UPLOAD_BUDGET,
+    )
+    .await;
+    let checkpoints_directory = store_directory.join("dexzd-snapshot-checkpoints");
+    let leftovers = checkpoint_entries(&checkpoints_directory);
+    assert_eq!(leftovers.len(), 1, "one held checkpoint: {leftovers:?}");
+    assert!(
+        leftovers[0].join("checkpoint").join("CURRENT").is_file(),
+        "the held upload has its checkpoint"
+    );
     let killed = first.kill().await;
-    assert!(!killed.success(), "SIGKILL stops the first process");
+    assert_eq!(killed.signal(), Some(SIGKILL), "{}", first.log());
     worker.stop().await;
     assert!(
-        leftover.join("checkpoint").join("CURRENT").is_file(),
+        leftovers[0].join("checkpoint").join("CURRENT").is_file(),
         "the kill leaves the checkpoint"
     );
-    primary.clear_fault_rules().await;
+    gate.stop_holding();
 
     let mut second = spawn_process("second");
     let channel = second.wait_until_serving().await;
     assert!(
-        !leftover.exists(),
+        !leftovers[0].exists(),
         "the restart deletes {}:\n{}",
-        leftover.display(),
+        leftovers[0].display(),
         second.log()
     );
-    assert!(owned_directory.join("dexzd-snapshot-owner").is_file());
     assert_eq!(
         std::fs::read(&unrelated_file).expect("the unrelated file survives"),
         b"kept"
@@ -102,34 +115,23 @@ async fn a_restart_deletes_the_checkpoint_of_a_snapshot_killed_mid_upload() {
     assert_eq!(summary.first_run_id, run_id);
     let status = second.terminate(SHUTDOWN_BUDGET).await;
     assert_eq!(status.code(), Some(0), "{}", second.log());
+    drop(gate);
     primary.shutdown().await;
 }
 
-/// Returns a checkpoint directory in `owned_directory` that outlives [`HELD_CHECKPOINT_PROOF`].
-async fn wait_for_held_checkpoint(owned_directory: &Path, process: &ServeProcess) -> PathBuf {
-    let deadline = tokio::time::Instant::now() + CHECKPOINT_BUDGET;
-    loop {
-        if let Some(checkpoint) = find_checkpoint(owned_directory) {
-            tokio::time::sleep(HELD_CHECKPOINT_PROOF).await;
-            if checkpoint.join("checkpoint").join("CURRENT").is_file() {
-                return checkpoint;
-            }
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "no snapshot checkpoint was held in {}:\n{}",
-            owned_directory.display(),
-            process.log()
-        );
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-}
-
-/// Returns a directory in `owned_directory` whose checkpoint is complete.
-fn find_checkpoint(owned_directory: &Path) -> Option<PathBuf> {
-    std::fs::read_dir(owned_directory)
-        .ok()?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .find(|path| path.join("checkpoint").join("CURRENT").is_file())
+/// Returns the entries of `checkpoints_directory`.
+fn checkpoint_entries(checkpoints_directory: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(checkpoints_directory)
+        .unwrap_or_else(|error| panic!("list {}: {error}", checkpoints_directory.display()))
+        .map(|entry| {
+            entry
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "read an entry of {}: {error}",
+                        checkpoints_directory.display()
+                    )
+                })
+                .path()
+        })
+        .collect()
 }

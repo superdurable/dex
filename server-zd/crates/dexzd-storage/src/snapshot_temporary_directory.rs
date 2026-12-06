@@ -6,40 +6,29 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-use std::ffi::{CStr, CString, OsString};
+use std::ffi::{CStr, CString, OsStr};
 use std::fs;
-use std::io::{self, Read};
+use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use rustix::fs::{AtFlags, Dev, Dir, FileType, Mode, OFlags, fstat, openat, statat, unlinkat};
+use rustix::fs::{
+    AtFlags, Dev, Dir, FileType, Mode, OFlags, fstat, mkdirat, openat, statat, unlinkat,
+};
 use rustix::io::Errno;
-use uuid::{Uuid, Variant, Version};
+use uuid::Uuid;
 
 use crate::local_store::StorageResult;
 
-/// Appended to the store directory name to name the directory that owns its snapshot checkpoints.
-const OWNED_DIRECTORY_SUFFIX: &str = ".snapshot-tmp";
+/// Store subdirectory holding snapshot checkpoints; only the store's lock holder uses it.
+///
+/// `dexzd-metrics` skips the same name when it sizes the store.
+const SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME: &str = "dexzd-snapshot-checkpoints";
 
-/// Separates the owned directory name from the UUIDv7 of a copy that is still being prepared.
-const PREPARING_INFIX: &str = ".preparing-";
-
-/// File in the owned directory that names the store it belongs to.
-const OWNER_MARKER_FILE_NAME: &str = "dexzd-snapshot-owner";
-
-/// Start of the owner marker contents; the store directory name and a newline follow.
-const OWNER_MARKER_PREFIX: &[u8] = b"dexzd snapshot checkpoints of store directory ";
-
-/// Name prefix of a checkpoint directory outside an owned directory.
+/// Name prefix of a checkpoint directory outside a store directory.
 const LEGACY_PREFIX: &str = "dexzd-snapshot-";
-
-/// Longest file name that common file systems accept.
-const MAX_FILE_NAME_BYTES: usize = 255;
-
-/// Length of a hyphenated UUID.
-const HYPHENATED_UUID_BYTES: usize = 36;
 
 /// A directory that holds one snapshot's checkpoint and is removed when dropped.
 pub(crate) struct SnapshotTemporaryDirectory {
@@ -49,9 +38,9 @@ pub(crate) struct SnapshotTemporaryDirectory {
 
 /// How [`SnapshotTemporaryDirectory`] removes its directory.
 enum TemporaryDirectoryRemoval {
-    /// The `<uuidv7>` entry `name` of the owned directory, removed without leaving its device.
-    OwnedEntry {
-        owned_directory: PathBuf,
+    /// Entry `name` of the store's checkpoints directory, removed without leaving its device.
+    InStore {
+        store_directory: PathBuf,
         name: CString,
     },
     /// A `dexzd-snapshot-<uuidv7>` directory, removed recursively.
@@ -59,7 +48,7 @@ enum TemporaryDirectoryRemoval {
 }
 
 impl SnapshotTemporaryDirectory {
-    /// Creates a checkpoint directory in the store's owned directory, else a legacy one in
+    /// Creates `<store>/dexzd-snapshot-checkpoints/<uuidv7>`, else a legacy directory in
     /// `legacy_parent` or the temporary directory.
     ///
     /// Returns an I/O error when a directory cannot be created.
@@ -67,18 +56,18 @@ impl SnapshotTemporaryDirectory {
         store_directory: Option<&Path>,
         legacy_parent: Option<&Path>,
     ) -> StorageResult<Self> {
-        if let Some(owned) = store_directory.and_then(OwnedCheckpointDirectory::locate)
-            && owned.prepare()?
+        if let Some(store_directory) = store_directory
+            && let Some(checkpoints) = open_or_create_checkpoints_directory(store_directory)?
         {
             let id = Uuid::now_v7().to_string();
-            let path = owned.path.join(&id);
-            fs::create_dir(&path)?;
-            let name = CString::new(id).expect("a UUID has no NUL byte");
+            mkdirat(&checkpoints, id.as_str(), Mode::RWXU).map_err(io::Error::from)?;
             return Ok(Self {
-                path,
-                removal: TemporaryDirectoryRemoval::OwnedEntry {
-                    owned_directory: owned.path,
-                    name,
+                path: store_directory
+                    .join(SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME)
+                    .join(&id),
+                removal: TemporaryDirectoryRemoval::InStore {
+                    store_directory: store_directory.to_path_buf(),
+                    name: CString::new(id).expect("a UUID has no NUL byte"),
                 },
             });
         }
@@ -95,10 +84,10 @@ impl SnapshotTemporaryDirectory {
 impl Drop for SnapshotTemporaryDirectory {
     fn drop(&mut self) {
         let removed = match &self.removal {
-            TemporaryDirectoryRemoval::OwnedEntry {
-                owned_directory,
+            TemporaryDirectoryRemoval::InStore {
+                store_directory,
                 name,
-            } => delete_owned_entry(owned_directory, name),
+            } => delete_checkpoint(store_directory, name),
             TemporaryDirectoryRemoval::Legacy => fs::remove_dir_all(&self.path),
         };
         if let Err(error) = removed {
@@ -107,45 +96,77 @@ impl Drop for SnapshotTemporaryDirectory {
     }
 }
 
-/// Deletes leftover checkpoints of the store at `store_directory`, which the caller holds open,
-/// until `time_budget` ends.
+/// Deletes everything in `<store_directory>/dexzd-snapshot-checkpoints` until `time_budget`
+/// after the call; the caller holds the store open.
 pub(crate) fn delete_leftover_snapshot_checkpoints(store_directory: &Path, time_budget: Duration) {
-    let Some(owned) = OwnedCheckpointDirectory::locate(store_directory) else {
-        return;
-    };
-    match owned.ownership() {
-        Ok(Ownership::Owned) => {}
-        Ok(Ownership::Missing) => return,
-        Ok(Ownership::NotOwned) => {
-            tracing::warn!(path = %owned.path.display(), "kept a snapshot checkpoint directory without this store's owner marker");
-            return;
-        }
-        Err(error) => {
-            tracing::warn!(path = %owned.path.display(), %error, "failed to check the snapshot checkpoint directory");
-            return;
-        }
-    }
     let deadline = Instant::now() + time_budget;
-    if let Err(error) = delete_owned_entries(&owned.path, deadline) {
-        tracing::warn!(path = %owned.path.display(), %error, "failed to delete leftover snapshot checkpoints");
+    let checkpoints_path = store_directory.join(SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME);
+    let (checkpoints, device) = match open_checkpoints_directory(store_directory) {
+        Ok(Some(opened)) => opened,
+        Ok(None) => return,
+        Err(error) => {
+            tracing::warn!(path = %checkpoints_path.display(), %error, "failed to open the snapshot checkpoints directory");
+            return;
+        }
+    };
+    // Some file systems skip entries that a listing unlinks as it goes, so list again.
+    loop {
+        match delete_listed_checkpoints(&checkpoints, &checkpoints_path, device, deadline) {
+            Ok(CheckpointsPass::RemovedSome) => {}
+            Ok(CheckpointsPass::RemovedNone) => return,
+            Ok(CheckpointsPass::OutOfTime) => {
+                tracing::warn!(path = %checkpoints_path.display(), "stopped deleting leftover snapshot checkpoints at the time budget; the next start continues");
+                return;
+            }
+            Err(error) => {
+                tracing::warn!(path = %checkpoints_path.display(), %error, "failed to list leftover snapshot checkpoints");
+                return;
+            }
+        }
     }
 }
 
-/// The directory `<store>.snapshot-tmp` next to a store directory, which holds its checkpoints.
-struct OwnedCheckpointDirectory {
-    parent: PathBuf,
-    name: OsString,
-    path: PathBuf,
-    marker: Vec<u8>,
+/// What one listing pass over the checkpoints directory did.
+enum CheckpointsPass {
+    RemovedSome,
+    RemovedNone,
+    OutOfTime,
 }
 
-/// Whether an owned directory exists and carries its store's marker.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Ownership {
-    Owned,
-    Missing,
-    /// Another entry has the name: a file, link, mount point, or directory without the marker.
-    NotOwned,
+/// Deletes the entries of one listing of `checkpoints`, at `checkpoints_path`, until `deadline`.
+///
+/// Returns what the pass did, or the listing error. Each entry's failure only logs.
+fn delete_listed_checkpoints(
+    checkpoints: &OwnedFd,
+    checkpoints_path: &Path,
+    device: Dev,
+    deadline: Instant,
+) -> io::Result<CheckpointsPass> {
+    let mut pass = CheckpointsPass::RemovedNone;
+    for entry in Dir::read_from(checkpoints)? {
+        if Instant::now() >= deadline {
+            return Ok(CheckpointsPass::OutOfTime);
+        }
+        let entry = entry?;
+        if is_dot_entry(entry.file_name()) {
+            continue;
+        }
+        let path = checkpoints_path.join(OsStr::from_bytes(entry.file_name().to_bytes()));
+        match remove_entry_tree(checkpoints, entry.file_name(), device, Some(deadline)) {
+            Ok(TreeRemoval::Removed) => {
+                pass = CheckpointsPass::RemovedSome;
+                tracing::info!(path = %path.display(), "deleted a leftover snapshot checkpoint");
+            }
+            Ok(TreeRemoval::KeptOnOtherDevice) => {
+                tracing::warn!(path = %path.display(), "kept a leftover snapshot checkpoint that contains another file system");
+            }
+            Ok(TreeRemoval::OutOfTime) => return Ok(CheckpointsPass::OutOfTime),
+            Err(error) => {
+                tracing::warn!(path = %path.display(), %error, "failed to delete a leftover snapshot checkpoint");
+            }
+        }
+    }
+    Ok(pass)
 }
 
 /// What removing one entry tree did.
@@ -157,162 +178,68 @@ enum TreeRemoval {
     OutOfTime,
 }
 
-impl OwnedCheckpointDirectory {
-    /// Returns the owned directory of `store_directory`.
-    ///
-    /// Returns `None` when `store_directory` has no final name, such as `/` or a path ending in
-    /// `..`, or when that name is too long to extend.
-    fn locate(store_directory: &Path) -> Option<Self> {
-        let store_name = store_directory.file_name()?;
-        let longest_name_bytes = store_name.len()
-            + OWNED_DIRECTORY_SUFFIX.len()
-            + PREPARING_INFIX.len()
-            + HYPHENATED_UUID_BYTES;
-        if longest_name_bytes > MAX_FILE_NAME_BYTES {
-            return None;
-        }
-        let parent = match store_directory.parent() {
-            Some(parent) if !parent.as_os_str().is_empty() => parent,
-            _ => Path::new("."),
-        };
-        let mut name = store_name.to_owned();
-        name.push(OWNED_DIRECTORY_SUFFIX);
-        let mut marker = OWNER_MARKER_PREFIX.to_vec();
-        marker.extend_from_slice(store_name.as_bytes());
-        marker.push(b'\n');
-        Some(Self {
-            parent: parent.to_path_buf(),
-            path: parent.join(&name),
-            name,
-            marker,
-        })
+/// Opens the checkpoints directory of `store_directory`, creating it when missing.
+///
+/// Returns `None` when its name holds something other than a directory on the store's
+/// device. Returns an I/O error when it cannot be created or opened.
+fn open_or_create_checkpoints_directory(store_directory: &Path) -> io::Result<Option<OwnedFd>> {
+    let store = open_store_directory(store_directory)?;
+    match mkdirat(&store, SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME, Mode::RWXU) {
+        Ok(()) | Err(Errno::EXIST) => {}
+        Err(error) => return Err(error.into()),
     }
-
-    /// Creates the directory with its marker when missing.
-    ///
-    /// Returns whether it is this store's owned directory. Returns an I/O error when it cannot
-    /// be created or checked.
-    fn prepare(&self) -> io::Result<bool> {
-        match self.ownership()? {
-            Ownership::Owned => return Ok(true),
-            Ownership::NotOwned => {
-                tracing::warn!(path = %self.path.display(), "a snapshot checkpoint directory without this store's owner marker exists; using a legacy directory");
-                return Ok(false);
-            }
-            Ownership::Missing => {}
-        }
-        let mut preparing_name = self.name.clone();
-        preparing_name.push(PREPARING_INFIX);
-        preparing_name.push(Uuid::now_v7().to_string());
-        let preparing = self.parent.join(preparing_name);
-        fs::create_dir(&preparing)?;
-        // The rename publishes the directory together with its marker.
-        let published = fs::write(preparing.join(OWNER_MARKER_FILE_NAME), &self.marker)
-            .and_then(|()| fs::rename(&preparing, &self.path));
-        if let Err(error) = published {
-            remove_preparing_directory(&preparing);
-            return Err(error);
-        }
-        Ok(self.ownership()? == Ownership::Owned)
-    }
-
-    /// Returns whether the owned directory exists on its parent's device with this store's marker.
-    ///
-    /// Returns an I/O error when it cannot be checked.
-    fn ownership(&self) -> io::Result<Ownership> {
-        let directory = match open_directory_without_following(&self.path) {
-            Ok(directory) => directory,
-            Err(Errno::NOENT) => return Ok(Ownership::Missing),
-            Err(Errno::LOOP | Errno::NOTDIR) => return Ok(Ownership::NotOwned),
-            Err(error) => return Err(error.into()),
-        };
-        if fstat(&directory)?.st_dev != rustix::fs::stat(&self.parent)?.st_dev {
-            return Ok(Ownership::NotOwned);
-        }
-        let marker = match openat(
-            &directory,
-            OWNER_MARKER_FILE_NAME,
-            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::empty(),
-        ) {
-            Ok(marker) => marker,
-            Err(Errno::NOENT | Errno::LOOP) => return Ok(Ownership::NotOwned),
-            Err(error) => return Err(error.into()),
-        };
-        let marker_stat = fstat(&marker)?;
-        let is_marker_sized =
-            u64::try_from(marker_stat.st_size).ok() == u64::try_from(self.marker.len()).ok();
-        if FileType::from_raw_mode(marker_stat.st_mode) != FileType::RegularFile || !is_marker_sized
-        {
-            return Ok(Ownership::NotOwned);
-        }
-        let mut contents = Vec::with_capacity(self.marker.len());
-        fs::File::from(marker).read_to_end(&mut contents)?;
-        Ok(if contents == self.marker {
-            Ownership::Owned
-        } else {
-            Ownership::NotOwned
-        })
-    }
+    Ok(open_checkpoints_directory_in(&store, store_directory)?.map(|(checkpoints, _)| checkpoints))
 }
 
-/// Removes a directory that [`OwnedCheckpointDirectory::prepare`] did not publish; failures only log.
-fn remove_preparing_directory(preparing: &Path) {
-    let marker = preparing.join(OWNER_MARKER_FILE_NAME);
-    let removed = match fs::remove_file(&marker) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => fs::remove_dir(preparing),
+/// Opens the checkpoints directory of `store_directory` with its device.
+///
+/// Returns `None` when it is missing or is not a directory on the store's device. Returns an
+/// I/O error when the store directory cannot be opened.
+fn open_checkpoints_directory(store_directory: &Path) -> io::Result<Option<(OwnedFd, Dev)>> {
+    let store = open_store_directory(store_directory)?;
+    open_checkpoints_directory_in(&store, store_directory)
+}
+
+/// Opens the checkpoints directory in the open store directory `store`, at `store_directory`.
+///
+/// Returns `None` when it is missing, a link, not a directory, or on another device. Returns
+/// an I/O error for other open failures.
+fn open_checkpoints_directory_in(
+    store: &OwnedFd,
+    store_directory: &Path,
+) -> io::Result<Option<(OwnedFd, Dev)>> {
+    let checkpoints = match openat(
+        store,
+        SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    ) {
+        Ok(checkpoints) => checkpoints,
+        Err(Errno::NOENT) => return Ok(None),
+        Err(Errno::LOOP | Errno::NOTDIR) => {
+            tracing::warn!(path = %store_directory.join(SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME).display(), "skipped the snapshot checkpoints path, which is not a directory");
+            return Ok(None);
+        }
+        Err(error) => return Err(error.into()),
     };
-    if let Err(error) = removed {
-        tracing::warn!(path = %preparing.display(), %error, "failed to remove an unpublished snapshot checkpoint directory");
+    let device = fstat(&checkpoints)?.st_dev;
+    if device != fstat(store)?.st_dev {
+        tracing::warn!(path = %store_directory.join(SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME).display(), "skipped the snapshot checkpoints directory, which is another file system");
+        return Ok(None);
     }
+    Ok(Some((checkpoints, device)))
 }
 
-/// Deletes every `<uuidv7>` entry of the owned directory at `owned_path` until `deadline`.
+/// Removes checkpoint `name` of the checkpoints directory of `store_directory`.
 ///
-/// Returns an I/O error when the directory cannot be opened or listed.
-fn delete_owned_entries(owned_path: &Path, deadline: Instant) -> io::Result<()> {
-    let directory = open_directory_without_following(owned_path)?;
-    let device = fstat(&directory)?.st_dev;
-    for name in list_entry_names(&directory)? {
-        if name.as_bytes() == OWNER_MARKER_FILE_NAME.as_bytes() {
-            continue;
-        }
-        let path = owned_path.join(std::ffi::OsStr::from_bytes(name.as_bytes()));
-        if !is_checkpoint_name(&name) {
-            tracing::warn!(path = %path.display(), "kept an unexpected entry in the snapshot checkpoint directory");
-            continue;
-        }
-        if Instant::now() >= deadline {
-            tracing::warn!(path = %owned_path.display(), "stopped deleting leftover snapshot checkpoints at the time budget; the next start continues");
-            return Ok(());
-        }
-        match remove_entry_tree(&directory, &name, device, Some(deadline)) {
-            Ok(TreeRemoval::Removed) => {
-                tracing::info!(path = %path.display(), "deleted a leftover snapshot checkpoint");
-            }
-            Ok(TreeRemoval::KeptOnOtherDevice) => {
-                tracing::warn!(path = %path.display(), "kept a leftover snapshot checkpoint that contains another file system");
-            }
-            Ok(TreeRemoval::OutOfTime) => {
-                tracing::warn!(path = %owned_path.display(), "stopped deleting leftover snapshot checkpoints at the time budget; the next start continues");
-                return Ok(());
-            }
-            Err(error) => {
-                tracing::warn!(path = %path.display(), %error, "failed to delete a leftover snapshot checkpoint");
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Removes the `<uuidv7>` entry `name` of the owned directory at `owned_path`.
-///
-/// Returns an I/O error when the entry cannot be removed or part of it is on another device.
-fn delete_owned_entry(owned_path: &Path, name: &CStr) -> io::Result<()> {
-    let directory = open_directory_without_following(owned_path)?;
-    let device = fstat(&directory)?.st_dev;
-    match remove_entry_tree(&directory, name, device, None)? {
+/// Returns an I/O error when it cannot be removed or part of it is on another device.
+fn delete_checkpoint(store_directory: &Path, name: &CStr) -> io::Result<()> {
+    let Some((checkpoints, device)) = open_checkpoints_directory(store_directory)? else {
+        return Err(io::Error::other(
+            "the snapshot checkpoints directory is gone",
+        ));
+    };
+    match remove_entry_tree(&checkpoints, name, device, None)? {
         TreeRemoval::Removed => Ok(()),
         TreeRemoval::KeptOnOtherDevice | TreeRemoval::OutOfTime => Err(io::Error::other(
             "part of the directory is on another file system",
@@ -323,84 +250,86 @@ fn delete_owned_entry(owned_path: &Path, name: &CStr) -> io::Result<()> {
 /// Removes entry `name` of `parent` and its tree on `device` until `deadline`; links are removed,
 /// never followed.
 ///
-/// Returns what it removed, or the first I/O error.
+/// Returns what it removed, or the first I/O error. An entry that vanished counts as removed.
 fn remove_entry_tree(
     parent: &impl AsFd,
     name: &CStr,
     device: Dev,
     deadline: Option<Instant>,
 ) -> io::Result<TreeRemoval> {
-    let entry = statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
+    let entry = match statat(parent, name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(entry) => entry,
+        Err(Errno::NOENT) => return Ok(TreeRemoval::Removed),
+        Err(error) => return Err(error.into()),
+    };
     if entry.st_dev != device {
         return Ok(TreeRemoval::KeptOnOtherDevice);
     }
     if FileType::from_raw_mode(entry.st_mode) != FileType::Directory {
-        unlinkat(parent, name, AtFlags::empty())?;
-        return Ok(TreeRemoval::Removed);
+        return unlink_entry(parent, name, AtFlags::empty());
     }
-    let directory = openat(
+    let directory = match openat(
         parent,
         name,
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
-    )?;
+    ) {
+        Ok(directory) => directory,
+        Err(Errno::NOENT) => return Ok(TreeRemoval::Removed),
+        Err(error) => return Err(error.into()),
+    };
     // The entry may have been replaced after statat.
     if fstat(&directory)?.st_dev != device {
         return Ok(TreeRemoval::KeptOnOtherDevice);
     }
     let mut is_complete = true;
-    for child in list_entry_names(&directory)? {
-        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-            return Ok(TreeRemoval::OutOfTime);
+    loop {
+        let mut has_removed_entry = false;
+        for child in Dir::read_from(&directory)? {
+            if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                return Ok(TreeRemoval::OutOfTime);
+            }
+            let child = child?;
+            if is_dot_entry(child.file_name()) {
+                continue;
+            }
+            match remove_entry_tree(&directory, child.file_name(), device, deadline)? {
+                TreeRemoval::Removed => has_removed_entry = true,
+                TreeRemoval::KeptOnOtherDevice => is_complete = false,
+                TreeRemoval::OutOfTime => return Ok(TreeRemoval::OutOfTime),
+            }
         }
-        match remove_entry_tree(&directory, &child, device, deadline)? {
-            TreeRemoval::Removed => {}
-            TreeRemoval::KeptOnOtherDevice => is_complete = false,
-            TreeRemoval::OutOfTime => return Ok(TreeRemoval::OutOfTime),
+        // Some file systems skip entries that a listing unlinks as it goes, so list again.
+        if !has_removed_entry {
+            break;
         }
     }
     if !is_complete {
         return Ok(TreeRemoval::KeptOnOtherDevice);
     }
-    unlinkat(parent, name, AtFlags::REMOVEDIR)?;
-    Ok(TreeRemoval::Removed)
+    unlink_entry(parent, name, AtFlags::REMOVEDIR)
 }
 
-/// Opens the directory at `path`, failing with `ELOOP` when it is a symbolic link.
-fn open_directory_without_following(path: &Path) -> Result<OwnedFd, Errno> {
-    rustix::fs::open(
-        path,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::empty(),
-    )
-}
-
-/// Returns the names in `directory` other than `.` and `..`.
+/// Unlinks entry `name` of `parent` with `flags`.
 ///
-/// Returns an I/O error when it cannot be listed.
-fn list_entry_names(directory: &impl AsFd) -> io::Result<Vec<CString>> {
-    let mut names = Vec::new();
-    for entry in Dir::read_from(directory)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        if name != c"." && name != c".." {
-            names.push(name.to_owned());
-        }
+/// Returns [`TreeRemoval::Removed`], also when the entry already vanished, or the I/O error.
+fn unlink_entry(parent: &impl AsFd, name: &CStr, flags: AtFlags) -> io::Result<TreeRemoval> {
+    match unlinkat(parent, name, flags) {
+        Ok(()) | Err(Errno::NOENT) => Ok(TreeRemoval::Removed),
+        Err(error) => Err(error.into()),
     }
-    Ok(names)
 }
 
-/// Returns whether `name` is a UUIDv7 in the hyphenated form that [`SnapshotTemporaryDirectory`]
-/// writes.
-fn is_checkpoint_name(name: &CStr) -> bool {
-    let Ok(text) = name.to_str() else {
-        return false;
-    };
-    let Ok(id) = Uuid::try_parse(text) else {
-        return false;
-    };
-    // try_parse also accepts simple, braced, and URN forms that create never writes.
-    id.get_version() == Some(Version::SortRand)
-        && id.get_variant() == Variant::RFC4122
-        && id.hyphenated().to_string() == text
+/// Opens the store directory at `path`, following links as RocksDB does.
+fn open_store_directory(path: &Path) -> io::Result<OwnedFd> {
+    Ok(rustix::fs::open(
+        path,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?)
+}
+
+/// Returns whether `name` is `.` or `..`.
+fn is_dot_entry(name: &CStr) -> bool {
+    name == c"." || name == c".."
 }

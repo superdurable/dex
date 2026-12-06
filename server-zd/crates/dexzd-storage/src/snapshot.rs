@@ -57,7 +57,7 @@ pub trait SnapshotSource: LocalStore {
     fn snapshot_temporary_parent(&self) -> Option<&Path> {
         None
     }
-    /// Returns the store directory whose owned sibling `<store>.snapshot-tmp` holds checkpoints.
+    /// Returns the store directory whose `dexzd-snapshot-checkpoints` subdirectory holds checkpoints.
     ///
     /// Returns `None` to use [`Self::snapshot_temporary_parent`] instead.
     fn snapshot_store_directory(&self) -> Option<&Path> {

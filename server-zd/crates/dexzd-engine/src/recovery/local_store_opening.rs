@@ -476,6 +476,16 @@ pub(crate) async fn delete_leftover_snapshot_checkpoints(
     store: &Arc<EngineLocalStore>,
     blocking_work: BlockingWorkPlacement,
 ) {
+    delete_leftover_snapshot_checkpoints_after(store, blocking_work, || {}).await;
+}
+
+/// Deletes leftover snapshot checkpoints like [`delete_leftover_snapshot_checkpoints`], running
+/// `before_deletion` first on the blocking work.
+async fn delete_leftover_snapshot_checkpoints_after(
+    store: &Arc<EngineLocalStore>,
+    blocking_work: BlockingWorkPlacement,
+    before_deletion: impl FnOnce() + Send + 'static,
+) {
     if !matches!(store.as_ref(), RestoredLocalStore::RocksDb(_)) {
         return;
     }
@@ -483,6 +493,7 @@ pub(crate) async fn delete_leftover_snapshot_checkpoints(
     let store = Arc::clone(store);
     let deleted = blocking_work
         .run(move || {
+            before_deletion();
             if let RestoredLocalStore::RocksDb(rocks) = store.as_ref() {
                 rocks.delete_leftover_snapshot_checkpoints(
                     LEFTOVER_SNAPSHOT_CHECKPOINT_DELETION_BUDGET,
@@ -590,4 +601,73 @@ fn parse_set_aside_id(suffix: &str) -> Option<Uuid> {
     let is_set_aside_form =
         id.get_version() == Some(Version::SortRand) && id.hyphenated().to_string() == suffix;
     is_set_aside_form.then_some(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    use dexzd_storage::{RestoredLocalStore, RocksDbLocalStore, RocksDbStoreOptions};
+
+    use super::delete_leftover_snapshot_checkpoints_after;
+    use crate::blocking_work::BlockingWorkPlacement;
+
+    /// A cancelled start cannot release the store lock while its checkpoint deletion still runs.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_cancelled_start_keeps_the_store_locked_until_checkpoint_deletion_ends() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("store");
+        let store =
+            RocksDbLocalStore::open(&path, RocksDbStoreOptions::default()).expect("RocksDB opens");
+        let leftover = path
+            .join("dexzd-snapshot-checkpoints")
+            .join(uuid::Uuid::now_v7().to_string());
+        std::fs::create_dir_all(&leftover).expect("create leftover");
+        let store = Arc::new(RestoredLocalStore::RocksDb(store));
+        let (reached_sender, reached_receiver) = mpsc::channel();
+        let (release_sender, release_receiver) = mpsc::channel::<()>();
+        let mut deletion = Box::pin(delete_leftover_snapshot_checkpoints_after(
+            &store,
+            BlockingWorkPlacement::BlockingThreadPool,
+            move || {
+                reached_sender
+                    .send(())
+                    .expect("the test waits for the gate");
+                release_receiver.recv().expect("the test releases the gate");
+            },
+        ));
+        let gate_reached = tokio::task::spawn_blocking(move || reached_receiver.recv());
+        tokio::select! {
+            () = &mut deletion => panic!("the deletion must wait at the gate"),
+            reached = gate_reached => reached.expect("the gate waiter runs").expect("the gate is reached"),
+        }
+
+        // Dropping the waiting start and its handle stands in for a cancelled start.
+        drop(deletion);
+        drop(store);
+        assert!(
+            RocksDbLocalStore::open(&path, RocksDbStoreOptions::default()).is_err(),
+            "the deletion still holds the store open"
+        );
+        assert!(leftover.exists());
+
+        release_sender
+            .send(())
+            .expect("the deletion waits at the gate");
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let reopened = loop {
+            if let Ok(store) = RocksDbLocalStore::open(&path, RocksDbStoreOptions::default()) {
+                break store;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the store reopens after the deletion"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        assert!(!leftover.exists());
+        drop(reopened);
+    }
 }

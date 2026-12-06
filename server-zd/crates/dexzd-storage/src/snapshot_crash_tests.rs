@@ -191,15 +191,15 @@ async fn a_restart_deletes_the_checkpoint_of_a_snapshot_killed_mid_upload() {
     }
     // Forgetting the upload skips its cleanup, as a killed process would.
     std::mem::forget(upload);
-    let owned_directory = directory.path().join("db.snapshot-tmp");
-    let leftovers = checkpoint_names(&owned_directory);
+    let checkpoints_directory = path.join("dexzd-snapshot-checkpoints");
+    let leftovers = checkpoint_names(&checkpoints_directory);
     assert_eq!(
         leftovers.len(),
         1,
         "one checkpoint directory: {leftovers:?}"
     );
     assert!(
-        owned_directory
+        checkpoints_directory
             .join(&leftovers[0])
             .join("checkpoint")
             .join("CURRENT")
@@ -211,8 +211,7 @@ async fn a_restart_deletes_the_checkpoint_of_a_snapshot_killed_mid_upload() {
     let store =
         RocksDbLocalStore::open(&path, RocksDbStoreOptions::default()).expect("RocksDB reopens");
     store.delete_leftover_snapshot_checkpoints(Duration::from_secs(60));
-    assert!(checkpoint_names(&owned_directory).is_empty());
-    assert!(owned_directory.join("dexzd-snapshot-owner").is_file());
+    assert!(checkpoint_names(&checkpoints_directory).is_empty());
     assert!(store.node_meta().expect("node metadata reads").is_some());
     assert_eq!(
         std::fs::read(&unrelated_file).expect("unrelated file"),
@@ -220,14 +219,15 @@ async fn a_restart_deletes_the_checkpoint_of_a_snapshot_killed_mid_upload() {
     );
 }
 
-/// Returns the entries of `owned_directory` other than its owner marker.
-pub(crate) fn checkpoint_names(owned_directory: &std::path::Path) -> Vec<String> {
-    std::fs::read_dir(owned_directory)
+/// Returns the sorted entry names of `checkpoints_directory`.
+pub(crate) fn checkpoint_names(checkpoints_directory: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<_> = std::fs::read_dir(checkpoints_directory)
         .expect("list directory")
         .filter_map(Result::ok)
         .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| name != "dexzd-snapshot-owner")
-        .collect()
+        .collect();
+    names.sort();
+    names
 }
 
 fn identity(created_at_unix_micros: i64) -> SnapshotIdentity {

@@ -131,7 +131,9 @@ correct while that lag is shorter than 10 minutes. See
 
 Changed in 0.1.40. **dexzd_local_storage_bytes** includes RocksDB blob files
 (`.blob`) alongside SST (`.sst`) and write-ahead log (`.log`) files. Each
-sample skips files that disappear during the scan.
+sample skips files that disappear during the scan. It also skips the
+**dexzd-snapshot-checkpoints** subdirectory, whose snapshot checkpoints
+hard-link the store's own files.
 
 ### Timers, matching, and Workers {#catalog-matching}
 

@@ -8,29 +8,19 @@
 
 //! A termination signal during startup stops within the shutdown budget while startup effect work stalls.
 
-use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use dexzd_protocol::dex::flow_service_client::FlowServiceClient;
 use dexzd_protocol::dex::{
     AttributeWrite, FlowConfig, FlowStartOptions, StartFlowRequest, StartFlowResponse, WorkerTarget,
 };
-use hyper::body::Incoming;
-use hyper::service::service_fn;
-use hyper::{Method, Request, Response};
-use hyper_util::client::legacy::Client;
-use hyper_util::client::legacy::connect::HttpConnector;
-use hyper_util::rt::{TokioExecutor, TokioIo};
 use s3local_server::SignatureVerification;
 use tempfile::TempDir;
-use tokio::net::TcpListener;
-use tokio::sync::watch;
-use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::Instant;
 
 use super::harness::{S3Emulator, ServeConfig, ServeProcess, free_loopback_address};
 use super::robustness::inspection::ObjectStoreInspector;
+use super::s3_request_gate::{HeldOperation, S3RequestGate};
 use super::{FLOW_TYPE, HARD_DELETE_BUCKET, PRIMARY_BUCKET, SEARCH_BUDGET, string_value};
 
 /// A killed holder's lease expires soon, so the restarted process takes it within the test.
@@ -162,150 +152,4 @@ async fn start_flow_with_hard_delete_attribute(
         ..StartFlowRequest::default()
     };
     FlowServiceClient::new(channel).start_flow(request).await
-}
-
-/// An S3 request that the gate holds without an answer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum HeldOperation {
-    PutObject,
-    DeleteObjects,
-}
-
-impl HeldOperation {
-    fn matches(self, request: &Request<Incoming>) -> bool {
-        match self {
-            Self::PutObject => request.method() == Method::PUT,
-            Self::DeleteObjects => {
-                request.method() == Method::POST
-                    && request
-                        .uri()
-                        .query()
-                        .is_some_and(|query| query.split('&').any(|pair| pair == "delete"))
-            }
-        }
-    }
-}
-
-/// Forwards S3 requests to an emulator and holds every request of the chosen operation.
-struct S3RequestGate {
-    address: SocketAddr,
-    forwarder: Arc<GateForwarder>,
-    accepting: JoinHandle<()>,
-}
-
-impl S3RequestGate {
-    async fn start(upstream_endpoint: String) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("the gate binds a loopback port");
-        let address = listener
-            .local_addr()
-            .expect("the gate listener has an address");
-        let forwarder = Arc::new(GateForwarder {
-            upstream_endpoint,
-            client: Client::builder(TokioExecutor::new()).build_http(),
-            held_operation: Mutex::new(None),
-            held_requests: watch::Sender::new(0),
-        });
-        let accepting = tokio::spawn(accept_gate_connections(listener, forwarder.clone()));
-        Self {
-            address,
-            forwarder,
-            accepting,
-        }
-    }
-
-    fn endpoint(&self) -> String {
-        format!("http://{}", self.address)
-    }
-
-    /// Holds every later request of `operation` and forwards the others.
-    fn hold(&self, operation: HeldOperation) {
-        *self
-            .forwarder
-            .held_operation
-            .lock()
-            .expect("the held operation lock is not poisoned") = Some(operation);
-    }
-
-    /// Returns how many requests the gate has held so far.
-    fn held_request_count(&self) -> usize {
-        *self.forwarder.held_requests.borrow()
-    }
-
-    /// Waits until the gate holds more than `held_before` requests; the new one is of `operation`.
-    async fn wait_for_held_request(
-        &self,
-        operation: HeldOperation,
-        held_before: usize,
-        budget: Duration,
-    ) {
-        let mut held_requests = self.forwarder.held_requests.subscribe();
-        tokio::time::timeout(budget, held_requests.wait_for(|count| *count > held_before))
-            .await
-            .unwrap_or_else(|_| panic!("no {operation:?} request reached the gate in {budget:?}"))
-            .expect("the gate keeps its held request count");
-    }
-}
-
-impl Drop for S3RequestGate {
-    fn drop(&mut self) {
-        self.accepting.abort();
-    }
-}
-
-struct GateForwarder {
-    upstream_endpoint: String,
-    client: Client<HttpConnector, Incoming>,
-    held_operation: Mutex<Option<HeldOperation>>,
-    held_requests: watch::Sender<usize>,
-}
-
-impl GateForwarder {
-    async fn forward(
-        &self,
-        mut request: Request<Incoming>,
-    ) -> Result<Response<Incoming>, hyper_util::client::legacy::Error> {
-        let held_operation = *self
-            .held_operation
-            .lock()
-            .expect("the held operation lock is not poisoned");
-        if held_operation.is_some_and(|operation| operation.matches(&request)) {
-            self.held_requests.send_modify(|count| *count += 1);
-            return std::future::pending().await;
-        }
-        let path_and_query = request
-            .uri()
-            .path_and_query()
-            .map_or("/", |path_and_query| path_and_query.as_str());
-        *request.uri_mut() = format!("{}{path_and_query}", self.upstream_endpoint)
-            .parse()
-            .expect("the emulator endpoint and the request path form a URI");
-        self.client.request(request).await
-    }
-}
-
-/// Serves gate connections until the gate drops; dropping the set ends held requests too.
-async fn accept_gate_connections(listener: TcpListener, forwarder: Arc<GateForwarder>) {
-    let mut connections = JoinSet::new();
-    loop {
-        let (stream, _) = listener
-            .accept()
-            .await
-            .expect("the gate accepts connections");
-        let forwarder = forwarder.clone();
-        connections.spawn(async move {
-            let service = service_fn(move |request| {
-                let forwarder = forwarder.clone();
-                async move { forwarder.forward(request).await }
-            });
-            let served = hyper::server::conn::http1::Builder::new()
-                .serve_connection(TokioIo::new(stream), service)
-                .await;
-            // A process that the test kills drops its connections mid-request.
-            if let Err(error) = served {
-                tracing::debug!(%error, "a gate connection ended with an error");
-            }
-        });
-    }
 }
