@@ -538,7 +538,10 @@ func (SubmitPeerReview) WaitFor(dex.Context, int) (*dex.Wait, error) {
 }
 
 func (SubmitPeerReview) Execute(ctx dex.Context, index int) (*dex.StepDecision, error) {
-	return publishAndDeadEnd(ctx, PeerReviewSubmittedChannel, index)
+	if err := PeerReviewSubmittedChannel.Publish(ctx, index); err != nil {
+		return nil, err
+	}
+	return dex.DeadEnd(), nil
 }
 
 type CollectPeerReviews struct{ dex.StepDefaults }

@@ -190,7 +190,11 @@ impl Step for StartDesignTimeReviews {
     type Input = ();
 
     fn execute(&self, context: &mut Context, _input: Self::Input) -> HandlerResult<StepDecision> {
-        start_reviews(context, DESIGN_TIME_REVIEWERS.map(str::to_string).to_vec())
+        let reviews = review_branch_builders(DESIGN_TIME_REVIEWERS.map(str::to_string).to_vec());
+        let movements = REVIEW_COMPLETED.fork(context, reviews, |round| {
+            StepMovement::to(&CollectReviews, round)
+        })?;
+        Ok(StepDecision::go_to_many(movements))
     }
 }
 
@@ -250,7 +254,11 @@ impl Step for StartRunTimeReviews {
         context: &mut Context,
         reviewers: Self::Input,
     ) -> HandlerResult<StepDecision> {
-        start_reviews(context, reviewers)
+        let reviews = review_branch_builders(reviewers);
+        let movements = REVIEW_COMPLETED.fork(context, reviews, |round| {
+            StepMovement::to(&CollectReviews, round)
+        })?;
+        Ok(StepDecision::go_to_many(movements))
     }
 }
 
@@ -280,9 +288,9 @@ pub struct DocumentReview {
     pub round: JoinRound,
 }
 
-/// Forks one ReviewDocument per reviewer and the join that waits for all.
-fn start_reviews(context: &mut Context, reviewers: Vec<String>) -> HandlerResult<StepDecision> {
-    let reviews = reviewers
+/// Builds one ReviewDocument branch per reviewer for the join that waits for all.
+fn review_branch_builders(reviewers: Vec<String>) -> Vec<JoinBranchBuilder> {
+    reviewers
         .into_iter()
         .map(|reviewer| {
             Box::new(move |round: &JoinRound| {
@@ -295,11 +303,7 @@ fn start_reviews(context: &mut Context, reviewers: Vec<String>) -> HandlerResult
                 )
             }) as JoinBranchBuilder
         })
-        .collect();
-    let movements = REVIEW_COMPLETED.fork(context, reviews, |round| {
-        StepMovement::to(&CollectReviews, round)
-    })?;
-    Ok(StepDecision::go_to_many(movements))
+        .collect()
 }
 
 #[derive(Default)]

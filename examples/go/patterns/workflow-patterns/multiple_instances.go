@@ -140,7 +140,20 @@ type StartDesignTimeReviews struct {
 }
 
 func (StartDesignTimeReviews) Execute(ctx dex.Context, _ dex.None) (*dex.StepDecision, error) {
-	return startReviewInstances(ctx, []string{"legal", "finance", "security"})
+	reviewers := []string{"legal", "finance", "security"}
+	branchBuilders := make([]func(dex.JoinRound) dex.StepMovement, 0, len(reviewers))
+	for _, reviewer := range reviewers {
+		branchBuilders = append(branchBuilders, func(round dex.JoinRound) dex.StepMovement {
+			return dex.MovementOf(ReviewDocument{}, ReviewerBranch{Reviewer: reviewer, Round: round})
+		})
+	}
+	movements, err := ReviewCompletedJoin.Fork(ctx, branchBuilders, func(round dex.JoinRound) dex.StepMovement {
+		return dex.MovementOf(CollectReviews{}, round)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return dex.GoToMany(movements...), nil
 }
 
 // RunTimeMultipleInstancesFlow implements WCP-14 with an instance count from the input.
@@ -180,10 +193,6 @@ type StartRunTimeReviews struct {
 }
 
 func (StartRunTimeReviews) Execute(ctx dex.Context, reviewers []string) (*dex.StepDecision, error) {
-	return startReviewInstances(ctx, reviewers)
-}
-
-func startReviewInstances(ctx dex.Context, reviewers []string) (*dex.StepDecision, error) {
 	branchBuilders := make([]func(dex.JoinRound) dex.StepMovement, 0, len(reviewers))
 	for _, reviewer := range reviewers {
 		branchBuilders = append(branchBuilders, func(round dex.JoinRound) dex.StepMovement {
@@ -391,7 +400,10 @@ func (AnalyzeSample) WaitFor(ctx dex.Context, sampleID string) (*dex.Wait, error
 }
 
 func (AnalyzeSample) Execute(ctx dex.Context, sampleID string) (*dex.StepDecision, error) {
-	return publishAndDeadEnd(ctx, SampleAnalyzedChannel, sampleID)
+	if err := SampleAnalyzedChannel.Publish(ctx, sampleID); err != nil {
+		return nil, err
+	}
+	return dex.DeadEnd(), nil
 }
 
 type ReportSamples struct {
@@ -835,7 +847,10 @@ func (EvaluateBid) WaitFor(ctx dex.Context, amount int) (*dex.Wait, error) {
 }
 
 func (EvaluateBid) Execute(ctx dex.Context, amount int) (*dex.StepDecision, error) {
-	return publishAndDeadEnd(ctx, BidEvaluatedChannel, BidEvaluation{Amount: amount, IsAccepted: amount <= 1000})
+	if err := BidEvaluatedChannel.Publish(ctx, BidEvaluation{Amount: amount, IsAccepted: amount <= 1000}); err != nil {
+		return nil, err
+	}
+	return dex.DeadEnd(), nil
 }
 
 type AwardContract struct{ dex.StepDefaults }

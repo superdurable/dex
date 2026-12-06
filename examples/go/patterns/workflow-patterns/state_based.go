@@ -216,7 +216,11 @@ func (CompleteOnboardingTasks) WaitFor(_ dex.Context, taskCount int) (*dex.Wait,
 }
 
 func (CompleteOnboardingTasks) Execute(ctx dex.Context, _ int) (*dex.StepDecision, error) {
-	return completeWithIntervals(ctx, OnboardingTaskFinishedChannel)
+	intervals, err := readFinishedTaskIntervals(ctx, OnboardingTaskFinishedChannel)
+	if err != nil {
+		return nil, err
+	}
+	return dex.GracefulComplete(intervals), nil
 }
 
 var (
@@ -384,7 +388,10 @@ type CommitStock struct {
 }
 
 func (CommitStock) Execute(ctx dex.Context, startedAtMillis int64) (*dex.StepDecision, error) {
-	return finishCriticalSection(ctx, "inventory", startedAtMillis)
+	if err := finishCriticalSection(ctx, "inventory", startedAtMillis); err != nil {
+		return nil, err
+	}
+	return dex.DeadEnd(), nil
 }
 
 type RecalculatePrice struct{ dex.StepDefaults }
@@ -404,20 +411,20 @@ type PublishPrice struct {
 }
 
 func (PublishPrice) Execute(ctx dex.Context, startedAtMillis int64) (*dex.StepDecision, error) {
-	return finishCriticalSection(ctx, "pricing", startedAtMillis)
-}
-
-// finishCriticalSection records the section interval and hands the token back.
-func finishCriticalSection(ctx dex.Context, section string, startedAtMillis int64) (*dex.StepDecision, error) {
-	time.Sleep(criticalSectionPause)
-	interval := TaskInterval{Task: section, StartedAtMillis: startedAtMillis, FinishedAtMillis: time.Now().UnixMilli()}
-	if err := CriticalSectionFinishedChannel.Publish(ctx, interval); err != nil {
-		return nil, err
-	}
-	if err := CriticalSectionTokenChannel.Publish(ctx, "token"); err != nil {
+	if err := finishCriticalSection(ctx, "pricing", startedAtMillis); err != nil {
 		return nil, err
 	}
 	return dex.DeadEnd(), nil
+}
+
+// finishCriticalSection records the section interval and hands the token back.
+func finishCriticalSection(ctx dex.Context, section string, startedAtMillis int64) error {
+	time.Sleep(criticalSectionPause)
+	interval := TaskInterval{Task: section, StartedAtMillis: startedAtMillis, FinishedAtMillis: time.Now().UnixMilli()}
+	if err := CriticalSectionFinishedChannel.Publish(ctx, interval); err != nil {
+		return err
+	}
+	return CriticalSectionTokenChannel.Publish(ctx, "token")
 }
 
 type FinishCriticalSections struct{ dex.StepDefaults }
@@ -427,7 +434,11 @@ func (FinishCriticalSections) WaitFor(_ dex.Context, sectionCount int) (*dex.Wai
 }
 
 func (FinishCriticalSections) Execute(ctx dex.Context, _ int) (*dex.StepDecision, error) {
-	return completeWithIntervals(ctx, CriticalSectionFinishedChannel)
+	intervals, err := readFinishedTaskIntervals(ctx, CriticalSectionFinishedChannel)
+	if err != nil {
+		return nil, err
+	}
+	return dex.GracefulComplete(intervals), nil
 }
 
 var (
@@ -477,7 +488,10 @@ type AuditPayroll struct {
 func (AuditPayroll) GetStepOptions() *dex.StepOptions { return auditLockStepOptions }
 
 func (AuditPayroll) Execute(ctx dex.Context, _ dex.None) (*dex.StepDecision, error) {
-	return runInterleavedTaskAndDeadEnd(ctx, AuditFinishedChannel, "AuditPayroll")
+	if err := runInterleavedTask(ctx, AuditFinishedChannel, "AuditPayroll"); err != nil {
+		return nil, err
+	}
+	return dex.DeadEnd(), nil
 }
 
 type AuditExpenses struct {
@@ -487,7 +501,10 @@ type AuditExpenses struct {
 func (AuditExpenses) GetStepOptions() *dex.StepOptions { return auditLockStepOptions }
 
 func (AuditExpenses) Execute(ctx dex.Context, _ dex.None) (*dex.StepDecision, error) {
-	return runInterleavedTaskAndDeadEnd(ctx, AuditFinishedChannel, "AuditExpenses")
+	if err := runInterleavedTask(ctx, AuditFinishedChannel, "AuditExpenses"); err != nil {
+		return nil, err
+	}
+	return dex.DeadEnd(), nil
 }
 
 type AuditTaxes struct {
@@ -497,7 +514,10 @@ type AuditTaxes struct {
 func (AuditTaxes) GetStepOptions() *dex.StepOptions { return auditLockStepOptions }
 
 func (AuditTaxes) Execute(ctx dex.Context, _ dex.None) (*dex.StepDecision, error) {
-	return runInterleavedTaskAndDeadEnd(ctx, AuditFinishedChannel, "AuditTaxes")
+	if err := runInterleavedTask(ctx, AuditFinishedChannel, "AuditTaxes"); err != nil {
+		return nil, err
+	}
+	return dex.DeadEnd(), nil
 }
 
 type CompleteAudits struct{ dex.StepDefaults }
@@ -507,7 +527,11 @@ func (CompleteAudits) WaitFor(_ dex.Context, auditCount int) (*dex.Wait, error) 
 }
 
 func (CompleteAudits) Execute(ctx dex.Context, _ int) (*dex.StepDecision, error) {
-	return completeWithIntervals(ctx, AuditFinishedChannel)
+	intervals, err := readFinishedTaskIntervals(ctx, AuditFinishedChannel)
+	if err != nil {
+		return nil, err
+	}
+	return dex.GracefulComplete(intervals), nil
 }
 
 func executeLockOptions[T any](lockAttribute dex.Attribute[T]) *dex.StepOptions {
@@ -525,18 +549,7 @@ func runInterleavedTask(ctx dex.Context, finished dex.Channel[TaskInterval], tas
 	})
 }
 
-func runInterleavedTaskAndDeadEnd(
-	ctx dex.Context,
-	finished dex.Channel[TaskInterval],
-	task string,
-) (*dex.StepDecision, error) {
-	if err := runInterleavedTask(ctx, finished, task); err != nil {
-		return nil, err
-	}
-	return dex.DeadEnd(), nil
-}
-
-func completeWithIntervals(ctx dex.Context, finished dex.Channel[TaskInterval]) (*dex.StepDecision, error) {
+func readFinishedTaskIntervals(ctx dex.Context, finished dex.Channel[TaskInterval]) ([]TaskInterval, error) {
 	intervals, err := finished.GetConditionResults(ctx)
 	if err != nil {
 		return nil, err
@@ -544,7 +557,7 @@ func completeWithIntervals(ctx dex.Context, finished dex.Channel[TaskInterval]) 
 	if intervals == nil {
 		intervals = []TaskInterval{}
 	}
-	return dex.GracefulComplete(intervals), nil
+	return intervals, nil
 }
 
 var (
