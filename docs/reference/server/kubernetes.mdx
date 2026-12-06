@@ -209,6 +209,24 @@ store. It never sets aside or deletes the active store while another process
 holds its lock. The node never opens a set-aside copy again. Cleanup does not
 check whether another tool has a set-aside copy open.
 
+Each snapshot writes a checkpoint of the store to a sibling directory named
+**&lt;store&gt;.snapshot-&lt;uuidv7&gt;**, such as
+**/var/lib/dex-server-zd/store.snapshot-0193…**, and deletes it when the upload
+ends. The checkpoint hard-links the store's files, so it takes little space
+at first. It keeps old files on disk after the store compacts them away. A
+process that crashes or is killed during a snapshot leaves the directory behind.
+
+Changed in 0.1.40: when the node opens the store, it deletes every leftover
+**&lt;store&gt;.snapshot-** directory of that store before its first snapshot.
+No other process can be snapshotting the store while the node holds its lock.
+Earlier releases named the directory **dexzd-snapshot-&lt;uuidv7&gt;**. That name
+does not say which store it belongs to, so the node deletes such a directory
+only when its UUIDv7 is more than 24 hours old. A snapshot of another store
+in the same parent directory may still be using a younger one. The node logs
+each path it deletes, and a failed deletion only logs a warning. It deletes
+only directories with exactly these names. Files and symbolic links with
+these names are never deleted.
+
 By default, the history read cache sits next to the store directory on the same
 volume. Its size is **history.readCacheMaxBytes**, 1 GiB by default. If you
 mount the volume at **localStorage.directory** itself, point

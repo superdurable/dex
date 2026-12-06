@@ -13,6 +13,7 @@ mod local_store;
 mod memory_store;
 mod rocksdb_store;
 mod snapshot;
+mod snapshot_temporary_directory;
 mod state_comparison;
 
 pub use directory_lock::{
@@ -28,6 +29,9 @@ pub use snapshot::{
     DEFAULT_SNAPSHOT_RETENTION, RestoredLocalStore, SnapshotIdentity, SnapshotSource,
     SnapshotUploadOptions, create_snapshot, restore_snapshot, restore_snapshot_with_lineage_id,
     retain_snapshots,
+};
+pub use snapshot_temporary_directory::{
+    LEGACY_SNAPSHOT_TEMPORARY_DIRECTORY_MINIMUM_AGE, delete_leftover_snapshot_temporary_directories,
 };
 pub use state_comparison::{
     CanonicalizedStoreField, StateComparisonError, StateDifference, compare_store_views,

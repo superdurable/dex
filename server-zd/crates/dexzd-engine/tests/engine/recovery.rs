@@ -250,6 +250,118 @@ async fn repeated_set_asides_keep_only_the_newest_configured_count() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_restart_deletes_leftover_snapshot_directories_of_its_store_only() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let store_directory = directory.path().join("store");
+    let mut cluster = TestCluster::new();
+    let config = cluster.config(LocalStoreConfig::RocksDb {
+        directory: store_directory.clone(),
+        options: RocksDbStoreOptions::default(),
+    });
+    let first = cluster
+        .start(
+            &config,
+            Arc::new(CountingApplier::default()),
+            Arc::new(RecordingCommandAndEffectHooks::default()),
+        )
+        .await
+        .expect("node starts");
+    first.commit_prompt("snapshot-leftover-flow", 1).await;
+    first.node.shutdown().await.expect("lease released");
+
+    let old_legacy_id = uuid_v7_created_before(
+        dexzd_storage::LEGACY_SNAPSHOT_TEMPORARY_DIRECTORY_MINIMUM_AGE + Duration::from_secs(60),
+    );
+    let deleted = [
+        format!("store.snapshot-{}", uuid::Uuid::now_v7()),
+        format!("store.snapshot-{}", uuid::Uuid::now_v7()),
+        format!("dexzd-snapshot-{old_legacy_id}"),
+    ];
+    for name in &deleted {
+        let checkpoint = directory.path().join(name).join("checkpoint");
+        std::fs::create_dir_all(&checkpoint).expect("create leftover");
+        std::fs::write(checkpoint.join("000001.sst"), b"pinned table").expect("leftover file");
+    }
+    let young_legacy_id = uuid_v7_created_before(
+        dexzd_storage::LEGACY_SNAPSHOT_TEMPORARY_DIRECTORY_MINIMUM_AGE - Duration::from_secs(60),
+    );
+    let kept_directories = [
+        format!("dexzd-snapshot-{young_legacy_id}"),
+        format!("dexzd-snapshot-{}", uuid::Uuid::new_v4()),
+        "store.snapshot-not-a-uuid".to_owned(),
+        format!("store.snapshot-{}", uuid::Uuid::new_v4()),
+        format!("store.snapshot-{}", uuid::Uuid::now_v7().simple()),
+        format!(
+            "store.snapshot-{}",
+            uuid::Uuid::now_v7().to_string().to_uppercase()
+        ),
+        format!("store2.snapshot-{}", uuid::Uuid::now_v7()),
+        format!("other.snapshot-{}", uuid::Uuid::now_v7()),
+        format!("store.discarded-{}", uuid::Uuid::now_v7()),
+    ];
+    for name in &kept_directories {
+        std::fs::create_dir(directory.path().join(name)).expect("create decoy directory");
+    }
+    let kept_files = [
+        format!("store.snapshot-{}", uuid::Uuid::now_v7()),
+        format!("dexzd-snapshot-{old_legacy_id}-file"),
+        "unrelated".to_owned(),
+    ];
+    for name in &kept_files {
+        std::fs::write(directory.path().join(name), b"not a snapshot").expect("decoy file");
+    }
+    let link_target = directory.path().join("link-target");
+    std::fs::create_dir(&link_target).expect("create link target");
+    std::fs::write(link_target.join("kept"), b"linked contents").expect("link target file");
+    let decoy_link = directory
+        .path()
+        .join(format!("store.snapshot-{}", uuid::Uuid::now_v7()));
+    std::os::unix::fs::symlink(&link_target, &decoy_link).expect("create decoy link");
+
+    let second = cluster
+        .start(
+            &config,
+            Arc::new(CountingApplier::default()),
+            Arc::new(RecordingCommandAndEffectHooks::default()),
+        )
+        .await
+        .expect("node restarts");
+    assert_eq!(second.committed_count("snapshot-leftover-flow").await, 1);
+    for name in &deleted {
+        assert!(
+            !directory.path().join(name).exists(),
+            "{name} must be deleted"
+        );
+    }
+    for name in kept_directories.iter().chain(&kept_files) {
+        assert!(
+            directory.path().join(name).exists(),
+            "{name} must survive cleanup"
+        );
+    }
+    let link = std::fs::symlink_metadata(&decoy_link).expect("decoy link survives");
+    assert!(link.file_type().is_symlink());
+    assert_eq!(
+        std::fs::read(link_target.join("kept")).expect("link target survives"),
+        b"linked contents"
+    );
+    second.node.shutdown().await.expect("lease released");
+}
+
+/// Returns a UUIDv7 whose timestamp lies `age` before the current wall-clock time.
+fn uuid_v7_created_before(age: Duration) -> uuid::Uuid {
+    let created_at = std::time::SystemTime::now() - age;
+    let since_epoch = created_at
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("the creation time is after the Unix epoch");
+    uuid::Uuid::new_v7(uuid::Timestamp::from_unix(
+        uuid::NoContext,
+        since_epoch.as_secs(),
+        since_epoch.subsec_nanos(),
+    ))
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_store_without_its_manifest_is_set_aside_and_rebuilt() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let store_directory = directory.path().join("store");

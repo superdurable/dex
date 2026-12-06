@@ -35,8 +35,9 @@ use crate::hot_standby::log_follower::{
 use crate::hot_standby::{FollowingHandles, HotStandbyConfig, StandbyPhase, StandbyStatusCell};
 use crate::recovery::{
     ClusterMetadata, CommittedCommandSink, EngineStartError, LocalStoreConfig,
-    LocalStoreRequirements, OpenedLocalStore, delete_older_set_aside_stores, find_unreplayable_gap,
-    open_local_store, rebuild_search_order_indexes,
+    LocalStoreRequirements, OpenedLocalStore, delete_leftover_snapshot_directories,
+    delete_older_set_aside_stores, find_unreplayable_gap, open_local_store,
+    rebuild_search_order_indexes,
 };
 
 /// First wait before the standby restarts after an error; it doubles up to the maximum.
@@ -247,6 +248,7 @@ impl StandbyDriver {
             config.blocking_work,
         )
         .await;
+        delete_leftover_snapshot_directories(&config.local_store, config.blocking_work).await;
         // The standby holds no lease, so its own deadline stays disarmed.
         let write_fence = Arc::new(CommitState::new(
             partition_count,

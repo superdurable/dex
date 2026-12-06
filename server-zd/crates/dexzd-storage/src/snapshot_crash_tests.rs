@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use bytes::Bytes;
 use dexzd_object_store::{
@@ -19,6 +19,7 @@ use tokio::sync::Notify;
 use crate::{
     InMemoryLocalStore, LocalReadView, RocksDbLocalStore, RocksDbStoreOptions, SnapshotIdentity,
     SnapshotUploadOptions, StorageError, create_snapshot,
+    delete_leftover_snapshot_temporary_directories,
 };
 
 /// Lands the armed manifest with a lost response, then stalls the read that reconciles it.
@@ -146,6 +147,83 @@ async fn a_conflicting_manifest_costs_only_one_snapshot_attempt() {
     .await
     .expect("the retry uses the next snapshot number");
     assert_eq!(manifest.snapshot_number, 2);
+}
+
+/// Stalls every snapshot file upload, as a process killed mid-upload would leave it.
+#[derive(Default)]
+struct FileUploadStall {
+    upload_started: Notify,
+}
+
+impl FaultInjector for FileUploadStall {
+    fn action(&self, operation: ObjectStoreOperation, key: &str) -> FaultAction {
+        if operation == ObjectStoreOperation::Put && key.contains("/files/") {
+            self.upload_started.notify_one();
+            return FaultAction::Delay(Duration::from_secs(3600));
+        }
+        FaultAction::Proceed
+    }
+}
+
+#[tokio::test]
+async fn a_restart_deletes_the_checkpoint_of_a_snapshot_killed_mid_upload() {
+    let directory = tempfile::tempdir().expect("temporary directory exists");
+    let path = directory.path().join("db");
+    let unrelated_file = directory.path().join("unrelated");
+    std::fs::write(&unrelated_file, b"kept").expect("unrelated file");
+    let stall = Arc::new(FileUploadStall::default());
+    let object_store = InMemoryObjectStore::with_injector(stall.clone());
+    let store =
+        RocksDbLocalStore::open(&path, RocksDbStoreOptions::default()).expect("RocksDB opens");
+    let node_meta_lock = Mutex::new(());
+    let identity = identity(10);
+    let mut upload = Box::pin(create_snapshot(
+        &store,
+        &object_store,
+        &identity,
+        1,
+        &node_meta_lock,
+        SnapshotUploadOptions::default(),
+    ));
+    tokio::select! {
+        biased;
+        result = &mut upload => panic!("the upload must stall: {result:?}"),
+        () = stall.upload_started.notified() => {}
+    }
+    // Forgetting the upload skips its cleanup, as a killed process would.
+    std::mem::forget(upload);
+    let leftovers = snapshot_directory_names(directory.path());
+    assert_eq!(leftovers.len(), 1, "one snapshot directory: {leftovers:?}");
+    assert!(
+        directory
+            .path()
+            .join(&leftovers[0])
+            .join("checkpoint")
+            .join("CURRENT")
+            .is_file(),
+        "the leftover holds the checkpoint"
+    );
+    drop(store);
+
+    let store =
+        RocksDbLocalStore::open(&path, RocksDbStoreOptions::default()).expect("RocksDB reopens");
+    delete_leftover_snapshot_temporary_directories(store.path(), SystemTime::now());
+    assert!(snapshot_directory_names(directory.path()).is_empty());
+    assert!(store.node_meta().expect("node metadata reads").is_some());
+    assert_eq!(
+        std::fs::read(&unrelated_file).expect("unrelated file"),
+        b"kept"
+    );
+}
+
+/// Returns the names in `parent` that a snapshot of the `db` store gives its directory.
+fn snapshot_directory_names(parent: &std::path::Path) -> Vec<String> {
+    std::fs::read_dir(parent)
+        .expect("list directory")
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name.starts_with("db.snapshot-"))
+        .collect()
 }
 
 fn identity(created_at_unix_micros: i64) -> SnapshotIdentity {

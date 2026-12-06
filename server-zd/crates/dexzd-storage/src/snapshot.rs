@@ -26,6 +26,7 @@ use crate::local_store::{
     LocalReadView, LocalStore, ScanDirection, StorageError, StorageResult, WriteBatch,
     new_node_meta,
 };
+use crate::snapshot_temporary_directory::SnapshotTemporaryDirectory;
 use crate::{InMemoryLocalStore, RocksDbLocalStore, RocksDbStoreOptions};
 
 pub const DEFAULT_SNAPSHOT_RETENTION: usize = 3;
@@ -53,14 +54,16 @@ pub trait SnapshotSource: LocalStore {
         directory: &Path,
         snapshot_number: u64,
     ) -> StorageResult<(LocalStoreKind, Vec<PartitionAppliedPosition>)>;
-    fn snapshot_temporary_parent(&self) -> Option<&Path> {
+    /// Returns the store's own directory, which holds snapshot checkpoints as siblings, or
+    /// `None` for a store without one.
+    fn snapshot_store_directory(&self) -> Option<&Path> {
         None
     }
 }
 
 impl SnapshotSource for RocksDbLocalStore {
-    fn snapshot_temporary_parent(&self) -> Option<&Path> {
-        self.path().parent()
+    fn snapshot_store_directory(&self) -> Option<&Path> {
+        Some(self.path())
     }
 
     fn export_snapshot(
@@ -171,7 +174,7 @@ pub async fn create_snapshot<S: SnapshotSource>(
         ));
     }
     let lineage_prefix = format!("snapshot/{}/{lineage}", identity.node_id);
-    let temporary = SnapshotTemporaryDirectory::create(store.snapshot_temporary_parent())?;
+    let temporary = SnapshotTemporaryDirectory::create(store.snapshot_store_directory())?;
     let checkpoint_path = temporary.path.join("checkpoint");
     let (kind, partition_positions) = store.export_snapshot(&checkpoint_path, snapshot_number)?;
     let mut files = Vec::new();
@@ -600,27 +603,6 @@ fn file_checksum(path: &Path) -> StorageResult<(u64, u64)> {
         hasher.update(&buffer[..read]);
     }
     Ok((size, hasher.digest()))
-}
-
-struct SnapshotTemporaryDirectory {
-    path: std::path::PathBuf,
-}
-
-impl SnapshotTemporaryDirectory {
-    fn create(parent: Option<&Path>) -> StorageResult<Self> {
-        let base = parent.map_or_else(std::env::temp_dir, Path::to_path_buf);
-        let path = base.join(format!("dexzd-snapshot-{}", Uuid::now_v7()));
-        fs::create_dir(&path)?;
-        Ok(Self { path })
-    }
-}
-
-impl Drop for SnapshotTemporaryDirectory {
-    fn drop(&mut self) {
-        if let Err(error) = fs::remove_dir_all(&self.path) {
-            tracing::warn!(path = %self.path.display(), %error, "failed to remove snapshot temporary directory");
-        }
-    }
 }
 
 struct RestoreTargetGuard {

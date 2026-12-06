@@ -10,12 +10,13 @@ use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use dexzd_object_store::ObjectStore;
 use dexzd_protocol::dexzd::v1::SnapshotReference;
 use dexzd_storage::{
     InMemoryLocalStore, LocalReadView, RestoredLocalStore, RocksDbLocalStore, RocksDbStoreOptions,
-    restore_snapshot_with_lineage_id,
+    delete_leftover_snapshot_temporary_directories, restore_snapshot_with_lineage_id,
 };
 use uuid::{Uuid, Version};
 
@@ -463,6 +464,26 @@ pub(crate) async fn delete_older_set_aside_stores(
         .await;
     if let Err(failure) = deleted {
         tracing::warn!(error = %failure, "failed to delete older set-aside local stores");
+    }
+}
+
+/// Deletes snapshot directories that a stopped process left next to a RocksDB `config`'s open
+/// store; failures only log.
+pub(crate) async fn delete_leftover_snapshot_directories(
+    config: &LocalStoreConfig,
+    blocking_work: BlockingWorkPlacement,
+) {
+    let LocalStoreConfig::RocksDb { directory, .. } = config else {
+        return;
+    };
+    let directory = directory.clone();
+    let deleted = blocking_work
+        .run(move || {
+            delete_leftover_snapshot_temporary_directories(&directory, SystemTime::now());
+        })
+        .await;
+    if let Err(failure) = deleted {
+        tracing::warn!(error = %failure, "failed to delete leftover snapshot directories");
     }
 }
 

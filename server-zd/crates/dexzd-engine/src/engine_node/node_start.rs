@@ -34,8 +34,8 @@ use crate::hot_standby::HotStandby;
 use crate::recovery::{
     ClusterMetadata, EngineCommandAndEffectHooks, EngineServices, EngineStartError,
     LocalStoreRequirements, LogReplay, OpenedLocalStore, StartupReadRetryStore,
-    delete_older_set_aside_stores, open_local_store, rebuild_search_order_indexes,
-    reusable_open_store,
+    delete_leftover_snapshot_directories, delete_older_set_aside_stores, open_local_store,
+    rebuild_search_order_indexes, reusable_open_store,
 };
 use crate::snapshots::{
     LogCleanup, OwnershipFence, SnapshotCatalog, SnapshotRetention, SnapshotService,
@@ -404,6 +404,7 @@ where
             config.blocking_work,
         )
         .await;
+        delete_leftover_snapshot_directories(&config.local_store, config.blocking_work).await;
         // Recovery uses these applier lanes; only later frames are live commits.
         appliers.enable_metrics();
         committer.seed_stamp_watermarks(&applied_command_timestamps(&store)?);
