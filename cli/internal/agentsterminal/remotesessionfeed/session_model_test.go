@@ -288,11 +288,12 @@ func TestForeignApprovalNamesTheResolverFromItsEvent(t *testing.T) {
 	})
 	t.Run("snapshot first", func(t *testing.T) {
 		harness := start(t)
-		// The record's name is never read; the late event adds no second resolution.
+		// The record's name is never read; the resolution waits for the late event.
 		harness.applySnapshot(snapshot(dexagents.ToolCallStatusApproved, &alice))
+		require.Empty(t, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
 		harness.model.applyEvent(approvedEvent)
 		require.Equal(t, []sessionfeed.InterruptResolved{
-			{InterruptID: "call-1", Resolution: sessionfeed.InterruptApproved, ResolvedBy: otherClientOrigin},
+			{InterruptID: "call-1", Resolution: sessionfeed.InterruptApproved, ResolvedBy: otherClientOrigin, ResolverName: "Alice"},
 		}, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
 	})
 	t.Run("malformed name keeps the event outcome", func(t *testing.T) {

@@ -89,6 +89,8 @@ func TestShortLivedQuestionDuringTheWaitIsReplayed(t *testing.T) {
 	answered := snapshotOf(runningState("turn-2", 1), messages...)
 	answered.ToolCalls = []dexagents.AgentToolCall{{ToolCallID: "call-1", TurnID: "turn-2", ToolName: "ask_user", Status: dexagents.ToolCallStatusSucceeded}}
 	harness.applySnapshot(asking)
+	harness.model.applyEvent(endEvent("turn-2", "interrupt_resolved",
+		`{"interrupt_id":"question-1","kind":"question","approved":true,"answered":true,"cancellation_reason":null}`))
 	harness.applySnapshot(answered)
 	require.Empty(t, harness.drain(), "B waits for A")
 	harness.now = harness.now.Add(3 * time.Second)
