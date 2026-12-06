@@ -830,9 +830,10 @@ type AgentToolCall struct {
 	ApprovalDisplay *AgentInterruptDisplay `json:"approval_display"`
 	// ToolStepThrew reports whether the last attempt of the call's tool Step failed by throwing Error, on an
 	// outcome_unknown record that the Python or TypeScript core wrote. Those cores then show the model that
-	// error with the unknown outcome. The Go core never sets it and shows OutcomeUnknownToolResult; it keeps
-	// the field so a record written by another core round-trips. Encoding omits it when it is false.
+	// error with the unknown outcome. The Go core never sets it. It keeps the field so a record written
+	// by another core round-trips. Encoding omits it when it is false.
 	// Since 0.6.18.
+	// Changed in 0.6.20: the Go core also shows the thrown error with the unknown outcome.
 	ToolStepThrew bool `json:"tool_step_threw,omitempty"`
 	// ResolverName is the display name that the person who decided the record's outcome declared,
 	// from ResolveInterruptRequest.ResolverName or the answer_question request, or nil. It names who

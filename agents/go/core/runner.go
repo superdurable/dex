@@ -197,10 +197,15 @@ func ResolveToolPolicy(
 //
 // Use it when resuming a turn: give the framework this text as the tool's
 // result instead of running the tool again. It returns the output for
-// succeeded, "The tool call failed: <error>" for failed, the rejection
-// message or DefaultRejectionToolResult for rejected, and
-// OutcomeUnknownToolResult for outcome_unknown. It returns an error for a
-// record that is not final.
+// succeeded, "The tool call failed: <error>" for failed, and the rejection
+// message or DefaultRejectionToolResult for rejected. An empty or missing
+// failure error uses "unknown error". An empty or missing rejection message
+// uses DefaultRejectionToolResult. For outcome_unknown it returns
+// OutcomeUnknownToolResult unless ToolStepThrew is set and Error is not nil.
+// It returns an error for a record that is not final.
+//
+// Changed in 0.6.20: an outcome_unknown record with ToolStepThrew set and a
+// non-nil Error shows the thrown error, cut to 1024 bytes.
 func DescribeToolCallOutcome(toolCall AgentToolCall) (string, error) {
 	switch toolCall.Status {
 	case ToolCallStatusSucceeded:
@@ -217,6 +222,10 @@ func DescribeToolCallOutcome(toolCall AgentToolCall) (string, error) {
 		}
 		return DefaultRejectionToolResult, nil
 	case ToolCallStatusOutcomeUnknown:
+		if toolCall.ToolStepThrew && toolCall.Error != nil {
+			errorText := truncateWellFormedUTF8Text(*toolCall.Error, outcomeUnknownErrorMaxBytes, outcomeUnknownErrorTruncationMarker)
+			return strings.Replace(outcomeUnknownThrownErrorToolResult, "{error}", errorText, 1), nil
+		}
 		return OutcomeUnknownToolResult, nil
 	default:
 		return "", fmt.Errorf("tool call %s has no final outcome yet", toolCall.ToolCallID)
@@ -235,9 +244,9 @@ func DescribeToolCallOutcome(toolCall AgentToolCall) (string, error) {
 //
 // A succeeded record shows OmittedOutputToolResult, never its output, because the output may hold
 // what the application keeps from the model. Every other record shows its failure, its rejection,
-// or its unknown outcome, as DescribeToolCallOutcome gives it, with two differences that every core
-// shares: an empty error or rejection message counts as missing, and an outcome_unknown record
-// whose ToolStepThrew is set and whose Error is not nil shows that error, cut to 1024 bytes.
+// or its unknown outcome, as DescribeToolCallOutcome gives it. An empty failure error or rejection
+// message counts as missing. An outcome_unknown record whose ToolStepThrew is set and whose Error
+// is not nil shows that error, cut to 1024 bytes.
 //
 // An outcome longer than ToolCallNoteMaxOutputBytes keeps its longest prefix of whole runes within
 // that budget, followed by ToolCallNoteTruncationMarker. The records themselves are unchanged.
@@ -278,27 +287,22 @@ func BuildToolCallNote(header string, toolCalls []AgentToolCall) (string, error)
 	return strings.Join(lines, "\n"), nil
 }
 
-// The note texts of an outcome_unknown record whose tool Step threw, as the Python and TypeScript cores give them.
+// The texts of an outcome_unknown record whose tool Step threw, as the Python and TypeScript cores give them.
 const (
-	noteOutcomeUnknownThrownErrorText = "The tool call's outcome is unknown: it ended with an error, so it may or may not " +
+	outcomeUnknownThrownErrorToolResult = "The tool call's outcome is unknown: it ended with an error, so it may or may not " +
 		"have taken effect. It will not be retried automatically. Error: {error}"
-	noteOutcomeUnknownErrorMaxBytes         = 1024
-	noteOutcomeUnknownErrorTruncationMarker = "… [error truncated: {omitted_bytes} of {total_bytes} bytes omitted]"
+	outcomeUnknownErrorMaxBytes         = 1024
+	outcomeUnknownErrorTruncationMarker = "… [error truncated: {omitted_bytes} of {total_bytes} bytes omitted]"
 )
 
 // describeNoteOutcome returns OmittedOutputToolResult for a succeeded record and the record's
 // outcome text otherwise, the same bytes in every core. It returns an error for a record that is
 // not final.
 func describeNoteOutcome(toolCall AgentToolCall) (string, error) {
-	switch {
-	case toolCall.Status == ToolCallStatusSucceeded:
+	if toolCall.Status == ToolCallStatusSucceeded {
 		return OmittedOutputToolResult, nil
-	case toolCall.Status == ToolCallStatusOutcomeUnknown && toolCall.ToolStepThrew && toolCall.Error != nil:
-		errorText := truncateWellFormedUTF8Text(*toolCall.Error, noteOutcomeUnknownErrorMaxBytes, noteOutcomeUnknownErrorTruncationMarker)
-		return strings.Replace(noteOutcomeUnknownThrownErrorText, "{error}", errorText, 1), nil
-	default:
-		return DescribeToolCallOutcome(toolCall)
 	}
+	return DescribeToolCallOutcome(toolCall)
 }
 
 // truncateNoteOutcome returns the valid UTF-8 outcome, cut to the note budget with the marker when

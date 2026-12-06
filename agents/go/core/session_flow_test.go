@@ -184,6 +184,29 @@ func TestToolCallNotRunErrorPrefixMatchesTheConformanceSuite(t *testing.T) {
 	require.Equal(t, texts.Constants["tool_call_not_run_error_prefix"], ToolCallNotRunErrorPrefix)
 }
 
+func TestToolCallOutcomesMatchTheConformanceSuite(t *testing.T) {
+	t.Parallel()
+	text, err := os.ReadFile(filepath.Join("..", "..", "conformance", "texts.json"))
+	require.NoError(t, err)
+	var texts struct {
+		Templates struct {
+			ToolCallOutcome []struct {
+				Input struct {
+					Record AgentToolCall `json:"record"`
+				} `json:"input"`
+				Text string `json:"text"`
+			} `json:"tool_call_outcome"`
+		} `json:"templates"`
+	}
+	require.NoError(t, json.Unmarshal(text, &texts))
+	require.NotEmpty(t, texts.Templates.ToolCallOutcome)
+	for index, textCase := range texts.Templates.ToolCallOutcome {
+		outcome, err := DescribeToolCallOutcome(textCase.Input.Record)
+		require.NoError(t, err, "tool_call_outcome[%d]", index)
+		require.Equal(t, textCase.Text, outcome, "tool_call_outcome[%d]", index)
+	}
+}
+
 func TestToolCallNotesMatchTheConformanceSuite(t *testing.T) {
 	t.Parallel()
 	text, err := os.ReadFile(filepath.Join("..", "..", "conformance", "texts.json"))

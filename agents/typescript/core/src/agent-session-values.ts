@@ -1915,10 +1915,13 @@ function utf8CodePointSize(codePoint: number): number {
  *
  * Changed in 0.6.18: an `outcome_unknown` record whose last tool Step attempt threw an error,
  * {@link AgentToolCall.toolStepThrew}, gets {@link outcomeUnknownThrownErrorToolResult} with the error.
+ * Changed in 0.6.20: empty failure errors and rejection messages use the same defaults as missing ones.
  *
  * @param toolCall - Record whose status is final.
  * @returns The output for `succeeded`; `The tool call failed: <error>` for `failed`; the rejection
- * message, or {@link defaultRejectionToolResult}, for `rejected`. For `outcome_unknown`,
+ * message, or {@link defaultRejectionToolResult}, for `rejected`. An empty or missing failure error
+ * uses `unknown error`. An empty or missing rejection message uses {@link defaultRejectionToolResult}.
+ * For `outcome_unknown`,
  * {@link outcomeUnknownThrownErrorToolResult} with the record's error cut to {@link outcomeUnknownErrorMaxBytes}
  * when {@link AgentToolCall.toolStepThrew} is `true` and the error is not `null`, otherwise
  * {@link outcomeUnknownToolResult}.
@@ -1929,9 +1932,9 @@ export function describeToolCallOutcome(toolCall: AgentToolCall | AgentToolCallR
     case "succeeded":
       return toolCall.output ?? "";
     case "failed":
-      return `The tool call failed: ${toolCall.error ?? "unknown error"}`;
+      return `The tool call failed: ${toolCall.error || "unknown error"}`;
     case "rejected":
-      return toolCall.rejectionMessage ?? defaultRejectionToolResult;
+      return toolCall.rejectionMessage || defaultRejectionToolResult;
     case "outcome_unknown":
       return describeOutcomeUnknown(toolCall);
     case "awaiting_approval":
