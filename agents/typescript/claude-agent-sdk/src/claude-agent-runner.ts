@@ -462,6 +462,19 @@ export class ClaudeAgentRunner implements AgentFrameworkRunner<DeferredToolOutco
   }
 
   /**
+   * Returns the result text the model sees for a succeeded call, so the session's tool call notes may show it.
+   *
+   * A custom tool's or a tool source's result reaches the CLI as {@link describeToolCallOutcome} gives it. An approved
+   * Claude Code tool's record holds the approval text instead of a result, which holds no tool output.
+   * @param toolCall - A `succeeded` record.
+   * @returns `describeToolCallOutcome(toolCall)`.
+   * @since 0.6.20
+   */
+  public describeModelVisibleToolOutput(toolCall: AgentToolCall): string {
+    return describeToolCallOutcome(toolCall);
+  }
+
+  /**
    * Runs or resumes one turn segment in a new Claude Code CLI process.
    *
    * A first segment sends the turn's prompt and resumes the Claude session from the transcript of

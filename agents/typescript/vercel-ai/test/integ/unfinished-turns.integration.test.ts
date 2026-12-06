@@ -17,9 +17,12 @@ import { tool, type ModelMessage } from "ai";
 import { z } from "zod";
 
 import {
+  omittedOutputToolResult,
   outcomeUnknownToolResult,
   toolCallCancelledBySteeringResult,
   turnCancelledNoteHeader,
+  turnFailureNoteFooter,
+  turnFailureNoteHeader,
   turnSteeredNoteHeader,
   type AgentEventWriter,
   type AgentFrameworkRunner,
@@ -392,7 +395,7 @@ describe("Vercel AI SDK agent turns store their messages as they run and when th
     assertNoPrivateField(sessionId, cancelled.messages);
   });
 
-  test("a failed turn stores the omitted-output success for an unread toModelOutput result before the core's note", async () => {
+  test("a failed turn stores the omitted-output success for an unread toModelOutput result, and the core's note omits it too", async () => {
     const sessionId = newSessionId("model-output-failed");
     await sessions.startSession(sessionId, "call read_profile then fail");
 
@@ -403,8 +406,39 @@ describe("Vercel AI SDK agent turns store their messages as they run and when th
       ["user", "assistant", "tool", "user"],
     );
     assert.equal(failed.messages[2]?.toolOutput, toolCallOutputOmittedResult);
-    // The core's failure note after it still lists the raw output; that is tracked separately.
-    assert.equal(failed.messages[2]?.frameworkItem.includes(scriptedPrivateFieldValue), false);
+    // The core's failure note shows the omitted-output text, never the raw output.
+    assert.equal(
+      failed.messages[3]?.text,
+      [
+        turnFailureNoteHeader,
+        `- read_profile {"requested_by":"call read_profile then fail"} -> succeeded: ${omittedOutputToolResult}`,
+        turnFailureNoteFooter,
+      ].join("\n"),
+    );
+    assertNoPrivateField(sessionId, failed.messages);
+
+    assert.equal(await sessions.sendUserMessage(sessionId, "history"), true);
+    const next = await waitForTurns(sessionId, 2);
+    assertNoPrivateField(sessionId, next.messages);
+  });
+
+  test("a cancelled turn's note from a Worker without buildUnfinishedTurnMessages omits a toModelOutput result", async () => {
+    const sessionId = newSessionId("model-output-cancelled-note");
+    await sessions.startSession(sessionId, "call read_profile then pause");
+    await pollUntil(() => (toolLog("turn", sessionId).length > 0 ? true : undefined), {
+      description: `the resumed model call of ${sessionId} waiting at the turn gate`,
+    });
+
+    const cancelled = await cancelTurnWithoutUnfinishedTurnMessages(sessionId, 1);
+    assert.equal(
+      cancelled.messages.at(-1)?.text,
+      [
+        turnCancelledNoteHeader,
+        `- read_profile {"requested_by":"call read_profile then pause"} -> succeeded: ${omittedOutputToolResult}`,
+        turnFailureNoteFooter,
+      ].join("\n"),
+    );
+    assertNoPrivateField(sessionId, cancelled.messages);
   });
 
   function assertNoPrivateField(sessionId: string, messages: readonly AgentMessage[]): void {

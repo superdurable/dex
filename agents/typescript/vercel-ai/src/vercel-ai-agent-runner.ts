@@ -34,6 +34,7 @@ import {
   buildContextSummaryNote,
   buildContextSummaryPrompt,
   contextSummaryInstructions,
+  describeToolCallOutcome,
   emptyAgentUsage,
   estimateStoredInputTokens,
   estimateTextTokens,
@@ -418,6 +419,31 @@ export class VercelAiAgentRunner implements AgentFrameworkRunner {
         ? [...unstoredTurnMessages]
         : appendToolResultParts(unstoredTurnMessages, unfinishedResults, storedTurnMessages);
     return messages.map(toFrameworkMessage);
+  }
+
+  /**
+   * Returns the result text the model sees for a succeeded call, so the session's tool call notes show only that.
+   *
+   * A tool with `toModelOutput` gets `null`: its converted result exists only inside a model call, and the raw output
+   * may hold what `toModelOutput` keeps from the model, so a note shows the core's omitted-output text instead. A tool
+   * source's call, or a tool without `toModelOutput`, gets its recorded output, which the model reads unchanged. The
+   * method runs no application code.
+   *
+   * @example
+   * ```ts
+   * const flow = createVercelAiAgentSessionFlow(agent, "SupportAgent");
+   * assert.equal(flow.runner.describeModelVisibleToolOutput(convertedRecord), null);
+   * ```
+   * @param toolCall - A `succeeded` record.
+   * @returns The recorded output as {@link describeToolCallOutcome} gives it, or `null` for a tool with
+   * `toModelOutput`.
+   * @since 0.6.20
+   */
+  public describeModelVisibleToolOutput(toolCall: AgentToolCall): string | null {
+    const isConvertedResult =
+      !this.agent.toolSources.isSourceToolCall(toolCall) &&
+      this.findTool(toolCall.toolName)?.toModelOutput !== undefined;
+    return isConvertedResult ? null : describeToolCallOutcome(toolCall);
   }
 
   /**

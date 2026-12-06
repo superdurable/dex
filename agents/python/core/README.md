@@ -999,6 +999,9 @@ class AgentFrameworkRunner(Protocol):
 class UnfinishedTurnMessageBuilder(Protocol):  # optional
     def build_unfinished_turn_messages(self, turn: AgentTurnContext) -> Sequence[FrameworkMessage]: ...
 
+class ModelVisibleToolOutputDescriber(Protocol):  # optional since 0.6.20; see the turn-failure note
+    def describe_model_visible_tool_output(self, tool_call: AgentToolCall) -> str | None: ...
+
 class ImageUserMessageBuilder(Protocol):  # optional; see Images
     def build_user_message_with_images(
         self, text: str, images: Sequence[AgentImageReference]
@@ -1124,9 +1127,19 @@ renders it, one line per record in `deferral_order`:
 
 ```text
 [Dex] The previous turn failed after these tool calls ran:
-- <tool_name> <arguments> -> <status>: <describe_tool_call_outcome(record)>
+- <tool_name> <arguments> -> <status>: <outcome>
 Do not repeat these tool calls unless the user asks again.
 ```
+
+Every later turn sends the note to the model, so it shows only what the model
+may see. A `SUCCEEDED` call shows the text the runner's optional
+`describe_model_visible_tool_output(record)` returns, the result its model
+read; see `ModelVisibleToolOutputDescriber`. A runner without the method, or
+a `None` answer, gets `OMITTED_OUTPUT_TOOL_RESULT` instead, because the raw
+output may hold what the application keeps from the model, such as a field
+that an ADK callback removes. Every other call shows
+`describe_tool_call_outcome(record)`: the failure, the rejection, or the
+unknown outcome. Since 0.6.20; earlier versions copied the raw output.
 
 An outcome longer than `TOOL_CALL_NOTE_MAX_OUTPUT_BYTES` (2,000 UTF-8 bytes)
 keeps its longest prefix of whole characters within that budget, followed by

@@ -1688,7 +1688,9 @@ function recordFailedTurn(
   }
   // The records are deleted below; the note keeps the next model from repeating writes.
   if (turnId !== null && finalToolCalls.length > 0) {
-    const note = transitions.runner.buildUserMessage(buildTurnFailureNote(finalToolCalls));
+    const note = transitions.runner.buildUserMessage(
+      buildTurnFailureNote(finalToolCalls, (toolCall) => transitions.describeModelVisibleToolOutput(toolCall)),
+    );
     if (note.role !== "user") {
       throw new TypeError("buildUserMessage must return a message with role user");
     }

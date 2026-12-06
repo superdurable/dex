@@ -162,7 +162,9 @@ before the body. A `reject_content` result records `failed` with the
 guardrail's message, and a tripwire records `failed` with the guardrail's
 name; in both cases the body does not run. The resumed `RunModel` does not run
 input guardrails again. Output guardrails run when the resumed `RunModel`
-receives the recorded result.
+receives the recorded result. They may replace it, so since 0.6.20 the core's
+tool call notes show `OMITTED_OUTPUT_TOOL_RESULT` for a succeeded call of a
+tool with `tool_output_guardrails`, never its recorded output.
 
 A tool with an output type (`function_tool(output_type=...)`) records the JSON
 its type adapter dumps, and the resumed run validates it again. A failed,

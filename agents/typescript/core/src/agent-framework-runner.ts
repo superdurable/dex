@@ -1038,6 +1038,32 @@ export interface AgentFrameworkRunner<ToolOutcome extends DeferredToolOutcome = 
    */
   buildUnfinishedTurnMessages?(turn: AgentTurnContext): readonly FrameworkMessage[];
   /**
+   * Returns the result text the model sees for a succeeded call, so a tool call note may show it. Optional.
+   *
+   * The session stores a note that lists a turn's tool calls when the turn fails, and when the user steers or
+   * cancels a turn that {@link buildUnfinishedTurnMessages} cannot finish. Every later turn sends the note to the
+   * model. For a `succeeded` record the note shows the text this method returns, cut to
+   * {@link toolCallNoteMaxOutputBytes}. A runner without it, or a `null` answer, gets
+   * {@link omittedOutputToolResult}, because the raw output may hold what the application keeps from the model.
+   *
+   * Return the result exactly as the runner gives it to the model, such as {@link describeToolCallOutcome} when the
+   * model reads the recorded output unchanged, or a converted result the runner stored in `runnerToolState`. Return
+   * `null` when only application code, such as a result conversion or a callback, makes the model-visible result. It
+   * must be synchronous and deterministic, run no application code, and read only the record. When it throws, the
+   * session logs a warning and shows {@link omittedOutputToolResult}.
+   *
+   * @example
+   * ```ts
+   * public describeModelVisibleToolOutput(toolCall: AgentToolCall): string | null {
+   *   return describeToolCallOutcome(toolCall);
+   * }
+   * ```
+   * @param toolCall - A `succeeded` record of the ending turn, with its `output` and `runnerToolState`.
+   * @returns The model-visible result text, or `null` when the runner cannot give it without application code.
+   * @since 0.6.20
+   */
+  describeModelVisibleToolOutput?(toolCall: AgentToolCall): string | null;
+  /**
    * Whether the runner honors plan mode. Optional; {@link AgentSessionOptions.planModeEnabled} needs `true`,
    * and `createAgentSessionFlow` throws otherwise.
    *

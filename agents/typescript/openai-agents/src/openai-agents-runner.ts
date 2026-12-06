@@ -33,6 +33,7 @@ import {
   contextSummaryInstructions,
   defaultRejectionToolResult,
   describeStoredMessage,
+  describeToolCallOutcome,
   estimateStoredInputTokens,
   estimateTextTokens,
   isFinalToolCallStatus,
@@ -180,6 +181,25 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
 
   public buildUserMessage(text: string): FrameworkMessage {
     return toFrameworkMessage(buildUserMessageItem(text));
+  }
+
+  /**
+   * Returns the result text the model sees for a succeeded call, so the session's tool call notes show only that.
+   *
+   * A function tool with `outputGuardrails` gets `null`: the resumed run passes the recorded output through them,
+   * and they may replace it, so a note shows the core's omitted-output text instead. A tool source's call, or a tool
+   * without output guardrails, gets its recorded output, which the model reads unchanged. The method runs no
+   * application code.
+   *
+   * @param toolCall - A `succeeded` record.
+   * @returns The recorded output as `describeToolCallOutcome` gives it, or `null` for a tool with output guardrails.
+   * @since 0.6.20
+   */
+  public describeModelVisibleToolOutput(toolCall: AgentToolCall): string | null {
+    const outputGuardrails = this.toolSources.isSourceToolCall(toolCall)
+      ? undefined
+      : this.agentGraph.functionTools.get(toolCall.toolName)?.originalTool.outputGuardrails;
+    return outputGuardrails !== undefined && outputGuardrails.length > 0 ? null : describeToolCallOutcome(toolCall);
   }
 
   /**

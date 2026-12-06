@@ -192,13 +192,15 @@ func TestToolCallNotesMatchTheConformanceSuite(t *testing.T) {
 		Constants map[string]string `json:"constants"`
 		Templates map[string][]struct {
 			Input struct {
-				Records []AgentToolCall `json:"records"`
+				Records             []AgentToolCall   `json:"records"`
+				ModelVisibleOutputs map[string]string `json:"model_visible_outputs"`
 			} `json:"input"`
 			Text string `json:"text"`
 		} `json:"templates"`
 	}
 	require.NoError(t, json.Unmarshal(text, &texts))
 	require.Equal(t, texts.Constants["tool_call_note_truncation_marker"], ToolCallNoteTruncationMarker)
+	require.Equal(t, texts.Constants["omitted_output_tool_result"], OmittedOutputToolResult)
 	namesText, err := os.ReadFile(filepath.Join("..", "..", "conformance", "names.json"))
 	require.NoError(t, err)
 	var names struct {
@@ -206,13 +208,32 @@ func TestToolCallNotesMatchTheConformanceSuite(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(namesText, &names))
 	require.Equal(t, names.Limits["tool_call_note_max_output_bytes"], ToolCallNoteMaxOutputBytes)
-	cases := texts.Templates["turn_failure_note"]
-	require.NotEmpty(t, cases)
-	for index, textCase := range cases {
-		note, err := BuildTurnFailureNote(textCase.Input.Records)
-		require.NoError(t, err, "turn_failure_note[%d]", index)
-		require.Equal(t, textCase.Text, note, "turn_failure_note[%d]", index)
+	// The Go core has no steering or cancel_turn yet; their notes use the same builder.
+	for template, header := range map[string]string{
+		"turn_failure_note":   TurnFailureNoteHeader,
+		"turn_steered_note":   texts.Constants["turn_steered_note_header"],
+		"turn_cancelled_note": texts.Constants["turn_cancelled_note_header"],
+	} {
+		cases := texts.Templates[template]
+		require.NotEmpty(t, cases, template)
+		for index, textCase := range cases {
+			describer := conformanceToolOutputDescriber(textCase.Input.ModelVisibleOutputs)
+			note, err := BuildToolCallNoteWithDescriber(header, textCase.Input.Records, describer)
+			require.NoError(t, err, "%s[%d]", template, index)
+			require.Equal(t, textCase.Text, note, "%s[%d]", template, index)
+		}
 	}
+}
+
+// conformanceToolOutputDescriber gives each tool call ID's model-visible result; a call without one has none.
+type conformanceToolOutputDescriber map[string]string
+
+func (outputs conformanceToolOutputDescriber) DescribeModelVisibleToolOutput(toolCall AgentToolCall) (*string, error) {
+	output, ok := outputs[toolCall.ToolCallID]
+	if !ok {
+		return nil, nil
+	}
+	return &output, nil
 }
 
 // Only the three contract roles are valid; every reader of a stored message rejects any other.

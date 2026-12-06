@@ -101,6 +101,7 @@ import {
   toolCallNotRunErrorPrefix,
   toolTaskAbandonedError,
   isFinalToolCallStatus,
+  omittedOutputToolResult,
   outcomeUnknownErrorMaxBytes,
   outcomeUnknownErrorTruncationMarker,
   outcomeUnknownThrownErrorToolResult,
@@ -121,6 +122,7 @@ import {
   type AgentSessionStatus,
   type AgentToolCallRecordStatus,
   type InteractionMode,
+  type ModelVisibleToolOutputDescriber,
   type PlanStatus,
   type PlanTaskStatus,
   type QuestionResolution,
@@ -639,6 +641,7 @@ describe("the conformance suite's text table", () => {
       turn_failure_note_header: turnFailureNoteHeader,
       turn_failure_note_footer: turnFailureNoteFooter,
       tool_call_note_truncation_marker: toolCallNoteTruncationMarker,
+      omitted_output_tool_result: omittedOutputToolResult,
       turn_steered_note_header: turnSteeredNoteHeader,
       turn_cancelled_note_header: turnCancelledNoteHeader,
       tool_call_cancelled_by_steering_result: toolCallCancelledBySteeringResult,
@@ -673,11 +676,18 @@ describe("the conformance suite's text table", () => {
 
   test("every template renders the same text", () => {
     const records = (input: Readonly<Record<string, unknown>>) => (input["records"] as unknown[]).map(decodeAgentToolCall);
+    // The runner's model-visible results by tool call ID; a call without one has none.
+    const modelVisibleOutputs = (input: Readonly<Record<string, unknown>>): ModelVisibleToolOutputDescriber => {
+      const outputs = new Map(Object.entries(input["model_visible_outputs"] as Record<string, string>));
+      return (toolCall) => outputs.get(toolCall.toolCallId);
+    };
     const renderers: Readonly<Record<string, (input: Readonly<Record<string, unknown>>) => string | null>> = {
       tool_call_outcome: (input) => describeToolCallOutcome(decodeAgentToolCall(input["record"])),
-      turn_failure_note: (input) => buildTurnFailureNote(records(input)),
-      turn_steered_note: (input) => buildToolCallNote(turnSteeredNoteHeader, records(input)),
-      turn_cancelled_note: (input) => buildToolCallNote(turnCancelledNoteHeader, records(input)),
+      turn_failure_note: (input) => buildTurnFailureNote(records(input), modelVisibleOutputs(input)),
+      turn_steered_note: (input) =>
+        buildToolCallNote(turnSteeredNoteHeader, records(input), modelVisibleOutputs(input)),
+      turn_cancelled_note: (input) =>
+        buildToolCallNote(turnCancelledNoteHeader, records(input), modelVisibleOutputs(input)),
       plan_execution_message: (input) => buildPlanExecutionMessage(input["revision"] as number),
       sender_named_user_message: (input) =>
         buildSenderNamedText((input["sender_name"] as string | null) ?? undefined, input["text"] as string),

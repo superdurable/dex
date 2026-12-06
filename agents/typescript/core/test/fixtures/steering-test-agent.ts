@@ -14,6 +14,7 @@ import {
   createAgentSessionFlow,
   type AgentFrameworkRunner,
   type AgentSessionFlow,
+  type AgentToolCall,
   type AgentTurnContext,
   type AgentTurnOutcome,
   type DeferredToolExecution,
@@ -133,6 +134,10 @@ class RunnerWithoutUnfinishedTurnMessages implements AgentFrameworkRunner<Deferr
 
   public buildUserMessage(text: string): FrameworkMessage {
     return this.runner.buildUserMessage(text);
+  }
+
+  public describeModelVisibleToolOutput(toolCall: AgentToolCall): string {
+    return this.runner.describeModelVisibleToolOutput(toolCall);
   }
 
   public runModelStep(turn: AgentTurnContext): Promise<AgentTurnOutcome> {

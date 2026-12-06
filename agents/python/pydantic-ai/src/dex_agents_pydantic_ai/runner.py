@@ -297,6 +297,22 @@ class PydanticAIRunner(AgentFrameworkRunner[DeferredToolOutcome], Generic[AgentD
         """
         return self._agent
 
+    def describe_model_visible_tool_output(self, tool_call: AgentToolCall) -> str:
+        """Return the result text the model sees for a succeeded call, for tool call notes.
+
+        The tool Step records the tool return as the model sees it, so each
+        resumed model call sends ``describe_tool_call_outcome`` unchanged.
+
+        .. versionadded:: 0.6.20
+
+        Args:
+            tool_call: A ``SUCCEEDED`` record.
+
+        Returns:
+            ``describe_tool_call_outcome(tool_call)``.
+        """
+        return describe_tool_call_outcome(tool_call)
+
     def build_user_message(self, text: str) -> FrameworkMessage:
         """Store user text as a Pydantic AI ``ModelRequest`` with one ``UserPromptPart``.
 

@@ -65,6 +65,7 @@ from dex_agents import (
     MESSAGE_ROLLOVER_MAX_CHUNKS_PER_COMMIT,
     MODEL_CALL_REFUSED_ERROR_PREFIX,
     NO_PLAN_NOTE,
+    OMITTED_OUTPUT_TOOL_RESULT,
     OUTCOME_UNKNOWN_ERROR_MAX_BYTES,
     OUTCOME_UNKNOWN_ERROR_TRUNCATION_MARKER,
     OUTCOME_UNKNOWN_THROWN_ERROR_TOOL_RESULT,
@@ -2145,6 +2146,58 @@ def long_outcome_note_records() -> list[list[AgentToolCall]]:
     ]
 
 
+def unchanged_model_visible_outputs(case_records: list[AgentToolCall]) -> dict[str, str]:
+    """Return each succeeded record's output as its model-visible result, as most runners do."""
+    return {
+        record.tool_call_id: describe_tool_call_outcome(record)
+        for record in case_records
+        if record.status is ToolCallStatus.SUCCEEDED
+    }
+
+
+def private_field_note_cases() -> list[tuple[list[AgentToolCall], dict[str, str]]]:
+    """Return records whose raw outputs hold fields the application keeps from the model.
+
+    The runner's model-visible result of ``call-1`` drops its private field. ``call-4``
+    has no model-visible result, so the note omits its output. The entry for the failed
+    ``call-2`` shows that only succeeded records use the runner's result.
+    """
+    case_records = [
+        final_record(
+            ToolCallStatus.SUCCEEDED, 0, output='{"order": 7, "card_token": "tok_private_4242"}'
+        ),
+        final_record(ToolCallStatus.FAILED, 1, error="smtp down"),
+        final_record(ToolCallStatus.REJECTED, 2, rejection_message="not today"),
+        final_record(
+            ToolCallStatus.SUCCEEDED, 3, output='{"note_id": 9, "draft": "private draft"}'
+        ),
+    ]
+    model_visible_outputs = {"call-1": '{"order": 7}', "call-2": "never shown"}
+    return [(case_records, model_visible_outputs), (case_records[3:], {})]
+
+
+def tool_call_note_case(
+    header: str, case_records: list[AgentToolCall], model_visible_outputs: dict[str, str]
+) -> dict[str, Any]:
+    """Return one note case; the runner's model-visible results come by tool call ID."""
+
+    def describe_model_visible_tool_output(record: AgentToolCall) -> str | None:
+        return model_visible_outputs.get(record.tool_call_id)
+
+    text = (
+        build_turn_failure_note(case_records, describe_model_visible_tool_output)
+        if header == TURN_FAILURE_NOTE_HEADER
+        else build_tool_call_note(header, case_records, describe_model_visible_tool_output)
+    )
+    return {
+        "input": {
+            "records": [record_json(record) for record in case_records],
+            "model_visible_outputs": model_visible_outputs,
+        },
+        "text": text,
+    }
+
+
 def thrown_error_outcome_records() -> list[AgentToolCall]:
     """Return outcome_unknown records with and without an error the last attempt raised."""
     budget = OUTCOME_UNKNOWN_ERROR_MAX_BYTES
@@ -2276,6 +2329,7 @@ def build_texts() -> dict[str, Any]:
         "turn_failure_note_header": TURN_FAILURE_NOTE_HEADER,
         "turn_failure_note_footer": TURN_FAILURE_NOTE_FOOTER,
         "tool_call_note_truncation_marker": TOOL_CALL_NOTE_TRUNCATION_MARKER,
+        "omitted_output_tool_result": OMITTED_OUTPUT_TOOL_RESULT,
         "turn_steered_note_header": TURN_STEERED_NOTE_HEADER,
         "turn_cancelled_note_header": TURN_CANCELLED_NOTE_HEADER,
         "tool_call_cancelled_by_steering_result": TOOL_CALL_CANCELLED_BY_STEERING_RESULT,
@@ -2311,23 +2365,29 @@ def build_texts() -> dict[str, Any]:
             ]
         ],
         "turn_failure_note": [
-            {
-                "input": {"records": [record_json(record) for record in case_records]},
-                "text": build_turn_failure_note(case_records),
-            }
-            for case_records in [records, *long_outcome_note_records()]
+            tool_call_note_case(TURN_FAILURE_NOTE_HEADER, case_records, model_visible_outputs)
+            for case_records, model_visible_outputs in [
+                (records, unchanged_model_visible_outputs(records)),
+                *[
+                    (case_records, unchanged_model_visible_outputs(case_records))
+                    for case_records in long_outcome_note_records()
+                ],
+                *private_field_note_cases(),
+            ]
         ],
         "turn_steered_note": [
-            {
-                "input": {"records": [record_json(record) for record in records[:2]]},
-                "text": build_tool_call_note(TURN_STEERED_NOTE_HEADER, records[:2]),
-            }
+            tool_call_note_case(TURN_STEERED_NOTE_HEADER, case_records, model_visible_outputs)
+            for case_records, model_visible_outputs in [
+                (records[:2], unchanged_model_visible_outputs(records[:2])),
+                *private_field_note_cases(),
+            ]
         ],
         "turn_cancelled_note": [
-            {
-                "input": {"records": [record_json(record) for record in records[2:]]},
-                "text": build_tool_call_note(TURN_CANCELLED_NOTE_HEADER, records[2:]),
-            }
+            tool_call_note_case(TURN_CANCELLED_NOTE_HEADER, case_records, model_visible_outputs)
+            for case_records, model_visible_outputs in [
+                (records[2:], unchanged_model_visible_outputs(records[2:])),
+                *private_field_note_cases(),
+            ]
         ],
         "plan_execution_message": [
             {"input": {"revision": revision}, "text": build_plan_execution_message(revision)}

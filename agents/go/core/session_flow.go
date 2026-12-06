@@ -2286,7 +2286,7 @@ func (flow *AgentSessionFlow) failTurnWithRecords(
 	origins := make([]*AgentMessageOrigin, len(messages))
 	if len(finished) > 0 {
 		// The records are deleted below; the note keeps the next model from repeating writes.
-		noteText, err := BuildTurnFailureNote(finished)
+		noteText, err := BuildTurnFailureNoteWithDescriber(finished, flow.modelVisibleToolOutputDescriber())
 		if err != nil {
 			return err
 		}
@@ -2372,6 +2372,32 @@ func isStateLimitFailure(recoveryError *dex.RecoveryErrorInfo) bool {
 }
 
 // buildUnfinishedTurnMessages returns the runner's unfinished-turn messages, or none when it failed.
+// modelVisibleToolOutputDescriber returns the runner's describer for notes, or nil when it has none.
+func (flow *AgentSessionFlow) modelVisibleToolOutputDescriber() ModelVisibleToolOutputDescriber {
+	runner, isDescriber := flow.runner.(ModelVisibleToolOutputDescriber)
+	if !isDescriber {
+		return nil
+	}
+	return errorLoggingToolOutputDescriber{runner: runner, logger: flow.options.logger}
+}
+
+// errorLoggingToolOutputDescriber turns a runner's describe error into a logged omission.
+type errorLoggingToolOutputDescriber struct {
+	runner ModelVisibleToolOutputDescriber
+	logger *slog.Logger
+}
+
+func (describer errorLoggingToolOutputDescriber) DescribeModelVisibleToolOutput(toolCall AgentToolCall) (*string, error) {
+	output, err := describer.runner.DescribeModelVisibleToolOutput(toolCall)
+	if err != nil {
+		// A runner defect must not block the failure route; the note omits the output instead.
+		describer.logger.Warn("describe model-visible tool output failed; the note omits it",
+			"tool_call_id", toolCall.ToolCallID, "error", err)
+		return nil, nil
+	}
+	return output, nil
+}
+
 func (flow *AgentSessionFlow) buildUnfinishedTurnMessages(
 	ctx dex.Context,
 	state AgentState,

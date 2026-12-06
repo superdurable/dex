@@ -99,7 +99,7 @@ func TestGoReEncodesPythonWireValuesByteForByte(t *testing.T) {
 		}
 	}
 
-	note, err := dexagents.BuildTurnFailureNote(toolCalls)
+	note, err := dexagents.BuildTurnFailureNoteWithDescriber(toolCalls, recordedOutputDescriber{})
 	require.NoError(t, err)
 	require.Equal(t, python.TurnFailureNote, note)
 	byOrder := map[int64]dexagents.AgentToolCall{}
@@ -241,6 +241,14 @@ func goAnthropicItem(t *testing.T) builtinloop.ModelOutputItem {
 	require.NoError(t, err)
 	require.Len(t, response.OutputItems, 1)
 	return response.OutputItems[0]
+}
+
+// recordedOutputDescriber shows each succeeded record's recorded output, as the built-in loop does.
+type recordedOutputDescriber struct{}
+
+func (recordedOutputDescriber) DescribeModelVisibleToolOutput(toolCall dexagents.AgentToolCall) (*string, error) {
+	output, err := dexagents.DescribeToolCallOutcome(toolCall)
+	return &output, err
 }
 
 type discardedOutput struct{}

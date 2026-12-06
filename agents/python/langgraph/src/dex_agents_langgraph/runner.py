@@ -442,6 +442,22 @@ class LangGraphAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
             # The session accepts images only from a runner that has this method.
             self.build_user_message_with_images = self._build_user_message_with_images
 
+    def describe_model_visible_tool_output(self, tool_call: AgentToolCall) -> str:
+        """Return the result text the model sees for a succeeded call, for tool call notes.
+
+        The tool Step records the tool message's content, and each resumed
+        model call sends it as ``describe_tool_call_outcome`` gives it.
+
+        .. versionadded:: 0.6.20
+
+        Args:
+            tool_call: A ``SUCCEEDED`` record.
+
+        Returns:
+            ``describe_tool_call_outcome(tool_call)``.
+        """
+        return describe_tool_call_outcome(tool_call)
+
     def build_user_message(self, text: str) -> FrameworkMessage:
         """Store user text as a LangChain ``HumanMessage``.
 

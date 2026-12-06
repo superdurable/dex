@@ -102,7 +102,8 @@ type AgentConfigBuilder func(ctx context.Context, build AgentBuildContext) (*adk
 // Runner runs one Eino ChatModelAgent configuration in Dex Step mode.
 //
 // It implements dexagents.AgentFrameworkRunner,
-// dexagents.UnfinishedTurnMessageBuilder, and
+// dexagents.UnfinishedTurnMessageBuilder,
+// dexagents.ModelVisibleToolOutputDescriber, and
 // dexagents.ToolCallStepOptionsProvider. It keeps no session state between
 // calls: every RunModelStep builds a fresh Eino agent and adk.Runner over the
 // session's stored messages, and every ExecuteDeferredToolCall builds a
@@ -615,6 +616,19 @@ func (runner *Runner) BuildUnfinishedTurnMessages(_ context.Context, turn dexage
 		return nil, err
 	}
 	return encodeMessages(results)
+}
+
+// DescribeModelVisibleToolOutput returns the result text the model sees for a succeeded call: its
+// recorded output. Each tool message holds the result as DescribeToolCallOutcome gives it, so a
+// tool call note may show it.
+//
+// It returns dexagents.DescribeToolCallOutcome(toolCall), or its error. Since 0.6.20.
+func (runner *Runner) DescribeModelVisibleToolOutput(toolCall dexagents.AgentToolCall) (*string, error) {
+	output, err := dexagents.DescribeToolCallOutcome(toolCall)
+	if err != nil {
+		return nil, err
+	}
+	return &output, nil
 }
 
 func (runner *Runner) buildAgentConfig(ctx context.Context, build AgentBuildContext) (*agentConfig, error) {

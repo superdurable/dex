@@ -69,6 +69,7 @@ from dex_agents import (
     AgentFrameworkRunner,
     AgentSessionFlow,
     AgentSessionOptions,
+    AgentToolCall,
     AgentTurnContext,
     AgentTurnOutcome,
     AgentUsage,
@@ -141,6 +142,10 @@ class ScriptedRunner(AgentFrameworkRunner):
             text=text,
             framework_item=json.dumps({"type": "user", "text": text}),
         )
+
+    def describe_model_visible_tool_output(self, tool_call: AgentToolCall) -> str:
+        # The model reads each recorded result unchanged.
+        return describe_tool_call_outcome(tool_call)
 
     async def run_model_step(self, turn: AgentTurnContext) -> AgentTurnOutcome:
         # The released 0.1.0 AgentTurnContext has no session_settings.

@@ -23,6 +23,7 @@ import {
   type ApprovalModeProvider,
   type AgentFrameworkRunner,
   type AgentSessionFlow,
+  type AgentToolCall,
   type AgentTracingOptions,
   type AgentTurnContext,
   type ModelSpendLimit,
@@ -153,6 +154,11 @@ export class ScriptedAgentRunner implements AgentFrameworkRunner<DeferredToolOut
 
   public buildUserMessage(text: string): FrameworkMessage {
     return toFrameworkMessage({ kind: "user", text });
+  }
+
+  public describeModelVisibleToolOutput(toolCall: AgentToolCall): string {
+    // The model reads each recorded result unchanged.
+    return describeToolCallOutcome(toolCall);
   }
 
   public async runModelStep(turn: AgentTurnContext): Promise<AgentTurnOutcome> {

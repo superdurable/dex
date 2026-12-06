@@ -483,6 +483,17 @@ export class BuiltinLoopAgentRunner implements AgentFrameworkRunner<DeferredTool
   }
 
   /**
+   * Returns the result text the model sees for a succeeded call: its recorded output. The model reads each result as
+   * {@link describeToolCallOutcome} gives it, so a tool call note may show it.
+   * @param toolCall - A `succeeded` record.
+   * @returns `describeToolCallOutcome(toolCall)`.
+   * @since 0.6.20
+   */
+  public describeModelVisibleToolOutput(toolCall: AgentToolCall): string {
+    return describeToolCallOutcome(toolCall);
+  }
+
+  /**
    * Returns the results of the turn's tool calls that are not stored yet.
    * @param turn - The ended turn, with every record final.
    * @returns One `tool_result` message per unstored result, in deferral order.

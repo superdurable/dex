@@ -376,6 +376,34 @@ class OpenAIAgentsRunner(AgentFrameworkRunner[DeferredToolOutcome]):
             text=text,
         )
 
+    def describe_model_visible_tool_output(self, tool_call: AgentToolCall) -> str | None:
+        """Return the result text the model sees for a succeeded call, for tool call notes.
+
+        A function tool with ``tool_output_guardrails`` gets ``None``: the
+        resumed run passes the recorded output through them, and they may
+        replace it, so a note shows the core's omitted-output text instead. A
+        tool source's call, or a tool without output guardrails, gets its
+        recorded output, which the model reads unchanged. The method runs no
+        application code.
+
+        .. versionadded:: 0.6.20
+
+        Args:
+            tool_call: A ``SUCCEEDED`` record.
+
+        Returns:
+            ``describe_tool_call_outcome(tool_call)``, or ``None`` for a tool
+            with output guardrails.
+        """
+        tool = (
+            None
+            if self._tool_sources.is_source_tool_call(tool_call)
+            else self._graph.tools_by_qualified_name.get(tool_call.tool_name)
+        )
+        if tool is not None and tool.original_tool.tool_output_guardrails:
+            return None
+        return describe_tool_call_outcome(tool_call)
+
     def _build_user_message_with_images(
         self, text: str, images: Sequence[AgentImageReference]
     ) -> FrameworkMessage:

@@ -301,7 +301,8 @@ func (definition *AgentDefinition) Name() string {
 // BuiltinLoopAgentRunner runs an AgentDefinition as the native Dex Agents loop, with no framework.
 //
 // It implements dexagents.AgentFrameworkRunner,
-// dexagents.UnfinishedTurnMessageBuilder, and
+// dexagents.UnfinishedTurnMessageBuilder,
+// dexagents.ModelVisibleToolOutputDescriber, and
 // dexagents.ToolCallStepOptionsProvider. RunModelStep makes at most one
 // model call, from committed state only. It stores every item as it appears:
 // the assistant item that asks for tools commits with the tool call records,
@@ -501,6 +502,21 @@ func (runner *BuiltinLoopAgentRunner) ExecuteDeferredToolCall(
 // Since 0.6.16.
 func (runner *BuiltinLoopAgentRunner) ToolCallStepOptions(toolCall dexagents.AgentToolCall) (*dexagents.ToolCallStepOptions, error) {
 	return runner.definition.toolSourceRouter.ToolCallStepOptions(toolCall)
+}
+
+// DescribeModelVisibleToolOutput returns the result text the model sees for a succeeded call: its
+// recorded output. The model reads each result as DescribeToolCallOutcome gives it, so a tool call
+// note may show it.
+//
+// It returns dexagents.DescribeToolCallOutcome(toolCall), or its error.
+//
+// Since 0.6.20.
+func (runner *BuiltinLoopAgentRunner) DescribeModelVisibleToolOutput(toolCall dexagents.AgentToolCall) (*string, error) {
+	output, err := dexagents.DescribeToolCallOutcome(toolCall)
+	if err != nil {
+		return nil, err
+	}
+	return &output, nil
 }
 
 // BuildUnfinishedTurnMessages returns the results of the turn's tool calls that are not stored yet.

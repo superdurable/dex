@@ -174,6 +174,7 @@ from dex_agents.runner import (
     DeferredToolOutcome,
     FrameworkMessage,
     ImageUserMessageBuilder,
+    ModelVisibleToolOutputDescriber,
     PlanModeRunner,
     ToolCallsRequested,
     ToolCallStepOptions,
@@ -3172,7 +3173,11 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
                     else AgentMessageOrigin.TURN_STEERED_NOTE
                 )
                 # The records are deleted below; the note keeps the next model from repeating them.
-                note = self._runner.build_user_message(build_tool_call_note(header, tool_calls))
+                note = self._runner.build_user_message(
+                    build_tool_call_note(
+                        header, tool_calls, self._describe_model_visible_tool_output
+                    )
+                )
                 if note.role is not MessageRole.USER:
                     raise ValueError("build_user_message must return a user message")
                 messages.append(note)
@@ -3268,7 +3273,11 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
         if finished_tool_calls:
             # The records are deleted below; the note keeps the next model from repeating writes.
             messages.append(
-                self._runner.build_user_message(build_turn_failure_note(finished_tool_calls))
+                self._runner.build_user_message(
+                    build_turn_failure_note(
+                        finished_tool_calls, self._describe_model_visible_tool_output
+                    )
+                )
             )
             origins.append(AgentMessageOrigin.TURN_FAILURE_NOTE)
         state = _append_messages(
@@ -3315,6 +3324,21 @@ class AgentSessionFlow(Flow[AgentSessionStartInput]):
             _LOGGER.warning(
                 "build_unfinished_turn_messages failed for %s; storing only the note",
                 state.active_turn_id,
+                exc_info=True,
+            )
+            return None
+
+    def _describe_model_visible_tool_output(self, tool_call: AgentToolCall) -> str | None:
+        """Return the runner's model-visible result, or None when it has none or raised."""
+        if not isinstance(self._runner, ModelVisibleToolOutputDescriber):
+            return None
+        try:
+            return self._runner.describe_model_visible_tool_output(tool_call)
+        except Exception:
+            # A runner defect must not block the note; the note omits the output instead.
+            _LOGGER.warning(
+                "describe_model_visible_tool_output failed for %s; the note omits its output",
+                tool_call.tool_call_id,
                 exc_info=True,
             )
             return None

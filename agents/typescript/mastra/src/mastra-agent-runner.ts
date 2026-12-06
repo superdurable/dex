@@ -336,6 +336,17 @@ export class MastraAgentRunner implements AgentFrameworkRunner {
   }
 
   /**
+   * Returns the result text the model sees for a succeeded call: its recorded output. Each resumed model call sends
+   * the result as {@link describeToolCallOutcome} gives it, so the session's tool call notes may show it.
+   * @param toolCall - A `succeeded` record.
+   * @returns `describeToolCallOutcome(toolCall)`.
+   * @since 0.6.20
+   */
+  public describeModelVisibleToolOutput(toolCall: AgentToolCall): string {
+    return describeToolCallOutcome(toolCall);
+  }
+
+  /**
    * Makes one model call of a turn with `agent.stream()`.
    *
    * Every tool of the agent is passed as a Mastra client tool, so Mastra stops after the model call

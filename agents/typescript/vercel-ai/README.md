@@ -198,6 +198,12 @@ result exists only inside a model call, and its raw output may hold what
 rounds were already stored with their converted output. Only a call without a
 succeeded final record gets the core's unknown-outcome text.
 
+For the same reason, since 0.6.20, the core's tool call notes show the core's
+`omittedOutputToolResult` for a succeeded call of a tool with `toModelOutput`,
+never its raw output. `describeModelVisibleToolOutput` tells the core which
+results it may copy: the recorded output of any other tool, and of a tool
+source's call.
+
 ### Upgrading from 0.6.11
 
 Adapter 0.6.12 writes run state version 2, because its run state no longer

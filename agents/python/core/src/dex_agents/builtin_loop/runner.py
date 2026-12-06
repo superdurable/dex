@@ -862,6 +862,22 @@ class BuiltinLoopAgentRunner:
         """
         return [encode_builtin_loop_message(result) for result in _unstored_tool_results(turn)]
 
+    def describe_model_visible_tool_output(self, tool_call: AgentToolCall) -> str:
+        """Return the result text the model sees for a succeeded call: its recorded output.
+
+        The model reads each result as ``describe_tool_call_outcome`` gives it,
+        so a tool call note may show it.
+
+        .. versionadded:: 0.6.20
+
+        Args:
+            tool_call: A ``SUCCEEDED`` record.
+
+        Returns:
+            ``describe_tool_call_outcome(tool_call)``.
+        """
+        return describe_tool_call_outcome(tool_call)
+
     def estimate_input_tokens(self, turn: AgentTurnContext) -> int:
         """Estimate the model input of the next ``run_model_step`` with the model client.
 

@@ -1044,6 +1044,7 @@ interface AgentFrameworkRunner<ToolOutcome = ToolExecutionResult> {
   runModelStep(turn: AgentTurnContext): Promise<AgentTurnOutcome>;
   executeDeferredToolCall(call: DeferredToolExecution): Promise<ToolOutcome>;
   buildUnfinishedTurnMessages?(turn: AgentTurnContext): FrameworkMessage[]; // optional
+  describeModelVisibleToolOutput?(toolCall: AgentToolCall): string | null; // optional since 0.6.20; see the failure note
   buildUserMessageWithImages?(text: string, images: AgentImageReference[]): FrameworkMessage; // optional; see Images
 }
 
@@ -1606,7 +1607,7 @@ When a turn fails after tool calls finished, the messages its model calls
 produced are lost with the framework run state. `RecordTurnFailure` therefore
 appends one note, built with `runner.buildUserMessage`, as the failed turn's
 last message, so the next turn's model does not repeat a write. The text is
-`buildTurnFailureNote(records)`, identical to the Python core:
+`buildTurnFailureNote(records, describeModelVisibleToolOutput)`, identical to the Python core:
 
 ```text
 [Dex] The previous turn failed after these tool calls ran:
@@ -1614,6 +1615,13 @@ last message, so the next turn's model does not repeat a write. The text is
 - charge_card {"amount":5} -> outcome_unknown: The tool call's outcome is unknown: ...
 Do not repeat these tool calls unless the user asks again.
 ```
+
+Every later turn sends the note to the model, so it shows only what the model may see. A `succeeded` call
+shows the text the runner's optional `describeModelVisibleToolOutput(record)` returns, the result its model
+read. A runner without the method, or a `null` answer, gets `omittedOutputToolResult` instead, because the raw
+output may hold what the application keeps from the model, such as a field that a Vercel AI SDK tool's
+`toModelOutput` drops. Every other call shows `describeToolCallOutcome(record)`: the failure, the rejection, or
+the unknown outcome. Since 0.6.20; earlier versions copied the raw output.
 
 An outcome longer than `toolCallNoteMaxOutputBytes` (2,000 UTF-8 bytes) keeps its longest prefix of
 whole code points within that budget, followed by `toolCallNoteTruncationMarker`, such as

@@ -336,7 +336,9 @@ failure the model should see.
   the SDK dropped its message; create the tool with `errorFunction: null` to
   keep it.
 - Output guardrails run when the resumed `RunModel` returns the recorded
-  result.
+  result. They may replace it, so since 0.6.20 the core's tool call notes show
+  `omittedOutputToolResult` for a succeeded call of a tool with
+  `outputGuardrails`, never its recorded output.
 
 ## Testing
 
