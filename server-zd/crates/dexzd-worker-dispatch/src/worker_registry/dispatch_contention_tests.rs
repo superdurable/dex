@@ -97,6 +97,8 @@ fn rpc_request(index: usize, sticky_app_worker_id: Option<String>) -> DispatchRe
         partition: Some(PartitionId(
             u16::try_from(index % 8).expect("small partition"),
         )),
+        caller_answer_by: None,
+        callers: None,
     }
 }
 

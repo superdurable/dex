@@ -94,6 +94,8 @@ async fn an_rpc_waiting_when_matching_removes_its_partition_fails_as_retryable()
                     ..InvokeWorkerRpcRequest::default()
                 },
                 deadline: tokio::time::Instant::now() + Duration::from_secs(30),
+                caller_answer_by: None,
+                callers: None,
             })
             .await
     });

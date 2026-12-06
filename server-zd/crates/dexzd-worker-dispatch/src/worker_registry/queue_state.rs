@@ -312,6 +312,8 @@ mod tests {
                     sticky_wait: Some(Duration::ZERO),
                     dispatch_wait: Some(Duration::from_millis(1)),
                     partition: None,
+                    caller_answer_by: None,
+                    callers: None,
                 })
                 .expect("dispatch starts");
             assert!(matches!(

@@ -26,6 +26,7 @@ use dexzd_protocol::dex::{
     WorkerErrorResponse,
 };
 use dexzd_protocol::dexzd::v1::{HardDeleteObjectReference, HistorySegmentRecord, LogPosition};
+use dexzd_worker_dispatch::DispatchCallers;
 use futures::future::BoxFuture;
 use tokio::time::Instant;
 
@@ -71,6 +72,10 @@ pub struct WorkerRpcInvocation {
     pub request: InvokeWorkerRpcRequest,
     /// The call fails with [`RpcInvokeError::DeadlineExceeded`] after this instant.
     pub deadline: Instant,
+    /// When the first caller stops waiting; no Worker receives the request from then on.
+    pub caller_answer_by: Option<Instant>,
+    /// Callers of a call that outlives them; no Worker receives the request once none waits.
+    pub callers: Option<DispatchCallers>,
 }
 
 /// A Worker's successful RPC response.

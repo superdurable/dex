@@ -6,7 +6,9 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-use std::time::{Duration, SystemTime};
+use std::fmt;
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
 
 use dexzd_keyspace::PartitionId;
 use dexzd_protocol::dex::{
@@ -14,6 +16,7 @@ use dexzd_protocol::dex::{
     InvokeWorkerRpcRequest, PollWorkerTaskFrame,
 };
 use dexzd_request_validation::quote_go_string;
+use futures::future::BoxFuture;
 
 use super::unsupported_types::{TaskKind, TaskTypeKey};
 
@@ -101,9 +104,54 @@ pub struct DispatchRequest {
     pub dispatch_wait: Option<Duration>,
     /// Partition of the Flow; removing the partition ends the search while it waits.
     pub partition: Option<PartitionId>,
+    /// When the caller stops waiting; no Worker receives the task from then on. `None` sets no bound.
+    pub caller_answer_by: Option<Instant>,
+    /// Callers of a dispatch that outlives them; no Worker receives the task once none waits.
+    pub callers: Option<DispatchCallers>,
 }
 
 impl DispatchRequest {
+    /// Returns [`DispatchOutcome::DeadlineExceeded`] once the caller deadline passed,
+    /// [`DispatchOutcome::Cancelled`] once every caller left, or `None` while a caller waits.
+    pub(super) fn abandoned_outcome(&self) -> Option<DispatchOutcome> {
+        if self
+            .caller_answer_by
+            .is_some_and(|answer_by| Instant::now() >= answer_by)
+        {
+            return Some(DispatchOutcome::DeadlineExceeded);
+        }
+        if self
+            .callers
+            .as_ref()
+            .is_some_and(|callers| !callers.has_waiting_caller())
+        {
+            return Some(DispatchOutcome::Cancelled);
+        }
+        None
+    }
+
+    /// Completes when the caller deadline passes or every caller leaves; never without either.
+    pub(super) async fn abandoned(&self) {
+        let caller_deadline = async {
+            match self.caller_answer_by {
+                Some(answer_by) => {
+                    tokio::time::sleep_until(tokio::time::Instant::from_std(answer_by)).await;
+                }
+                None => std::future::pending().await,
+            }
+        };
+        let callers_left = async {
+            match &self.callers {
+                Some(callers) => callers.all_callers_left().await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            () = caller_deadline => {},
+            () = callers_left => {},
+        }
+    }
+
     /// Returns the task type the payload runs, as the unsupported type cache names it.
     pub(super) fn task_type(&self) -> TaskTypeKey {
         let (kind, name) = match &self.payload {
@@ -138,5 +186,50 @@ impl DispatchRequest {
                 quote_go_string(&value.flow_type)
             ),
         }
+    }
+}
+
+/// Reports whether anyone still waits for the result of a dispatch.
+pub trait DispatchCallerPresence: Send + Sync {
+    /// Returns whether at least one caller still waits for the result.
+    fn has_waiting_caller(&self) -> bool;
+
+    /// Completes once no caller waits for the result.
+    fn all_callers_left(&self) -> BoxFuture<'_, ()>;
+}
+
+/// Callers of a dispatch that outlives them; matching hands the task out only while one waits.
+#[derive(Clone)]
+pub struct DispatchCallers(Arc<dyn DispatchCallerPresence>);
+
+impl DispatchCallers {
+    /// Wraps `presence`, which matching asks right before it hands the task to a Worker.
+    pub fn new(presence: Arc<dyn DispatchCallerPresence>) -> Self {
+        Self(presence)
+    }
+
+    /// Returns whether at least one caller still waits for the result.
+    pub fn has_waiting_caller(&self) -> bool {
+        self.0.has_waiting_caller()
+    }
+
+    /// Completes once no caller waits for the result.
+    pub async fn all_callers_left(&self) {
+        self.0.all_callers_left().await;
+    }
+}
+
+impl fmt::Debug for DispatchCallers {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Asking the presence may take its owner's locks, so formatting never does.
+        formatter
+            .debug_struct("DispatchCallers")
+            .finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for DispatchCallers {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
     }
 }

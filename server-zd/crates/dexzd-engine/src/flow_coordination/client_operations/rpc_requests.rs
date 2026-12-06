@@ -13,6 +13,8 @@ use std::sync::{Arc, Mutex};
 
 use dexzd_keyspace::RunId;
 use dexzd_protocol::dex::{ErrorSubStatus, InvokeRpcResponse};
+use dexzd_worker_dispatch::{DispatchCallerPresence, DispatchCallers};
+use futures::future::BoxFuture;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -130,29 +132,27 @@ impl RpcRequestGuard {
     ///
     /// The call stays in the table until it finishes, so a same-ID caller joins it meanwhile.
     pub(crate) async fn all_callers_left(&self) {
-        loop {
-            self.result_sender().closed().await;
-            // A joiner may subscribe between the wake-up and this check.
-            if !self.has_callers() {
-                return;
-            }
-        }
+        self.caller_presence().wait_until_all_callers_left().await;
     }
 
     /// Returns whether a caller waits for the result; ordered against joins by the table lock.
     pub(crate) fn has_callers(&self) -> bool {
-        let _requests = self
-            .table
-            .requests
-            .lock()
-            .expect("RPC request table lock is not poisoned");
-        self.result_sender().receiver_count() > 0
+        self.caller_presence().has_callers()
     }
 
-    fn result_sender(&self) -> &watch::Sender<Option<RpcResult>> {
-        self.sender
-            .as_ref()
-            .expect("an unfinished call owns its result sender")
+    /// Returns the callers of this call, for Worker dispatch to check right before a hand-out.
+    pub(crate) fn dispatch_callers(&self) -> DispatchCallers {
+        DispatchCallers::new(Arc::new(self.caller_presence()))
+    }
+
+    fn caller_presence(&self) -> RpcCallerPresence {
+        RpcCallerPresence {
+            table: Arc::clone(&self.table),
+            result: self
+                .sender
+                .clone()
+                .expect("an unfinished call owns its result sender"),
+        }
     }
 
     fn resolve(&mut self, result: RpcResult) {
@@ -165,6 +165,44 @@ impl RpcRequestGuard {
             sender.send_replace(Some(result));
             requests.remove(&self.key);
         }
+    }
+}
+
+/// Whether a caller still waits for one shared call.
+struct RpcCallerPresence {
+    table: Arc<RpcRequestTable>,
+    // Only counts the callers' receivers; the guard alone publishes the result.
+    result: watch::Sender<Option<RpcResult>>,
+}
+
+impl RpcCallerPresence {
+    async fn wait_until_all_callers_left(&self) {
+        loop {
+            self.result.closed().await;
+            // A joiner may subscribe between the wake-up and this check.
+            if !self.has_callers() {
+                return;
+            }
+        }
+    }
+
+    fn has_callers(&self) -> bool {
+        let _requests = self
+            .table
+            .requests
+            .lock()
+            .expect("RPC request table lock is not poisoned");
+        self.result.receiver_count() > 0
+    }
+}
+
+impl DispatchCallerPresence for RpcCallerPresence {
+    fn has_waiting_caller(&self) -> bool {
+        self.has_callers()
+    }
+
+    fn all_callers_left(&self) -> BoxFuture<'_, ()> {
+        Box::pin(self.wait_until_all_callers_left())
     }
 }
 

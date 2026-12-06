@@ -723,8 +723,16 @@ has run the RPC. This covers the wait for locks and the waits after the locks
 are taken, such as for earlier writes to commit. When calls share a request
 ID, the deadline of the first caller sets this bound, and a joiner never
 resets it. A queued call that every caller has abandoned leaves the queue. A
-locked RPC whose keys were free runs as it would without this bound. After
-the Worker receives the RPC, the call runs under its handler timeout.
+locked RPC whose keys were free never gets the lock conflict error from this
+bound. After the Worker receives the RPC, the call runs under its handler
+timeout.
+
+Every RPC, with or without locks, reaches a Worker only while a caller still
+waits, and no later than shortly before the first caller's deadline. An RPC
+that still waits for a free Worker then stops waiting. Shortly before the
+caller's deadline it fails with **DEADLINE_EXCEEDED**. When every caller has
+left, it leaves matching. Changed in 0.1.40: before, an RPC could reach a Worker after
+its caller had given up, so a retry with a new request ID could run it twice.
 
 Each run can queue 64 RPCs per key and 256 RPCs in total. A call that needs
 several keys occupies one slot on each key and one slot in the run. It holds

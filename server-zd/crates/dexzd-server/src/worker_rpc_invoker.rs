@@ -51,6 +51,10 @@ impl PullWorkerRpcInvoker {
                 sticky_wait: None,
                 dispatch_wait: None,
                 partition: Some(invocation.partition),
+                caller_answer_by: invocation
+                    .caller_answer_by
+                    .map(tokio::time::Instant::into_std),
+                callers: invocation.callers,
             })
             .map_err(|status| RpcInvokeError::NoWorkerAvailable {
                 detail: status.message().to_owned(),

@@ -351,6 +351,8 @@ fn rpc_request(rpc_name: &str) -> DispatchRequest {
         sticky_wait: None,
         dispatch_wait: Some(Duration::from_secs(2)),
         partition: None,
+        caller_answer_by: None,
+        callers: None,
     }
 }
 

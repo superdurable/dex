@@ -47,7 +47,10 @@ mod worker_streams;
 use backlog_matching::QueueMatching;
 pub use backlog_matching::TaskClaim;
 pub use dispatch_handle::DispatchHandle;
-pub use dispatch_request::{DispatchEvent, DispatchOutcome, DispatchRequest, DispatchTaskPayload};
+pub use dispatch_request::{
+    DispatchCallerPresence, DispatchCallers, DispatchEvent, DispatchOutcome, DispatchRequest,
+    DispatchTaskPayload,
+};
 use queue_state::{MatchingQueueKey, QueueWaiter, QueuedTaskMetric, SearchState};
 pub use step_reservation::{
     ReservedStepStream, StepStreamRequest, StepStreamReservation, StepTaskEvent, StepTaskHandle,
@@ -478,6 +481,10 @@ impl WorkerDispatch {
             if *cancel.borrow() {
                 return Some(DispatchOutcome::Cancelled);
             }
+            // No await follows until the task frame is sent, so no Worker gets an abandoned task.
+            if let Some(outcome) = request.abandoned_outcome() {
+                return Some(outcome);
+            }
             let now = Instant::now();
             search.excluded_streams.retain(|_, until| *until > now);
             let picked = self.pick_worker(
@@ -589,6 +596,7 @@ impl WorkerDispatch {
                 changed = cancel.changed() => { if changed.is_err() || *cancel.borrow() { return Some(DispatchOutcome::Cancelled); } },
                 changed = shutdown.changed() => { if changed.is_err() || *shutdown.borrow() { return Some(DispatchOutcome::ServerClosing); } },
                 () = backlog_matching::partition_removed(task.partition_search) => return Some(DispatchOutcome::ServerClosing),
+                () = request.abandoned() => {},
             }
         }
         None

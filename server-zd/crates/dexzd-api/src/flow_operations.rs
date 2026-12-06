@@ -138,8 +138,10 @@ pub trait FlowOperations: Send + Sync + 'static {
     /// The lock wait bounds only lock acquisition. `caller_answer_by`, the first caller's answer
     /// time, also ends a contended lock wait. Once a locked RPC has queued for a lock, it reaches a
     /// Worker only while a caller remains and before `caller_answer_by`; otherwise it fails with
-    /// `ABORTED`. A locked RPC that took free locks runs as without this bound. `None` sets no caller
-    /// deadline. A same-ID joiner never resets the bound. A dispatched RPC runs under its Worker
+    /// `ABORTED`. A locked RPC that took free locks waits as without this bound. `None` sets no
+    /// caller deadline. Any RPC reaches a Worker only before `caller_answer_by` and while a caller
+    /// remains; otherwise it fails with `DEADLINE_EXCEEDED`, or `UNAVAILABLE` once every caller
+    /// left. A same-ID joiner never resets the bound. A dispatched RPC runs under its Worker
     /// timeout.
     async fn invoke_rpc(
         &self,

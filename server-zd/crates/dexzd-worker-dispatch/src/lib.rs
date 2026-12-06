@@ -15,7 +15,8 @@ mod worker_registry;
 pub use matching_config::MatchingConfig;
 pub use task_backlog::{ClaimReply, ClaimResult, HeadsScanToken, QueuedTaskRef, ScannedQueueHead};
 pub use worker_registry::{
-    DispatchEvent, DispatchHandle, DispatchOutcome, DispatchRequest, DispatchTaskPayload,
-    ReservedStepStream, StepStreamRequest, StepStreamReservation, StepTaskEvent, StepTaskHandle,
-    StepTaskSendFailure, TaskClaim, WorkerDispatch, WorkerTaskService,
+    DispatchCallerPresence, DispatchCallers, DispatchEvent, DispatchHandle, DispatchOutcome,
+    DispatchRequest, DispatchTaskPayload, ReservedStepStream, StepStreamRequest,
+    StepStreamReservation, StepTaskEvent, StepTaskHandle, StepTaskSendFailure, TaskClaim,
+    WorkerDispatch, WorkerTaskService,
 };

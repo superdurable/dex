@@ -45,10 +45,11 @@ use crate::flow_coordination::{
 // Commit outcomes may be unknown at this bound; it is independent of the Worker's RPC timeout.
 const RPC_COMMIT_PROCESSING_BUDGET: Duration = Duration::from_secs(60);
 
-/// What stops a locked RPC that queued for a lock before its first Worker dispatch.
+/// What stops an RPC whose callers stopped waiting before its first Worker dispatch.
 ///
-/// A call that took free locks behaves as without these bounds, whatever its caller does. The
-/// default bounds nothing, as for an RPC without locks.
+/// Worker dispatch applies the caller bounds to every RPC. The engine's own waits apply them
+/// only to a locked RPC that queued for a lock; a call that took free locks waits as without
+/// them. The default bounds nothing.
 #[derive(Clone, Copy, Default)]
 struct RpcLockWaitLimits<'a> {
     /// When the caller that started the call must get an answer; `None` sets no caller bound.
@@ -132,8 +133,10 @@ impl FlowCoordinatorRegistry {
     /// The lock wait bounds only lock acquisition, and `caller_answer_by` also ends a contended
     /// wait. Once a locked RPC has queued for a lock, it reaches a Worker only while a caller
     /// remains and before `caller_answer_by`, through the waits after the grant; otherwise it
-    /// fails with `ABORTED`. A locked RPC that took free locks runs as without this bound.
+    /// fails with `ABORTED`. A locked RPC that took free locks waits as without this bound.
     /// `None` sets no caller deadline.
+    /// Any RPC reaches a Worker only before `caller_answer_by` and while a caller remains;
+    /// otherwise it fails with `DEADLINE_EXCEEDED`, or `UNAVAILABLE` once every caller left.
     /// A same-ID joiner never resets the first caller's bound. A dispatched RPC runs under its
     /// Worker timeout. The lock wait cap applies only to a locked call that starts executing.
     pub async fn invoke_rpc_with_caller_deadline(
@@ -170,14 +173,13 @@ impl FlowCoordinatorRegistry {
             run.run_id
         };
         if !is_transactional {
+            // Dropping this call cancels its dispatch, so only the caller deadline goes along.
+            let limits = RpcLockWaitLimits {
+                caller_answer_by,
+                ..RpcLockWaitLimits::default()
+            };
             return self
-                .invoke_rpc_once(
-                    flow,
-                    run_id,
-                    request,
-                    is_transactional,
-                    RpcLockWaitLimits::default(),
-                )
+                .invoke_rpc_once(flow, run_id, request, is_transactional, limits)
                 .await;
         }
         let admission = self
@@ -273,6 +275,9 @@ impl FlowCoordinatorRegistry {
                 return Ok(response);
             }
         }
+        // Worker dispatch hands out every RPC only while its callers wait.
+        let caller_answer_by = limits.caller_answer_by;
+        let callers = limits.callers.map(RpcRequestGuard::dispatch_callers);
         // Only a locked RPC that queues for a lock is bounded by its callers before dispatch.
         let mut limits = if lock_keys.is_empty() {
             RpcLockWaitLimits::default()
@@ -363,6 +368,8 @@ impl FlowCoordinatorRegistry {
                 sticky_app_worker_id: run.record.sticky_app_worker_id.clone(),
                 request: worker_request,
                 deadline,
+                caller_answer_by,
+                callers,
             });
         // A stalled invoker must not hold the RPC locks past the deadline (plan 8.3).
         let result = tokio::time::timeout_at(deadline, call)
