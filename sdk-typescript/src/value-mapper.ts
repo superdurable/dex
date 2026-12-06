@@ -186,7 +186,7 @@ export class ValueHydrator {
     const values = await this.loadBlobValues(flowId, [{ blobId, value }]);
     const hydrated = values[blobId];
     if (hydrated?.kind === undefined || blobIdOf(hydrated) !== undefined) {
-      throw hydrationError(`Dex did not hydrate blob ${blobId}`, blobOmissionWorkerDetail);
+      throw blobOmissionError(blobId);
     }
     this.writeCachedValue(flowId, blobId, hydrated);
     return hydrated;
@@ -228,7 +228,7 @@ export class ValueHydrator {
       for (const [blobId, pending] of missing) {
         const value = values[blobId];
         if (value?.kind === undefined || blobIdOf(value) !== undefined) {
-          throw hydrationError(`Dex did not hydrate blob ${blobId}`, blobOmissionWorkerDetail);
+          throw blobOmissionError(blobId);
         }
         this.writeCachedValue(flowId, blobId, value);
         for (const index of pending.indexes) {
@@ -308,7 +308,11 @@ export class ValueHydrator {
       if (blobs.length === 1 && onlyBlob !== undefined) {
         throw markSdkHydrationError(
           new BlobMessageTooLargeError(flowId, onlyBlob.blobId, failure.details || failure.message, { cause: failure }),
-          blobTooLargeWorkerDetail,
+          {
+            errorType: "BlobMessageTooLargeError",
+            detail: blobTooLargeWorkerDetail,
+            logText: `blob ${JSON.stringify(onlyBlob.blobId)} exceeds the gRPC message size limit`,
+          },
         );
       }
       const half = Math.floor(blobs.length / 2);
@@ -405,14 +409,38 @@ function unary<Response>(
   });
 }
 
+/** Fixed reasons of SDK hydration failures; the Worker sends them in clear. */
+type HydrationFailureReason =
+  | "Flow ID is required"
+  | "Value has no concrete kind"
+  | "Value hydration left an unresolved entry"
+  | "the BlobCache failed";
+
 /**
- * Builds a hydration failure and registers it as the SDK's own.
- * The Worker sends `workerDetail`, or the fixed message when omitted, in clear.
+ * Builds a hydration failure with a fixed reason and registers it as the SDK's own.
+ * The Worker fields come from the reason constant, never from the error object.
  * @returns The new error.
  */
-function hydrationError(detail: string, workerDetail?: string): ValueMappingError {
-  const failure = new ValueMappingError("hydrate", detail);
-  return markSdkHydrationError(failure, workerDetail ?? failure.message);
+function hydrationError(reason: HydrationFailureReason): ValueMappingError {
+  const workerDetail = `Cannot hydrate Dex Value: ${reason}`;
+  return markSdkHydrationError(new ValueMappingError("hydrate", reason), {
+    errorType: "ValueMappingError",
+    detail: workerDetail,
+    logText: workerDetail,
+  });
+}
+
+/**
+ * Builds the failure for a blob that LoadBlobs omitted.
+ * The Client error names the blob; the Worker sends a fixed detail and logs the blob ID.
+ * @returns The new error.
+ */
+function blobOmissionError(blobId: string): ValueMappingError {
+  return markSdkHydrationError(new ValueMappingError("hydrate", `Dex did not hydrate blob ${blobId}`), {
+    errorType: "ValueMappingError",
+    detail: blobOmissionWorkerDetail,
+    logText: `LoadBlobs omitted blob ${JSON.stringify(blobId)}`,
+  });
 }
 
 function mappingError(

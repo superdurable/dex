@@ -17,6 +17,7 @@ import { createFlowServiceChannel } from "../src/flow-service-tls.js";
 import type { FlowServiceClient, LoadBlobsRequest, LoadBlobsResponse } from "../src/gen/dex.js";
 import { Value as ProtoValue, WorkerErrorResponse } from "../src/gen/dex.js";
 import { isGrpcMessageSizeError } from "../src/grpc-status.js";
+import { disabledPayloadEncryption } from "../src/payload-value-encryption.js";
 import { PullWorker } from "../src/pull-worker.js";
 import { ValueHydrator } from "../src/value-mapper.js";
 
@@ -172,16 +173,19 @@ test("a Worker sends fixed text for a blob over the limit and logs its identifie
   const service = new LimitedBlobService(0, undefined, undefined, grpcError(status.RESOURCE_EXHAUSTED, `${receiveLimitMessage} ${sentinel}`));
   const failure = await rejection(hydrator(service).hydrate("flow-1", blobValues(1)[0]));
   assert.ok(failure instanceof BlobMessageTooLargeError && failure.message.includes(sentinel), "the Client error is unchanged");
-  const workerErrorResponseForServer = (PullWorker.prototype as unknown as {
+  const worker = PullWorker.prototype as unknown as {
     workerErrorResponseForServer(this: unknown, task: unknown, failure: unknown, grpcStatus: number): Promise<WorkerErrorResponse>;
-  }).workerErrorResponseForServer;
+    sealWorkerErrorResponse: unknown;
+  };
+  // A Worker without a codec sends error text in clear, so the previous code exposed the gRPC text.
+  const host = { payloadEncryption: disabledPayloadEncryption(), sealWorkerErrorResponse: worker.sealWorkerErrorResponse };
   const task = { taskId: "t", request: { $case: "execute", value: { flowType: "T", context: { flowId: "flow-1" } } } };
   const logged: unknown[][] = [];
   const originalError = console.error;
   console.error = (...items: unknown[]) => logged.push(items);
   let response: WorkerErrorResponse;
   try {
-    response = await workerErrorResponseForServer.call({}, task, failure, status.UNKNOWN);
+    response = await worker.workerErrorResponseForServer.call(host, task, failure, status.UNKNOWN);
   } finally {
     console.error = originalError;
   }
@@ -192,7 +196,11 @@ test("a Worker sends fixed text for a blob over the limit and logs its identifie
   assert.equal(response.errorType, "BlobMessageTooLargeError");
   assert.match(response.detail, /^dex: a blob exceeds the gRPC message size limit; raise grpcMaxMessageBytes/);
   assert.equal(response.stackTrace, "");
-  assert.deepEqual(logged.map((items) => items[2]), [failure], "the Worker log has the error with its identifiers");
+  assert.deepEqual(logged, [[
+    "Dex Worker could not load request values",
+    "flow-1",
+    "blob \"blob-0\" exceeds the gRPC message size limit",
+  ]], "the Worker log has the SDK diagnostic with its identifiers");
 });
 
 class LimitedBlobService {

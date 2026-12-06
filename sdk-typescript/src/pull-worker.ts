@@ -43,12 +43,14 @@ import {
 import {
   disabledPayloadEncryption,
   isPayloadEncryptionErrorWithoutThrowing,
+  payloadErrorTextForWorkerLog,
   payloadWorkerErrorResponse,
   sdkHydrationWorkerFailure,
   type PayloadEncryption,
 } from "./payload-value-encryption.js";
 import { Timestamp } from "./gen/google/protobuf/timestamp.js";
 import { rpcFailureForLog, workerErrorResponse } from "./grpc-status.js";
+import { RetryAfterError } from "./retry-after.js";
 import type { StepOutputEmitter } from "./invocation-context.js";
 import type { PullWorkerOptions } from "./options.js";
 import { PullRegistration, PullRegistrationError } from "./pull-registration.js";
@@ -673,7 +675,8 @@ export class PullWorker implements PullSlotStreamHost {
   /**
    * Encrypts the detail and stack trace of a Worker error in the `dex-encoded:` format.
    * SDK hydration and payload errors send fixed SDK text in clear; Dex matches blob-loading text.
-   * Their identifiers, such as blob IDs and key IDs, go to the Worker log instead.
+   * One `RetryAfterError` around them is unwrapped, and its delay is kept.
+   * The Worker log gets only SDK-written diagnostics, such as blob IDs and validated key IDs.
    * @returns The response to send; never plaintext application text when encryption fails.
    */
   private async workerErrorResponseForServer(
@@ -682,15 +685,22 @@ export class PullWorker implements PullSlotStreamHost {
     grpcStatus: status,
   ): Promise<WorkerErrorResponse> {
     try {
-      const hydrationFailure = sdkHydrationWorkerFailure(failure);
+      const { reported, retryAfterSeconds } = unwrapRetryAfterError(failure);
+      const hydrationFailure = sdkHydrationWorkerFailure(reported);
       if (hydrationFailure !== undefined) {
-        console.error("Dex Worker could not load request values", task.request?.value?.context?.flowId, failure);
-        return WorkerErrorResponse.create({ ...hydrationFailure, stackTrace: "", retryAfterSeconds: 0, grpcStatus });
+        logWorkerFailureDiagnostic("Dex Worker could not load request values", task, hydrationFailure.logText);
+        return WorkerErrorResponse.create({
+          detail: hydrationFailure.detail,
+          errorType: hydrationFailure.errorType,
+          stackTrace: "",
+          retryAfterSeconds,
+          grpcStatus,
+        });
       }
-      if (isPayloadEncryptionErrorWithoutThrowing(failure)) {
-        console.error("Dex Worker payload encryption failed", task.request?.value?.context?.flowId, failure);
+      if (isPayloadEncryptionErrorWithoutThrowing(reported)) {
+        logWorkerFailureDiagnostic("Dex Worker payload encryption failed", task, payloadErrorTextForWorkerLog(reported));
         // Built before reading name, message, or stack, so no codec or handler text reaches the Server.
-        return payloadWorkerErrorResponse(failure, grpcStatus);
+        return payloadWorkerErrorResponse(reported, grpcStatus, retryAfterSeconds);
       }
       return await this.sealWorkerErrorResponse(task, failure, workerErrorResponse(failure, grpcStatus));
     } catch {
@@ -1003,6 +1013,33 @@ export class PullWorker implements PullSlotStreamHost {
       clearTimeout(poll.retryTimer);
       poll.retryTimer = undefined;
     }
+  }
+}
+
+/**
+ * Unwraps one `RetryAfterError`, as `workerErrorResponse` does.
+ * @returns Its cause and positive int32 delay, or the failure itself with no delay.
+ */
+function unwrapRetryAfterError(failure: unknown): { reported: unknown; retryAfterSeconds: number } {
+  try {
+    if (failure instanceof RetryAfterError && failure.cause instanceof Error) {
+      const seconds = failure.afterSeconds;
+      const isValidDelay = Number.isInteger(seconds) && seconds > 0 && seconds <= 2_147_483_647;
+      return { reported: failure.cause, retryAfterSeconds: isValidDelay ? seconds : 0 };
+    }
+  } catch {
+    // A hostile getter or Proxy trap leaves the failure on the ordinary path.
+  }
+  return { reported: failure, retryAfterSeconds: 0 };
+}
+
+/** Logs an SDK-written diagnostic; a failing logger never changes the Worker response. */
+function logWorkerFailureDiagnostic(message: string, task: PollWorkerTask, diagnostic: string): void {
+  try {
+    const flowId = task.request?.value?.context?.flowId;
+    console.error(message, typeof flowId === "string" ? flowId : "", diagnostic);
+  } catch {
+    // Logging is best effort.
   }
 }
 
