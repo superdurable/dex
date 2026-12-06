@@ -595,7 +595,7 @@ func payloadFailureCategory(err error, fallback string) string {
 // *PayloadDecodeError with a defined category, its creation-time snapshot.
 func payloadFailureCategoryAndSnapshot(err error, fallback string) (string, *payloadDecodeErrorSnapshot) {
 	if errors.Is(err, ErrPayloadCodecNotConfigured) {
-		return ErrPayloadCodecNotConfigured.Error(), nil
+		return payloadCodecNotConfiguredText, nil
 	}
 	var codecErr *payloadCodecError
 	if errors.As(err, &codecErr) {

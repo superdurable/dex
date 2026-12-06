@@ -32,7 +32,10 @@ import (
 //	}
 //
 // Since 1.45.16.
-var ErrPayloadCodecNotConfigured = errors.New("value is encrypted; configure a PayloadCodec")
+var ErrPayloadCodecNotConfigured = errors.New(payloadCodecNotConfiguredText)
+
+// payloadCodecNotConfiguredText is what Worker plaintext uses; ErrPayloadCodecNotConfigured is reassignable.
+const payloadCodecNotConfiguredText = "value is encrypted; configure a PayloadCodec"
 
 // PayloadContext identifies the Flow that stores the payloads of one PayloadCodec call.
 //
@@ -266,12 +269,13 @@ const (
 //		log.Printf("payload key %q is missing from the key file", decodeErr.KeyID)
 //	}
 //
-// When the SDK reports a payload failure to the Server in plaintext Worker error text, it uses only
-// the category and key ID that it recorded when it created the error. Changing Category or KeyID
-// afterwards changes Error, but not that Worker text.
+// When a Worker reports a payload failure to the Server, the plaintext Worker error detail names
+// only the category that the SDK recorded when it created the error. It never names the key ID.
+// Changing Category or KeyID afterwards changes Error, but not that Worker detail. The Worker log
+// and the local error keep KeyID.
 //
-// Since 1.45.16. Changed in 1.45.18: plaintext Worker failure text ignores later changes to
-// Category and KeyID.
+// Since 1.45.16. Changed in 1.45.18: the plaintext Worker error detail uses the SDK's fixed
+// category text and omits the key ID.
 type PayloadDecodeError struct {
 	// Category is the first check that failed.
 	Category PayloadErrorCategory

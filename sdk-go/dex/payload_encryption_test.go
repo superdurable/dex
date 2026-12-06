@@ -821,6 +821,30 @@ func TestWorkerPayloadFailureDetailIsConstantText(t *testing.T) {
 	require.Equal(t, "dex: the Worker could not decrypt payloads: unknown_key", frame.GetDetail(), "no key ID in plaintext")
 }
 
+// Not parallel: it replaces the package-level sentinel.
+func TestWorkerPayloadFailureIgnoresReplacedCodecNotConfiguredSentinel(t *testing.T) {
+	original := ErrPayloadCodecNotConfigured
+	t.Cleanup(func() { ErrPayloadCodecNotConfigured = original })
+	ErrPayloadCodecNotConfigured = errors.New(payloadProviderSentinel)
+	const fixedText = "value is encrypted; configure a PayloadCodec"
+	codecErr := fmt.Errorf("codec: %w", ErrPayloadCodecNotConfigured)
+
+	encryption, err := newPayloadEncryption(PayloadEncryptionOptions{
+		Codec: &customPayloadCodec{encodeErr: codecErr, decodeErr: codecErr},
+	})
+	require.NoError(t, err)
+	registry, err := NewRegistry([]Flow{payloadEncryptionTestFlow{}})
+	require.NoError(t, err)
+	service := newWorkerService(registry, concreteValueHydrator{}, &capturingPayloadLogger{}, &negotiatedServerProtocol{}, encryption)
+	payloadFrame := workerFrameForError(t, &capturingPayloadLogger{}, encryption,
+		service.payloadWorkerFailure(codes.Internal, "decrypt", "flow-1", codecErr))
+	require.Equal(t, "dex: the Worker could not decrypt payloads: "+fixedText, payloadFrame.GetDetail())
+
+	textFrame := workerFrameForError(t, &capturingPayloadLogger{}, encryption, errors.New("handler failed"))
+	require.Equal(t, workerErrorTextEncryptionFailure+fixedText, textFrame.GetDetail())
+	requireNoProviderSentinel(t, payloadFrame.GetDetail(), textFrame.GetDetail())
+}
+
 func TestPayloadFailureSummaryReportsApplicationBuiltErrorsAsCodecFailed(t *testing.T) {
 	for name, err := range map[string]error{
 		"direct":  &PayloadDecodeError{Category: PayloadErrorUnknownKey, KeyID: payloadProviderSentinel},
