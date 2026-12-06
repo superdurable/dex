@@ -673,15 +673,19 @@ function readStringWithoutThrowing(value: object, property: string): string | un
  * An error without a snapshot, such as one a handler built, becomes `codec_failed`.
  * The text never names a key ID; the error itself keeps it for the Client and the Worker log.
  * Never reads the error's properties and never throws.
+ * Builds the text from private constants, never from a public class an application could patch.
  * @returns SDK-generated text that is safe to send to the Server in clear.
  */
 export function payloadErrorTextForServer(failure: unknown): string {
   const snapshot = typeof failure === "object" && failure !== null ? sdkPayloadErrorSnapshots.get(failure) : undefined;
-  const category = snapshot?.category ?? "codec_failed";
+  const knownCategory = snapshot !== undefined
+    && (snapshot.category === "codec_not_configured" || Object.hasOwn(codecCategoryDescriptions, snapshot.category));
+  const category = knownCategory ? snapshot.category : "codec_failed";
   const description = category === "codec_not_configured"
     ? codecNotConfiguredMessage
-    : codecCategoryDescriptions[category] ?? codecCategoryDescriptions.codec_failed!;
-  return new PayloadEncryptionError(snapshot?.operation ?? "decode", category, description).message;
+    : codecCategoryDescriptions[category]!;
+  const operation = snapshot?.operation === "encode" ? "encode" : "decode";
+  return `Cannot ${operation} Dex Value: ${description} (payload encryption category ${category})`;
 }
 
 /**

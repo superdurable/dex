@@ -33,6 +33,7 @@ import {
 } from "../src/gen/dex.js";
 import { NullValue } from "../src/gen/google/protobuf/struct.js";
 import {
+  codecNotConfiguredError,
   PayloadEncryption,
   payloadEncryptionSettings,
   payloadErrorTextForServer,
@@ -732,6 +733,10 @@ test("Worker failure text uses the snapshot taken when the SDK built the error",
   const forged = new PayloadEncryptionError("decode", "unknown_key", "handler text", "HANDLER-KEY");
   assert.ok(!payloadErrorTextForServer(forged).includes("HANDLER-KEY"));
   assert.match(payloadErrorTextForServer(forged), /codec_failed/);
+  assert.equal(
+    payloadErrorTextForServer(codecNotConfiguredError()),
+    "Cannot decode Dex Value: value is encrypted; configure a PayloadCodec (payload encryption category codec_not_configured)",
+  );
 });
 
 test("direct callers of the built-in codec never see an invalid key ID in error text", async () => {
