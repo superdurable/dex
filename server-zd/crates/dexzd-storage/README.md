@@ -10,8 +10,9 @@ read views. `InMemoryLocalStore` uses ordered maps for deterministic simulation.
 
 `RocksDbLocalStore` creates all six keyspace column families at open. Its block cache is
 bounded by `RocksDbStoreOptions::block_cache_bytes` (128 MiB by default). The `value`
-column family stores values at least 64 KiB in blob files and enables blob garbage
-collection. Writes keep the RocksDB WAL enabled, making batches across column families
+column family stores values at or above **RocksDbStoreOptions::blob_min_value_bytes**
+(64 KiB by default) in blob files and enables blob garbage collection. Writes keep
+the RocksDB WAL enabled, making batches across column families
 atomic after a crash. Disabling WAL in the future would also require `atomic_flush`.
 
 `RocksDbStoreOptions::max_total_wal_bytes` (256 MiB by default) caps the WAL files on disk.

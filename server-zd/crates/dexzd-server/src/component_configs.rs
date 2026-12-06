@@ -178,6 +178,7 @@ impl ComponentConfigs {
                         "localStorage.blockCacheBytes",
                         config.local_storage.block_cache_bytes,
                     )?,
+                    blob_min_value_bytes: config.values.blob_db_min_value_bytes,
                     max_total_wal_bytes: config.local_storage.max_wal_bytes,
                     write_buffer_bytes: to_usize(
                         "localStorage.writeBufferBytes",

@@ -49,6 +49,8 @@ pub(crate) const VALUE_BLOB_FILE_BYTES: u64 = 16 * 1024 * 1024;
 pub struct RocksDbStoreOptions {
     /// Shared LRU block-cache capacity across all column families; defaults to 128 MiB.
     pub block_cache_bytes: usize,
+    /// Minimum size for a Value to use BlobDB; defaults to 64 KiB.
+    pub blob_min_value_bytes: u64,
     /// Defaults to 256 MiB; total size of write-ahead log files that RocksDB keeps. Must be
     /// positive.
     pub max_total_wal_bytes: u64,
@@ -64,6 +66,7 @@ impl Default for RocksDbStoreOptions {
     fn default() -> Self {
         Self {
             block_cache_bytes: 128 * 1024 * 1024,
+            blob_min_value_bytes: 64 * 1024,
             max_total_wal_bytes: 256 * 1024 * 1024,
             write_buffer_bytes: 64 * 1024 * 1024,
             max_background_jobs: 2,
@@ -473,7 +476,7 @@ fn column_family_descriptors(options: RocksDbStoreOptions) -> Vec<ColumnFamilyDe
             }
             if cf == ColumnFamily::Value {
                 cf_options.set_enable_blob_files(true);
-                cf_options.set_min_blob_size(64 * 1024);
+                cf_options.set_min_blob_size(options.blob_min_value_bytes);
                 cf_options.set_enable_blob_gc(true);
                 cf_options.set_blob_gc_force_threshold(VALUE_BLOB_GC_FORCE_THRESHOLD);
                 cf_options.set_blob_file_size(VALUE_BLOB_FILE_BYTES);

@@ -27,7 +27,7 @@ fn valid_config() -> Config {
 #[test]
 fn commit_and_local_store_tunables_parse_and_reach_the_engine_node() {
     let parsed = Config::parse_yaml(
-        "cluster:\n  nodeId: node-a\n  partitionCount: 64\nobjectStore:\n  bucket: dex-test\nlocalStorage:\n  directory: /tmp/dexzd\n  writeBufferBytes: 134217728\n  maxBackgroundJobs: 6\n  maxSubcompactions: 4\ncommit:\n  maxBatchRecords: 500\n  maxUnappliedBytes: 33554432\n  applierLanes: 16\n  applierQueueFrames: 128\n",
+        "cluster:\n  nodeId: node-a\n  partitionCount: 64\nobjectStore:\n  bucket: dex-test\nlocalStorage:\n  directory: /tmp/dexzd\n  writeBufferBytes: 134217728\n  maxBackgroundJobs: 6\n  maxSubcompactions: 4\ncommit:\n  maxBatchRecords: 500\n  maxUnappliedBytes: 33554432\n  applierLanes: 16\n  applierQueueFrames: 128\nvalues:\n  blobDbMinValueBytes: 131072\n",
     )
     .expect("parse commit and local store tunables");
     assert_eq!(parsed.commit.applier_lanes, Some(16));
@@ -42,6 +42,7 @@ fn commit_and_local_store_tunables_parse_and_reach_the_engine_node() {
         panic!("serve uses a RocksDB local store");
     };
     assert_eq!(options.write_buffer_bytes, 128 * 1024 * 1024);
+    assert_eq!(options.blob_min_value_bytes, 128 * 1024);
     assert_eq!(options.max_background_jobs, 6);
     assert_eq!(options.max_subcompactions, 4);
 }
@@ -104,6 +105,7 @@ fn unset_tunables_use_current_and_cpu_based_defaults() {
         panic!("serve uses a RocksDB local store");
     };
     assert_eq!(options.write_buffer_bytes, 64 * 1024 * 1024);
+    assert_eq!(options.blob_min_value_bytes, 64 * 1024);
     assert_eq!(options.max_subcompactions, 1);
     assert!((2..=1024).contains(&options.max_background_jobs));
 
