@@ -359,9 +359,7 @@ class FlowvizJavaAnalyzer {
             edge("transition", owner, target, "fan-out", movement, "condition", condition);
             var options = argument(movement, 2);
             if (options != null) {
-                walk(scope.initializer(options), tree -> {
-                    if (tree instanceof MethodInvocationTree call) analyzeOptionCall(target, "execute", call, scope);
-                });
+                analyzeOptions(target, "execute", scope.initializer(options), scope, new HashSet<>());
             }
         }
     }
@@ -677,17 +675,17 @@ class FlowvizJavaAnalyzer {
 
     private void analyzeOptions(String owner, Declaration declaration, MethodTree handler, String phase) {
         if (handler == null) return;
-        analyzeOptions(owner, phase, new MethodScope(declaration, handler), new HashSet<>());
+        analyzeOptions(owner, phase, handler.getBody(), new MethodScope(declaration, handler), new HashSet<>());
     }
 
-    private void analyzeOptions(String owner, String phase, MethodScope scope, Set<MethodTree> visited) {
-        if (!visited.add(scope.method)) return;
-        walk(scope.method.getBody(), tree -> {
+    private void analyzeOptions(String owner, String phase, Tree options, MethodScope scope, Set<Tree> visited) {
+        if (!visited.add(options)) return;
+        walk(options, tree -> {
             if (!(tree instanceof MethodInvocationTree call)) return;
             analyzeOptionCall(owner, phase, call, scope);
             var helper = scope.helperScope(call);
             if (helper != null && rawType(helper.method.getReturnType()).endsWith("StepOptions"))
-                analyzeOptions(owner, phase, helper, visited);
+                analyzeOptions(owner, phase, helper.method.getBody(), helper, visited);
         });
     }
 

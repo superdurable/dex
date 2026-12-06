@@ -26,6 +26,54 @@ func TestGoAnalyzerLoadsImportsForConnectorModuleVersions(t *testing.T) {
 	}
 }
 
+func TestGoAnalyzerRPCResultWithCancelSteps(t *testing.T) {
+	graph := analyzeGoSpreadWaitSource(t, `package spreadwait
+import "github.com/superdurable/dex/sdk-go/dex"
+
+type ParentFlow struct { dex.FlowDefaults }
+type RunningStep struct { dex.StepDefaultsNoWaitFor[dex.None] }
+type RecoveryStep struct { dex.StepDefaultsNoWaitFor[dex.None] }
+
+func (*ParentFlow) GetSteps() []dex.StepDef {
+	return []dex.StepDef{dex.DefineStartStep(RunningStep{}), dex.DefineStep(RecoveryStep{})}
+}
+
+func (flow *ParentFlow) GetRPCs() []dex.RPCDef {
+	return []dex.RPCDef{dex.DefineRPC(flow.Stop, nil)}
+}
+
+func (*ParentFlow) Stop(dex.Context, dex.None) (*dex.RPCResult[bool], error) {
+	result := &dex.RPCResult[bool]{
+		Output: true,
+		NextSteps: []dex.StepMovement{dex.MovementOf(RecoveryStep{}, nil)},
+	}
+	return result.CancelSteps(RunningStep{}), nil
+}
+
+func (RunningStep) Execute(dex.Context, dex.None) (*dex.StepDecision, error) {
+	return dex.DeadEnd(), nil
+}
+
+func (RecoveryStep) Execute(dex.Context, dex.None) (*dex.StepDecision, error) {
+	return dex.DeadEnd(), nil
+}
+`)
+	require.NotContains(t, diagnosticCodes(graph), "go_type_check_failed", "%+v", graph.Diagnostics)
+	for _, node := range graph.Nodes {
+		if node.ParentID == "rpc:Stop" && node.Kind == "decision" {
+			targets := make(map[string]string)
+			for _, edge := range graph.Edges {
+				if edge.From == node.ID {
+					targets[edge.Kind] = edge.To
+				}
+			}
+			require.Equal(t, map[string]string{"transition": "step:RecoveryStep", "cancel": "step:RunningStep"}, targets)
+			return
+		}
+	}
+	t.Fatal("missing Stop RPC decision")
+}
+
 func TestGoAnalyzerSpreadSubFlowWait(t *testing.T) {
 	const initialize = `conditions := make([]dex.Condition, 0, len(requests))`
 	const appendSubFlow = `for _, request := range requests {

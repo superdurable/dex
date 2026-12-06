@@ -110,7 +110,13 @@ impl<'source> RustFlowSource<'source> {
     {
         let mut visited = BTreeSet::new();
         loop {
-            self.analyze_execute_failure(&handler, graph);
+            self.analyze_execute_failure(
+                handler.owner,
+                handler.id,
+                &handler.calls,
+                &handler.calls,
+                graph,
+            );
             self.analyze_locks(&handler, graph);
             let Some(Expr::Call(call)) = block_tail(handler.block).map(peel) else {
                 return;
@@ -323,8 +329,15 @@ impl<'source> RustFlowSource<'source> {
             .and_then(|call| arguments(call)?.first().and_then(literal_string))
     }
 
-    fn analyze_execute_failure(&self, handler: &HandlerExpressions<'_>, graph: &mut RustFlowGraph) {
-        for expression in &handler.calls.calls {
+    fn analyze_execute_failure(
+        &self,
+        owner: &str,
+        step_id: &str,
+        option_calls: &ExpressionCalls<'_>,
+        bindings: &ExpressionCalls<'_>,
+        graph: &mut RustFlowGraph,
+    ) {
+        for expression in &option_calls.calls {
             let Expr::MethodCall(call) = expression else {
                 continue;
             };
@@ -334,14 +347,14 @@ impl<'source> RustFlowSource<'source> {
             let Some(target) = call.args.first() else {
                 continue;
             };
-            let type_name = self.instance_type(handler.owner, target, &handler.calls, 0);
+            let type_name = self.instance_type(owner, target, bindings, 0);
             let skip_wait = type_name
                 .and_then(|name| self.steps.get(&name))
                 .is_none_or(|step| impl_method(step.declaration, "wait_for").is_none());
-            let target = self.target_step(handler.owner, target, &handler.calls, graph);
+            let target = self.target_step(owner, target, bindings, graph);
             graph.edge(
                 "failure_transition",
-                handler.id,
+                step_id,
                 &target,
                 "Execute failure",
                 call.span(),
@@ -659,11 +672,8 @@ impl<'source> RustFlowSource<'source> {
             }
             return;
         }
-        if associated_name(expression).is_some_and(|(owner, name)| {
-            owner == "StepMovement" && matches!(name.as_str(), "to" | "to_with_options")
-        }) && let Some(target) = arguments(expression).and_then(|args| args.first())
-        {
-            targets.insert(self.target_step(handler.owner, target, &handler.calls, graph));
+        if let Some(target) = self.movement_target(handler, expression, graph) {
+            targets.insert(target);
             return;
         }
         match expression {
@@ -782,15 +792,61 @@ impl<'source> RustFlowSource<'source> {
     ) {
         let delegated = handler.delegated(function, call);
         for movement in &delegated.calls.calls {
-            if !associated_name(movement).is_some_and(|(owner, method)| {
-                owner == "StepMovement" && matches!(method.as_str(), "to" | "to_with_options")
-            }) {
-                continue;
+            if let Some(target) = self.movement_target(&delegated, movement, graph) {
+                targets.insert(target);
             }
-            let Some(target) = arguments(movement).and_then(|args| args.first()) else {
-                continue;
+        }
+    }
+
+    fn movement_target(
+        &self,
+        handler: &HandlerExpressions<'_>,
+        movement: &Expr,
+        graph: &mut RustFlowGraph,
+    ) -> Option<String> {
+        let (owner, method) = associated_name(movement)?;
+        if owner != "StepMovement" || !matches!(method.as_str(), "to" | "to_with_options") {
+            return None;
+        }
+        let args = arguments(movement)?;
+        let target = self.target_step(handler.owner, args.first()?, &handler.calls, graph);
+        if method == "to_with_options"
+            && let Some(options) = args.iter().nth(2)
+        {
+            self.analyze_movement_failure(handler, &target, options, graph, &mut BTreeSet::new());
+        }
+        Some(target)
+    }
+
+    fn analyze_movement_failure<'handler>(
+        &self,
+        handler: &HandlerExpressions<'handler>,
+        target: &str,
+        options: &'handler Expr,
+        graph: &mut RustFlowGraph,
+        visited: &mut BTreeSet<String>,
+    ) where
+        'source: 'handler,
+    {
+        let options = handler.calls.resolve(options);
+        let option_calls = ExpressionCalls::from_expression(options);
+        self.analyze_execute_failure(handler.owner, target, &option_calls, &handler.calls, graph);
+        let mut initializer = options;
+        for _ in 0..24 {
+            let Expr::MethodCall(call) = initializer else {
+                break;
             };
-            targets.insert(self.target_step(handler.owner, target, &delegated.calls, graph));
+            initializer = handler.calls.resolve(&call.receiver);
+        }
+        if let Expr::Call(call) = initializer
+            && let Some(name) = self.file_symbol_name(&call.func)
+            && let Some(function) = self.file_function(&name)
+            && visited.insert(name)
+        {
+            let delegated = handler.delegated(function, call);
+            if let Some(options) = block_tail(delegated.block) {
+                self.analyze_movement_failure(&delegated, target, options, graph, visited);
+            }
         }
     }
 

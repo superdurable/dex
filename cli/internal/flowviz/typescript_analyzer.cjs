@@ -467,7 +467,7 @@ class TypeScriptAnalyzer {
     const waitFor = this.method(declaration,"waitFor");
     if (waitFor) this.analyzeWaitFor(nodeID,stepName,waitFor,declaration);
     const options = this.method(declaration,"getStepOptions");
-    if (options) this.analyzeExecuteFailure(nodeID,options);
+    if (options) this.analyzeExecuteFailure(nodeID,options.body);
   }
 
   analyzeTimeoutHandler(flow) {
@@ -1555,6 +1555,10 @@ class TypeScriptAnalyzer {
         const edge = {kind:transition.kind,from:decisionID,to:this.resolveTarget(transition.target,transition.span,transition.targetNode),label:transition.label,span:transition.span};
         if (transition.multiplicity) edge.multiplicity = transition.multiplicity;
         this.graph.edges.push(edge);
+        if (transition.movementOptions) {
+          const options = this.resolvedValue(transition.movementOptions,this.currentFrame).node;
+          this.analyzeExecuteFailure(edge.to,options);
+        }
       }
     }
   }
@@ -1737,7 +1741,7 @@ class TypeScriptAnalyzer {
     expression = this.unwrap(expression);
     if (!expression || !this.ts.isCallExpression(expression) || !this.ts.isPropertyAccessExpression(expression.expression)) return undefined;
     if (expression.expression.name.text !== "of" || this.dexName(expression.expression.expression) !== "StepMovement" || !expression.arguments.length) return undefined;
-    return {kind:"transition",target:this.stepTarget(expression.arguments[0]),targetNode:expression.arguments[0],label:"fan-out",span:this.span(expression)};
+    return {kind:"transition",target:this.stepTarget(expression.arguments[0]),targetNode:expression.arguments[0],label:"fan-out",span:this.span(expression),movementOptions:expression.arguments[2]};
   }
 
   isJoinMethodCall(expression,methodNames) {
@@ -1988,7 +1992,7 @@ class TypeScriptAnalyzer {
     const pending = [options];
     const seen = new Set([options]);
     while (pending.length) {
-      this.walk(pending.pop().body,node => {
+      this.walk(pending.pop(),node => {
         if (!this.ts.isCallExpression(node)) return;
         const callee = node.expression;
         if (this.ts.isPropertyAccessExpression(callee) && callee.name.text === "proceedTo" && this.dexName(callee.expression) === "ExecuteFailure") {
@@ -1996,7 +2000,7 @@ class TypeScriptAnalyzer {
           return;
         }
         const helper = this.optionHelper(callee);
-        if (helper && !seen.has(helper)) { seen.add(helper); pending.push(helper); }
+        if (helper?.body && !seen.has(helper.body)) { seen.add(helper.body); pending.push(helper.body); }
       });
     }
   }
