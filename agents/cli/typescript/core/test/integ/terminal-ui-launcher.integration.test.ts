@@ -180,6 +180,15 @@ describe("the terminal UI launcher", () => {
     await waitUntil(() => runRecords(home).length === 0, "the Worker host removed its run record");
   });
 
+  test("suspends to a visible shell prompt and restores the chat with fg", () => {
+    const home = newHome();
+    const jobControlScript = resolve(contractHostPath, "..", "terminal_ui_job_control.py");
+    execFileSync(pythonExecutable(), [jobControlScript, process.execPath, cliEntryPath], {
+      env: home.environment(),
+      timeout: 120_000,
+    });
+  });
+
   test("a bin run through a symlink, as a global install or npx runs it, starts its Worker host", async () => {
     const home = newHome();
     const linkDirectory = mkdtempSync(join(tmpdir(), "dex-agents-bin-"));

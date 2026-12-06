@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -176,8 +177,14 @@ func TestSuspendUnderAJobControlShell(t *testing.T) {
 		[]string{"DEXCLI=" + buildDexcli(t), "PS1=job-shell$ ", "BASH_SILENCE_DEPRECATION_WARNING=1"},
 		bashPath, "--norc", "--noprofile", "-i", "-s", "job-shell")
 	suspend.waitForFrame("job-shell$")
-	// sh stays as dexcli's parent in the job's group, as a launcher does.
-	suspend.typeKeys("sh -c '\"$DEXCLI\" agents-tui \"$1\" \"$2\"; :' launcher \"$2\" \"$3\"\r")
+	// The stand-in launcher waits for dexcli's stop before yielding to Bash.
+	suspend.typeKeys(`python3 -c 'import os, signal, subprocess, sys
+child = subprocess.Popen(sys.argv[1:], pass_fds=(int(sys.argv[-1]),))
+def suspend_launcher(*_):
+    os.waitpid(child.pid, os.WUNTRACED)
+    os.kill(os.getpid(), signal.SIGSTOP)
+signal.signal(signal.SIGTSTP, suspend_launcher)
+sys.exit(child.wait())' "$DEXCLI" agents-tui "$2" "$3"` + "\r")
 	suspend.waitForReady()
 	launcherPID := childProcessID(t, childProcessID(t, suspend.host.Process.Pid))
 	dexcliPID := childProcessID(t, launcherPID)
@@ -187,6 +194,12 @@ func TestSuspendUnderAJobControlShell(t *testing.T) {
 		require.Eventually(t, func() bool {
 			return strings.Contains(processState(t, dexcliPID), "T") && strings.Contains(processState(t, launcherPID), "T")
 		}, 20*time.Second, 20*time.Millisecond, "round %d: the job is stopped", round)
+		require.Eventually(t, func() bool {
+			output := suspend.screen()
+			return strings.Contains(output[before:], "\x1b[?1049l") &&
+				strings.HasSuffix(output, "job-shell$ ") &&
+				slices.Contains(terminalFrame(output, 100, 30), "job-shell$")
+		}, 20*time.Second, 20*time.Millisecond, "round %d: the shell prompt is visible after the alternate screen closes", round)
 		suspend.typeKeys("fg\r")
 		suspend.waitForRetake(before)
 		suspend.checkTypingWorks(fmt.Sprintf("round%d", round))
