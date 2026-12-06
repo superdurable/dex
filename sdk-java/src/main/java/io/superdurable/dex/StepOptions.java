@@ -261,8 +261,9 @@ public final class StepOptions {
         /**
          * Continues to a recovery Step after execute retries are exhausted.
          *
-         * <p>The recovery Step receives {@code null} input. Its input type should therefore accept
-         * {@code null}, commonly {@link Void}.
+         * <p>The recovery Step receives the failed Step's input unchanged. Use the same input type
+         * for both Steps. When the failed Step is the Flow timeout handler, the recovery Step
+         * receives {@code null}.
          *
          * <p>This policy does not change durability selection. The method override takes precedence
          * over {@link FlowConfig}'s default, followed by the synchronous server default.
@@ -279,6 +280,10 @@ public final class StepOptions {
 
         /**
          * Continues to a recovery Step with per-execution options after execute retries fail.
+         *
+         * <p>The recovery Step receives the failed Step's input unchanged. Use the same input type
+         * for both Steps. When the failed Step is the Flow timeout handler, the recovery Step
+         * receives {@code null}.
          *
          * <p>The same durability guidance as
          * {@link #onExecuteFailureProceedTo(Class)} applies. The {@code options} parameter configures
