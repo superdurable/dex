@@ -35,8 +35,9 @@ use crate::hot_standby::log_follower::{
 use crate::hot_standby::{FollowingHandles, HotStandbyConfig, StandbyPhase, StandbyStatusCell};
 use crate::recovery::{
     ClusterMetadata, CommittedCommandSink, EngineStartError, LocalStoreConfig,
-    LocalStoreRequirements, OpenedLocalStore, delete_older_set_aside_stores, find_unreplayable_gap,
-    open_local_store, rebuild_search_order_indexes,
+    LocalStoreRequirements, OpenedLocalStore, delete_leftover_snapshot_checkpoints,
+    delete_older_set_aside_stores, find_unreplayable_gap, open_local_store,
+    rebuild_search_order_indexes,
 };
 
 /// First wait before the standby restarts after an error; it doubles up to the maximum.
@@ -233,6 +234,7 @@ impl StandbyDriver {
         )
         .await?;
         self.following.set_store(Arc::downgrade(&store));
+        delete_leftover_snapshot_checkpoints(&store, config.blocking_work).await;
         let rebuilt_search_order_partitions = rebuild_search_order_indexes(&store)?;
         if rebuilt_search_order_partitions > 0 {
             tracing::info!(

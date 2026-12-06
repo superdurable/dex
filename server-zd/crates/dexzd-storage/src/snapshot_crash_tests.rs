@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use dexzd_object_store::{
@@ -146,6 +146,91 @@ async fn a_conflicting_manifest_costs_only_one_snapshot_attempt() {
     .await
     .expect("the retry uses the next snapshot number");
     assert_eq!(manifest.snapshot_number, 2);
+}
+
+/// Stalls every snapshot file upload, as a process killed mid-upload would leave it.
+#[derive(Default)]
+struct FileUploadStall {
+    upload_started: Notify,
+}
+
+impl FaultInjector for FileUploadStall {
+    fn action(&self, operation: ObjectStoreOperation, key: &str) -> FaultAction {
+        if operation == ObjectStoreOperation::Put && key.contains("/files/") {
+            self.upload_started.notify_one();
+            return FaultAction::Delay(Duration::from_secs(3600));
+        }
+        FaultAction::Proceed
+    }
+}
+
+#[tokio::test]
+async fn a_restart_deletes_the_checkpoint_of_a_snapshot_killed_mid_upload() {
+    let directory = tempfile::tempdir().expect("temporary directory exists");
+    let path = directory.path().join("db");
+    let unrelated_file = directory.path().join("unrelated");
+    std::fs::write(&unrelated_file, b"kept").expect("unrelated file");
+    let stall = Arc::new(FileUploadStall::default());
+    let object_store = InMemoryObjectStore::with_injector(stall.clone());
+    let store =
+        RocksDbLocalStore::open(&path, RocksDbStoreOptions::default()).expect("RocksDB opens");
+    let node_meta_lock = Mutex::new(());
+    let identity = identity(10);
+    let mut upload = Box::pin(create_snapshot(
+        &store,
+        &object_store,
+        &identity,
+        1,
+        &node_meta_lock,
+        SnapshotUploadOptions::default(),
+    ));
+    tokio::select! {
+        biased;
+        result = &mut upload => panic!("the upload must stall: {result:?}"),
+        () = stall.upload_started.notified() => {}
+    }
+    // Forgetting the upload skips its cleanup, as a killed process would.
+    std::mem::forget(upload);
+    let checkpoints_directory = path.join("dexzd-snapshot-checkpoints");
+    let leftovers = entry_names(&checkpoints_directory);
+    assert_eq!(
+        leftovers.len(),
+        1,
+        "one checkpoint directory: {leftovers:?}"
+    );
+    assert!(
+        checkpoints_directory
+            .join(&leftovers[0])
+            .join("checkpoint")
+            .join("CURRENT")
+            .is_file(),
+        "the leftover holds the checkpoint"
+    );
+    drop(store);
+
+    let store =
+        RocksDbLocalStore::open(&path, RocksDbStoreOptions::default()).expect("RocksDB reopens");
+    store.delete_leftover_snapshot_checkpoints(Instant::now() + Duration::from_secs(60));
+    assert!(entry_names(&checkpoints_directory).is_empty());
+    assert!(store.node_meta().expect("node metadata reads").is_some());
+    assert_eq!(
+        std::fs::read(&unrelated_file).expect("unrelated file"),
+        b"kept"
+    );
+}
+
+/// Returns the sorted entry names of `directory`; any read error fails the test.
+pub(crate) fn entry_names(directory: &std::path::Path) -> Vec<std::ffi::OsString> {
+    let mut names: Vec<_> = std::fs::read_dir(directory)
+        .unwrap_or_else(|error| panic!("list {}: {error}", directory.display()))
+        .map(|entry| {
+            entry
+                .unwrap_or_else(|error| panic!("read an entry of {}: {error}", directory.display()))
+                .file_name()
+        })
+        .collect();
+    names.sort();
+    names
 }
 
 fn identity(created_at_unix_micros: i64) -> SnapshotIdentity {

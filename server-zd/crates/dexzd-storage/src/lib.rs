@@ -13,6 +13,7 @@ mod local_store;
 mod memory_store;
 mod rocksdb_store;
 mod snapshot;
+mod snapshot_temporary_directory;
 mod state_comparison;
 
 pub use directory_lock::{
@@ -39,6 +40,8 @@ mod compaction_tests;
 mod directory_lock_tests;
 #[cfg(test)]
 mod snapshot_crash_tests;
+#[cfg(test)]
+mod snapshot_temporary_directory_tests;
 #[cfg(test)]
 mod snapshot_upload_options_tests;
 #[cfg(test)]

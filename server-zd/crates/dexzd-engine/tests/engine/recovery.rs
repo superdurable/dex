@@ -250,6 +250,59 @@ async fn repeated_set_asides_keep_only_the_newest_configured_count() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_restart_deletes_leftover_snapshot_checkpoints_of_its_store_only() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let store_directory = directory.path().join("store");
+    let mut cluster = TestCluster::new();
+    let config = cluster.config(LocalStoreConfig::RocksDb {
+        directory: store_directory.clone(),
+        options: RocksDbStoreOptions::default(),
+    });
+    let first = cluster
+        .start(
+            &config,
+            Arc::new(CountingApplier::default()),
+            Arc::new(RecordingCommandAndEffectHooks::default()),
+        )
+        .await
+        .expect("node starts");
+    first.commit_prompt("snapshot-leftover-flow", 1).await;
+    first.node.shutdown().await.expect("lease released");
+
+    let checkpoints = store_directory.join("dexzd-snapshot-checkpoints");
+    let leftovers =
+        [uuid::Uuid::now_v7(), uuid::Uuid::now_v7()].map(|id| checkpoints.join(id.to_string()));
+    for leftover in &leftovers {
+        let checkpoint = leftover.join("checkpoint");
+        std::fs::create_dir_all(&checkpoint).expect("create leftover");
+        std::fs::write(checkpoint.join("000001.sst"), b"pinned table").expect("leftover file");
+    }
+    // A legacy directory names no store, so another process may still use it.
+    let legacy = directory
+        .path()
+        .join(format!("dexzd-snapshot-{}", uuid::Uuid::now_v7()));
+    std::fs::create_dir_all(legacy.join("checkpoint")).expect("create legacy directory");
+    let unrelated = directory.path().join("unrelated");
+    std::fs::write(&unrelated, b"not a snapshot").expect("unrelated file");
+
+    let second = cluster
+        .start(
+            &config,
+            Arc::new(CountingApplier::default()),
+            Arc::new(RecordingCommandAndEffectHooks::default()),
+        )
+        .await
+        .expect("node restarts");
+    assert_eq!(second.committed_count("snapshot-leftover-flow").await, 1);
+    for leftover in &leftovers {
+        assert!(!leftover.exists(), "{} must be deleted", leftover.display());
+    }
+    assert!(legacy.join("checkpoint").is_dir());
+    assert!(unrelated.is_file());
+    second.node.shutdown().await.expect("lease released");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_store_without_its_manifest_is_set_aside_and_rebuilt() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let store_directory = directory.path().join("store");

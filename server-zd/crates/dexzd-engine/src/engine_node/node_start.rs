@@ -34,8 +34,8 @@ use crate::hot_standby::HotStandby;
 use crate::recovery::{
     ClusterMetadata, EngineCommandAndEffectHooks, EngineServices, EngineStartError,
     LocalStoreRequirements, LogReplay, OpenedLocalStore, StartupReadRetryStore,
-    delete_older_set_aside_stores, open_local_store, rebuild_search_order_indexes,
-    reusable_open_store,
+    delete_leftover_snapshot_checkpoints, delete_older_set_aside_stores, open_local_store,
+    rebuild_search_order_indexes, reusable_open_store,
 };
 use crate::snapshots::{
     LogCleanup, OwnershipFence, SnapshotCatalog, SnapshotRetention, SnapshotService,
@@ -339,6 +339,7 @@ where
         .await?;
         // Its following stopped; only the lease release path still needs an unfinished one.
         parts.standby = None;
+        delete_leftover_snapshot_checkpoints(&store, config.blocking_work).await;
         let local_store_close_waiter =
             LocalStoreCloseWaiter::for_store(&store, &config.local_store);
         let rebuilt_search_order_partitions = rebuild_search_order_indexes(&store)?;

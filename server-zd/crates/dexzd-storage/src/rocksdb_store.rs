@@ -142,6 +142,16 @@ impl RocksDbLocalStore {
         &self.path
     }
 
+    /// Deletes checkpoints that crashed snapshots of this store left, stopping at `deadline`.
+    ///
+    /// Call it before this handle's first snapshot. The deadline is checked between file system
+    /// calls, so a slow call can pass it. Failures only log; a later call continues.
+    pub fn delete_leftover_snapshot_checkpoints(&self, deadline: Instant) {
+        crate::snapshot_temporary_directory::delete_leftover_snapshot_checkpoints(
+            &self.path, deadline,
+        );
+    }
+
     /// Compacts every column family on a background thread, unless a compaction is running.
     ///
     /// Returns an I/O error when the thread cannot be started.
