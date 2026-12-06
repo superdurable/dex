@@ -7,11 +7,15 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, afterEach, before, describe, test } from "node:test";
 
 import { PrivateDexEngine, pollUntil } from "@superdurable/dex-agents/testing";
 import type { SessionTerminalLease } from "@superdurable/dex-agents";
 
+import { sessionWorkerPullOptions } from "../../src/agent-cli.js";
 import { tookOverLine } from "../../src/session-terminal-lease.js";
 import { CliProcess, SessionClients, TestHome, enginePorts } from "../fixtures/cli-test-support.js";
 import {
@@ -46,6 +50,14 @@ function resumedTranscriptThatHolds(): Transcript {
 function leaseSeconds(lease: SessionTerminalLease): number {
   return (Date.parse(lease.expiresAt) - Date.parse(lease.openedAt)) / 1_000;
 }
+
+test("session Workers explicitly reserve one RPC slot", () => {
+  for (const taskQueue of [undefined, "session-queue"]) {
+    const options = sessionWorkerPullOptions("session-worker", taskQueue);
+    assert.equal(options.reservedRpcTasks, 1);
+    assert.equal(options.maxConcurrentTasks, 8);
+  }
+});
 
 describe("the session lease TTL", () => {
   let engine: PrivateDexEngine;
@@ -84,8 +96,8 @@ describe("the session lease TTL", () => {
     return cli;
   }
 
-  async function waitForLease(home: TestHome, sessionId: string): Promise<SessionTerminalLease> {
-    const sessions = await sessionClients.of(home);
+  async function waitForLease(home: TestHome, sessionId: string, clients = sessionClients): Promise<SessionTerminalLease> {
+    const sessions = await clients.of(home);
     return pollUntil(
       async () => {
         const [lease] = await sessions.client.getAttributes(sessionId, sessions.flow.sessionTerminalLease);
@@ -143,9 +155,11 @@ describe("the session lease TTL", () => {
   });
 
   /** Waits until renewals kept the lease a whole TTL: expiry minus opening is twice the TTL. */
-  async function waitForRenewalsPastTheTtl(home: TestHome, sessionId: string, ttlSeconds: number): Promise<void> {
-    const first = await waitForLease(home, sessionId);
-    const sessions = await sessionClients.of(home);
+  async function waitForRenewalsPastTheTtl(
+    home: TestHome, sessionId: string, ttlSeconds: number, clients = sessionClients,
+  ): Promise<void> {
+    const first = await waitForLease(home, sessionId, clients);
+    const sessions = await clients.of(home);
     await pollUntil(
       async () => {
         const [lease] = await sessions.client.getAttributes(sessionId, sessions.flow.sessionTerminalLease);
@@ -165,6 +179,38 @@ describe("the session lease TTL", () => {
     await cli.stdout.waitFor("echo: still here");
     cli.writeLine("/exit");
     assert.equal(await cli.waitForExit(), 0, cli.stderr.all);
+  });
+
+  test("the lease renews while the only Step slot is busy", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "dex-agents-lease-slots-"));
+    const configPath = join(directory, "server.yaml");
+    const cpuPreloadPath = join(directory, "single-cpu.cjs");
+    writeFileSync(configPath, "dev: {durabilityMode: processCrashSafe}\nmatching: {maxConcurrentTasksCap: 2}\n");
+    writeFileSync(cpuPreloadPath, 'require("node:os").availableParallelism = () => 1;\nrequire("node:module").syncBuiltinESMExports();\n');
+    const cappedEngine = await PrivateDexEngine.start({ stateDirectory: directory, serverZdConfigPath: configPath });
+    const clients = new SessionClients(cappedEngine);
+    const home = new TestHome(enginePorts(cappedEngine));
+    home.writeConfig(withLeaseTtl(String(shortTtlSeconds)));
+    const cli = start(home, [], { NODE_OPTIONS: `--require=${JSON.stringify(cpuPreloadPath)}` });
+    try {
+      const sessionId = await cli.waitForSession();
+      cli.writeLine("wait slow-model");
+      await pollUntil(() => existsSync(join(home.markerDirectory, "slow-model.reached")) || undefined, {
+        timeoutMs: 30_000,
+        description: "the model Step to occupy the only Step slot",
+      });
+      await waitForRenewalsPastTheTtl(home, sessionId, shortTtlSeconds, clients);
+      writeFileSync(join(home.markerDirectory, "slow-model.release"), "");
+      await cli.stdout.waitFor("released slow-model");
+      cli.writeLine("/exit");
+      assert.equal(await cli.waitForExit(), 0, cli.stderr.all);
+    } finally {
+      await cli.kill();
+      await clients.close();
+      await cappedEngine.stop();
+      rmSync(directory, { recursive: true, force: true });
+      rmSync(home.directory, { recursive: true, force: true });
+    }
   });
 
   test("the terminal UI's Worker host renews a short configured lease", async () => {

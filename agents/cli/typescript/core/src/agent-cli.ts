@@ -26,6 +26,7 @@ import {
   type Flow,
   type PayloadCodec,
   type PersistenceSchema,
+  type PullWorkerOptions,
 } from "@superdurable/dex";
 import {
   LocalDirectoryMediaStore,
@@ -1318,7 +1319,7 @@ export class AgentCliCommand {
     const hostName = hostname();
     this.worker = new Worker(new Registry([legacySessionFlow]), blobCache, {
       ...connectionOptions,
-      pull: { appWorkerID: cliAppWorkerId(this.harness.name, hostName, process.pid), maxConcurrentTasks: 8 },
+      pull: sessionWorkerPullOptions(cliAppWorkerId(this.harness.name, hostName, process.pid)),
     });
     const startPullingWorker = (worker: Worker): Promise<void> =>
       this.callDex(effective, server, connection, async () => {
@@ -1329,7 +1330,7 @@ export class AgentCliCommand {
       (taskQueue, appWorkerID) =>
         new Worker(new Registry([sessionFlow]), blobCache, {
           ...connectionOptions,
-          pull: { appWorkerID, maxConcurrentTasks: 8, taskQueue },
+          pull: sessionWorkerPullOptions(appWorkerID, taskQueue),
         }),
       (incarnation) => cliAppWorkerId(this.harness.name, hostName, process.pid, String(incarnation)),
       startPullingWorker,
@@ -2054,6 +2055,11 @@ export function namespaceSessionFlowType(harnessFlowType: string, identity: Sess
   const digest = createHash("sha256").update(hashInput, "utf8").digest();
   const suffix = (digest.readBigUInt64BE(0) % flowTypeSuffixCount).toString(36).padStart(flowTypeSuffixLength, "0");
   return `${harnessFlowType}-${suffix}`;
+}
+
+/** Builds pull options for the legacy and session queue Workers. */
+export function sessionWorkerPullOptions(appWorkerID: string, taskQueue?: string): PullWorkerOptions {
+  return { appWorkerID, maxConcurrentTasks: 8, reservedRpcTasks: 1, ...(taskQueue === undefined ? {} : { taskQueue }) };
 }
 
 /** Returns the hashed identity plus `user_name`, recorded as the session's `startEnvironment`. */
