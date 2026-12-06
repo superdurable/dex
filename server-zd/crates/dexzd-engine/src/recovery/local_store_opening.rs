@@ -556,9 +556,9 @@ fn delete_set_aside_stores_except_newest(
             Ok(DirectoryTreeRemoval::Removed) => {
                 tracing::info!(path = %path.display(), "deleted a set-aside local store");
             }
-            Ok(
-                DirectoryTreeRemoval::KeptOnOtherDevice | DirectoryTreeRemoval::KeptChangedEntry,
-            ) => {}
+            Ok(DirectoryTreeRemoval::KeptOnOtherDevice) => {}
+            // Something changes the stores while cleanup runs, so the next start continues.
+            Ok(DirectoryTreeRemoval::KeptChangedEntry) => return,
             Err(error) => {
                 tracing::warn!(path = %path.display(), error = %error, "failed to delete a set-aside local store");
             }

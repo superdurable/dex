@@ -270,6 +270,52 @@ fn a_subdirectory_replaced_after_its_first_stat_keeps_the_replacement() {
 }
 
 #[test]
+fn a_replaced_directory_next_to_a_mount_stops_the_removal() {
+    let tree = SetAsideTree::new();
+    let branch = tree.store.join("branch");
+    fs::create_dir_all(branch.join("branch-mount")).expect("branch mount");
+    fs::create_dir_all(branch.join("branch-nested")).expect("branch nested directory");
+    fs::write(branch.join("branch-mount").join("kept"), b"mounted").expect("mounted file");
+    fs::write(branch.join("branch-nested").join("original"), b"original").expect("nested file");
+    let warnings = WarningMessages::default();
+    let _capture =
+        tracing::subscriber::set_default(tracing_subscriber::registry().with(warnings.clone()));
+    let has_replaced_nested = Cell::new(false);
+    let (nested_path, moved_path) = (
+        branch.join("branch-nested"),
+        tree.parent.join("nested-moved"),
+    );
+    let mount_and_replace_nested = move |name: &CStr, stat: &Stat| {
+        if name == c"branch-mount" {
+            return stat.st_dev.wrapping_add(1);
+        }
+        if name == c"branch-nested" && !has_replaced_nested.replace(true) {
+            replace_directory(&nested_path, &moved_path);
+        }
+        stat.st_dev
+    };
+
+    let removal = remove_directory_tree_with_device_reader(
+        &tree.parent,
+        OsStr::new(STORE_NAME),
+        &mount_and_replace_nested,
+    )
+    .expect("the replaced directory stops the removal");
+
+    assert_eq!(removal, DirectoryTreeRemoval::KeptChangedEntry);
+    assert_eq!(
+        read(&branch.join("branch-nested").join("replacement")),
+        b"replacement"
+    );
+    assert_eq!(read(&branch.join("branch-mount").join("kept")), b"mounted");
+    assert!(
+        warnings
+            .messages()
+            .contains(&KEPT_CHANGED_ENTRY_WARNING.to_owned())
+    );
+}
+
+#[test]
 fn a_listed_directory_on_another_device_is_kept_before_it_is_opened() {
     let tree = SetAsideTree::new();
     let warnings = WarningMessages::default();

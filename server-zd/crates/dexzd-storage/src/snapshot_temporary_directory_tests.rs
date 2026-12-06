@@ -181,6 +181,39 @@ async fn an_expired_deadline_stops_cleanup_and_the_next_call_continues() {
 }
 
 #[tokio::test]
+async fn a_checkpoint_replaced_during_cleanup_stops_the_cleanup_and_keeps_the_replacement() {
+    let directory = tempfile::tempdir().expect("temporary directory exists");
+    let path = directory.path().join("db");
+    let store = open_store(&path);
+    take_snapshot(&store).await;
+    let checkpoints = path.join(CHECKPOINTS_DIRECTORY_NAME);
+    let [ordinary, replaced] = [(); 2].map(|()| checkpoints.join(uuid::Uuid::now_v7().to_string()));
+    for leftover in [&ordinary, &replaced] {
+        fs::create_dir(leftover).expect("leftover");
+        fs::write(leftover.join("000001.sst"), b"table").expect("leftover file");
+    }
+    let moved = directory.path().join("moved");
+    let mut has_replaced = false;
+
+    // The first check that finds the emptied checkpoint runs just before its final removal.
+    delete_leftover_snapshot_checkpoints_until(&path, &mut || {
+        if !has_replaced && replaced.exists() && entry_names(&replaced).is_empty() {
+            has_replaced = true;
+            fs::rename(&replaced, &moved).expect("move the checkpoint");
+            fs::create_dir(&replaced).expect("a replacement directory");
+            fs::write(replaced.join("replacement"), b"replacement").expect("replacement file");
+        }
+        false
+    });
+
+    assert!(has_replaced);
+    assert_eq!(
+        fs::read(replaced.join("replacement")).expect("the replacement survives"),
+        b"replacement"
+    );
+}
+
+#[tokio::test]
 async fn a_checkpoints_path_that_is_a_link_or_file_is_never_used_or_emptied() {
     let directory = tempfile::tempdir().expect("temporary directory exists");
     let outside = directory.path().join("outside");

@@ -32,7 +32,7 @@ pub enum DirectoryTreeRemoval {
     /// stays.
     KeptOnOtherDevice,
     /// The entry, or a directory in its tree, is no longer the directory that was listed or
-    /// opened, so it stays.
+    /// opened. Removal stopped there, and what it had not removed yet stays.
     KeptChangedEntry,
 }
 
@@ -255,7 +255,8 @@ pub(crate) enum TreeRemoval {
     Removed,
     /// Part of the tree is on another device, such as a mount point, and stays.
     KeptOnOtherDevice,
-    /// A directory of the tree changed identity during removal, so it stays.
+    /// A directory of the tree changed identity during removal; the removal stopped there and
+    /// the rest stays.
     KeptChangedEntry,
     OutOfTime,
 }
@@ -372,10 +373,9 @@ fn remove_opened_directory_tree(
     opened: &Stat,
     walk: &mut TreeWalk<'_>,
 ) -> io::Result<TreeRemoval> {
-    let mut kept = None;
+    let mut is_complete = true;
     loop {
         let mut has_removed_entry = false;
-        let mut has_kept_changed_child = false;
         for child in Dir::read_from(directory)? {
             let child = child?;
             if is_dot_entry(child.file_name()) {
@@ -386,22 +386,19 @@ fn remove_opened_directory_tree(
             }
             match remove_entry_tree(directory, child.file_name(), walk)? {
                 TreeRemoval::Removed => has_removed_entry = true,
-                TreeRemoval::KeptOnOtherDevice => kept = Some(TreeRemoval::KeptOnOtherDevice),
-                TreeRemoval::KeptChangedEntry => {
-                    has_kept_changed_child = true;
-                    kept.get_or_insert(TreeRemoval::KeptChangedEntry);
-                }
+                TreeRemoval::KeptOnOtherDevice => is_complete = false,
+                // Another listing would treat the replacement as stable, so the whole call stops.
+                TreeRemoval::KeptChangedEntry => return Ok(TreeRemoval::KeptChangedEntry),
                 TreeRemoval::OutOfTime => return Ok(TreeRemoval::OutOfTime),
             }
         }
         // Some file systems skip entries that a listing unlinks as it goes, so list again.
-        // Another listing would treat a replaced entry as stable.
-        if !has_removed_entry || has_kept_changed_child {
+        if !has_removed_entry {
             break;
         }
     }
-    if let Some(kept) = kept {
-        return Ok(kept);
+    if !is_complete {
+        return Ok(TreeRemoval::KeptOnOtherDevice);
     }
     if (walk.has_expired)() {
         return Ok(TreeRemoval::OutOfTime);

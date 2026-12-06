@@ -227,7 +227,7 @@ pub(crate) fn delete_leftover_snapshot_checkpoints_until(
     loop {
         match delete_listed_checkpoints(&checkpoints, &checkpoints_path, device, has_expired) {
             Ok(CheckpointsPass::RemovedSome) => {}
-            Ok(CheckpointsPass::RemovedNone) => return,
+            Ok(CheckpointsPass::RemovedNone | CheckpointsPass::StoppedAtChangedEntry) => return,
             Ok(CheckpointsPass::OutOfTime) => {
                 out_of_time();
                 return;
@@ -245,6 +245,8 @@ enum CheckpointsPass {
     RemovedSome,
     RemovedNone,
     OutOfTime,
+    /// A checkpoint changed identity while it was removed.
+    StoppedAtChangedEntry,
 }
 
 /// Deletes the UUIDv7-named entries of one listing of `checkpoints`, at `checkpoints_path`.
@@ -280,8 +282,10 @@ fn delete_listed_checkpoints(
             Ok(TreeRemoval::KeptOnOtherDevice) => {
                 tracing::warn!(path = %path.display(), "kept a leftover snapshot checkpoint that contains another file system");
             }
+            // Another listing would treat the replacement as stable, so this call stops.
             Ok(TreeRemoval::KeptChangedEntry) => {
-                tracing::warn!(path = %path.display(), "kept a leftover snapshot checkpoint that changed during cleanup");
+                tracing::warn!(path = %path.display(), "kept a leftover snapshot checkpoint that changed during cleanup; the next start continues");
+                return Ok(CheckpointsPass::StoppedAtChangedEntry);
             }
             Ok(TreeRemoval::OutOfTime) => return Ok(CheckpointsPass::OutOfTime),
             Err(error) => {

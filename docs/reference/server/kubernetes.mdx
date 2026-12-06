@@ -221,8 +221,9 @@ file system, then delete the copy by hand. Cleanup cannot detect a bind mount
 of the same file system, and it removes the files under one, so keep every
 mount out of **localStorage.directory**, or unmount it before cleanup runs.
 Cleanup expects the parent directory and the set-aside copies to stay
-unchanged while it runs. It keeps a copy, with a warning, when the copy or a
-directory inside it is replaced while cleanup runs.
+unchanged while it runs. When a copy or a directory inside it is replaced
+while cleanup runs, cleanup stops, logs a warning, and leaves the rest for the
+next start.
 
 Each snapshot writes a checkpoint of the store to its own directory, and
 deletes it when the upload ends. The checkpoint can hard-link SST and other
