@@ -182,10 +182,10 @@ session Flow with an OpenAI Agents SDK runner. A turn with one read tool runs
   `function_call_result` for every call of the last model response that has
   none: the result the resumed run would give the model from the call's final
   record, such as the core's steering result, or `outcomeUnknownToolResult`
-  for a call without one. A succeeded call of a tool with `outputGuardrails`
-  gets `omittedOutputToolResult` instead, since those guardrails may replace
-  the output and only the resumed run may call them; a rebuilt turn does the
-  same. The next turn sees every call with its result, and
+  for a call without one. Since 0.6.20, every succeeded call of the turn,
+  answered or not, gets `omittedOutputToolResult` instead of its output,
+  because output guardrails and input filters may change what the model sees;
+  a rebuilt turn does the same. The next turn sees every call with its result, and
   a steered or cancelled turn stores no note. It accepts only `RunState`
   schema 1.23 and the item kinds it can reproduce exactly. A pending call of a
   tool with an output schema, a programmatic tool call, an unknown item, a
@@ -339,16 +339,10 @@ failure the model should see.
   the SDK dropped its message; create the tool with `errorFunction: null` to
   keep it.
 - Output guardrails run when the resumed `RunModel` returns the recorded
-  result. They may replace it, so since 0.6.20 the core's tool call notes show
-  `omittedOutputToolResult` for a succeeded call of a tool with
-  `outputGuardrails`, never its recorded output. A call of a tool the Worker
-  no longer has, such as a renamed one, gets the same text in notes and in
-  unfinished or rebuilt turns. So does a call whose tool Step did not record
-  that its tool had no output guardrails, such as one that a deploy replaced
-  under the same name, and every call when a reachable handoff has an
-  `inputFilter` or the `runConfig` has a `handoffInputFilter`. Notes also omit
-  every succeeded output when the `runConfig` has a `callModelInputFilter`,
-  which may hide a tool result but leave the note's user message unchanged.
+  result. They may replace it, so since 0.6.20 tool call notes, unfinished
+  and rebuilt turns, and summary prompts show the core's
+  `omittedOutputToolResult` or `contextSummaryOmittedToolOutput`, never a
+  recorded output.
 
 ## Testing
 

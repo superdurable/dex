@@ -463,24 +463,6 @@ export class ClaudeAgentRunner implements AgentFrameworkRunner<DeferredToolOutco
   }
 
   /**
-   * Returns the result text the model sees for a succeeded call, so the session's tool call notes may show it.
-   *
-   * The CLI runs PostToolUse hooks on a custom tool's or a tool source's result, and their `updatedToolOutput` or
-   * `updatedMCPToolOutput` may replace what the model sees. Hooks come from the options and from settings files, which `settingSources` and
-   * managed settings control, so the runner cannot prove that none applies. Such a record gets `null`, and a note
-   * shows the core's omitted-output text. An approved Claude Code tool's record holds {@link approvedCliToolOutput}
-   * instead of a result, which holds no tool output, so it gets that text.
-   * Records of other statuses get `null`, and the core builds their text.
-   * @param toolCall - A final record.
-   * @returns `describeToolCallOutcome(toolCall)` for an approved Claude Code tool's succeeded record, else `null`.
-   * @since 0.6.20
-   */
-  public describeModelVisibleToolOutput(toolCall: AgentToolCall): string | null {
-    const isApprovedCliTool = toolCall.status === "succeeded" && toolCall.output === approvedCliToolOutput;
-    return isApprovedCliTool ? describeToolCallOutcome(toolCall) : null;
-  }
-
-  /**
    * Runs or resumes one turn segment in a new Claude Code CLI process.
    *
    * A first segment sends the turn's prompt and resumes the Claude session from the transcript of

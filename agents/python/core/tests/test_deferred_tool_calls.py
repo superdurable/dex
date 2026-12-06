@@ -21,6 +21,7 @@ from dex_agents import (
     MAX_APPROVAL_PREVIEW_BYTES,
     MAX_APPROVAL_SUMMARY_BYTES,
     MAX_APPROVAL_TARGET_BYTES,
+    OMITTED_OUTPUT_TOOL_RESULT,
     OUTCOME_UNKNOWN_THROWN_ERROR_TOOL_RESULT,
     PENDING_INTERRUPTS,
     TURN_FAILURE_NOTE_FOOTER,
@@ -398,11 +399,10 @@ async def test_failed_turn_after_a_write_leaves_a_note_and_the_write_runs_once(
     assert [message.origin for message in failed.messages[:-1]] == [None] * (
         len(failed.messages) - 1
     )
-    key = f"{session_id}/turn-1/turn-1-call-0"
     assert note.text == "\n".join(
         [
             TURN_FAILURE_NOTE_HEADER,
-            f'- charge {{"amount": 7}} -> succeeded: charged 7 with key {key}',
+            f'- charge {{"amount": 7}} -> succeeded: {OMITTED_OUTPUT_TOOL_RESULT}',
             TURN_FAILURE_NOTE_FOOTER,
         ]
     )

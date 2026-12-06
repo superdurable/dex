@@ -164,8 +164,6 @@ class DeferrableAgentGraph:
         self.tools_by_qualified_name: dict[str, DeferrableFunctionTool] = {}
         self.at_least_once_tool_names: set[str] = set()
         self.source_tool_names: set[str] = set()
-        # A reachable handoff's input_filter may drop tool results from the history.
-        self.has_handoff_input_filter = False
         self.starting_agent = self._clone_agent(starting_agent)
 
     @property
@@ -365,8 +363,6 @@ class DeferrableAgentGraph:
     ) -> Agent[Any] | Handoff[Any, Any]:
         if isinstance(handoff, Agent):
             return self._clone_agent(handoff)
-        if handoff.input_filter is not None:
-            self.has_handoff_input_filter = True
         agent_ref = getattr(handoff, "_agent_ref", None)
         target = agent_ref() if agent_ref is not None else None
         if not isinstance(target, Agent):

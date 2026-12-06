@@ -74,13 +74,12 @@ const ToolCallNoteMaxOutputBytes = 2000
 // Since 0.6.12.
 const ToolCallNoteTruncationMarker = "\u2026 [output truncated: {omitted_bytes} of {total_bytes} bytes omitted]"
 
-// OmittedOutputToolResult is the outcome a tool call note shows for a succeeded call whose
-// model-visible result the runner cannot give.
+// OmittedOutputToolResult is the outcome a tool call note, or a rebuilt result of an unfinished
+// turn, shows for a succeeded call.
 //
 // The raw output may hold what the application keeps from the model, such as a field a result
-// conversion drops, so a note never copies it. The text holds no tool output. It tells the model
-// that the call took effect, so the model does not repeat a write. See
-// ModelVisibleToolOutputDescriber.
+// conversion or a model-input hook drops, so a note never copies it. The text holds no tool output.
+// It tells the model that the call took effect, so the model does not repeat a write.
 //
 // Since 0.6.20.
 const OmittedOutputToolResult = "The tool call succeeded. Its output is omitted because the turn " +
@@ -234,48 +233,22 @@ func DescribeToolCallOutcome(toolCall AgentToolCall) (string, error) {
 //	- charge {"amount": 5} -> succeeded: <OmittedOutputToolResult>
 //	Do not repeat these tool calls unless the user asks again.
 //
-// The note shows only what the model may see. It is BuildTurnFailureNoteWithDescriber without a
-// describer, so every succeeded record shows OmittedOutputToolResult, never its raw output.
+// A succeeded record shows OmittedOutputToolResult, never its output, because the output may hold
+// what the application keeps from the model. Every other record shows its failure, its rejection,
+// or its unknown outcome, as DescribeToolCallOutcome gives it, with two differences that every core
+// shares: an empty error or rejection message counts as missing, and an outcome_unknown record
+// whose ToolStepThrew is set and whose Error is not nil shows that error, cut to 1024 bytes.
 //
 // An outcome longer than ToolCallNoteMaxOutputBytes keeps its longest prefix of whole runes within
 // that budget, followed by ToolCallNoteTruncationMarker. The records themselves are unchanged.
 //
 // Changed in 0.6.12: long outcomes are cut to ToolCallNoteMaxOutputBytes.
 //
-// Changed in 0.6.20: a succeeded record shows OmittedOutputToolResult instead of its raw output.
+// Changed in 0.6.20: a succeeded record shows OmittedOutputToolResult instead of its output.
 //
 // It returns an error when a record is not final.
 func BuildTurnFailureNote(toolCalls []AgentToolCall) (string, error) {
-	return BuildToolCallNoteWithDescriber(TurnFailureNoteHeader, toolCalls, nil)
-}
-
-// BuildTurnFailureNoteWithDescriber returns the turn-failure note with the runner's model-visible
-// results.
-//
-// Each record shows the text describer returns for it, the result its model saw. Without that
-// text, a succeeded record shows OmittedOutputToolResult, because the raw output may hold what the
-// application keeps from the model. Every other record then shows its failure, its rejection, or
-// its unknown outcome, as DescribeToolCallOutcome gives it, with two differences that every core
-// shares: an empty error or rejection message counts as missing, and an outcome_unknown record
-// whose ToolStepThrew is set and whose Error is not nil shows that error, cut to 1024 bytes.
-// Outcomes are cut as in BuildTurnFailureNote.
-//
-// With a runner whose DescribeModelVisibleToolOutput returns "charged 5" for the charge record:
-//
-//	note, err := dexagents.BuildTurnFailureNoteWithDescriber(records, runner)
-//	// [Dex] The previous turn failed after these tool calls ran:
-//	// - charge {"amount": 5} -> succeeded: charged 5
-//	// Do not repeat these tool calls unless the user asks again.
-//
-// describer may be nil, as in BuildTurnFailureNote. It returns an error when a record is not
-// final or describer returns one.
-//
-// Since 0.6.20.
-func BuildTurnFailureNoteWithDescriber(
-	toolCalls []AgentToolCall,
-	describer ModelVisibleToolOutputDescriber,
-) (string, error) {
-	return BuildToolCallNoteWithDescriber(TurnFailureNoteHeader, toolCalls, describer)
+	return BuildToolCallNote(TurnFailureNoteHeader, toolCalls)
 }
 
 // BuildToolCallNote returns a note in the turn-failure note's line format with another first line.
@@ -287,29 +260,15 @@ func BuildTurnFailureNoteWithDescriber(
 //
 // Changed in 0.6.12: long outcomes are cut to ToolCallNoteMaxOutputBytes.
 //
-// Changed in 0.6.20: a succeeded record shows OmittedOutputToolResult instead of its raw output.
+// Changed in 0.6.20: a succeeded record shows OmittedOutputToolResult instead of its output.
 func BuildToolCallNote(header string, toolCalls []AgentToolCall) (string, error) {
-	return BuildToolCallNoteWithDescriber(header, toolCalls, nil)
-}
-
-// BuildToolCallNoteWithDescriber returns BuildToolCallNote's note with the runner's model-visible
-// results, chosen as in BuildTurnFailureNoteWithDescriber.
-//
-// describer may be nil. It returns an error when a record is not final or describer returns one.
-//
-// Since 0.6.20.
-func BuildToolCallNoteWithDescriber(
-	header string,
-	toolCalls []AgentToolCall,
-	describer ModelVisibleToolOutputDescriber,
-) (string, error) {
 	ordered := slices.Clone(toolCalls)
 	sort.SliceStable(ordered, func(left, right int) bool {
 		return ordered[left].DeferralOrder < ordered[right].DeferralOrder
 	})
 	lines := []string{header}
 	for _, toolCall := range ordered {
-		outcome, err := describeNoteOutcome(toolCall, describer)
+		outcome, err := describeNoteOutcome(toolCall)
 		if err != nil {
 			return "", err
 		}
@@ -327,30 +286,10 @@ const (
 	noteOutcomeUnknownErrorTruncationMarker = "… [error truncated: {omitted_bytes} of {total_bytes} bytes omitted]"
 )
 
-// describeNoteOutcome returns the outcome a note shows for one final record: the describer's
-// verified model-visible result, or else describeNoteFallbackOutcome.
-func describeNoteOutcome(toolCall AgentToolCall, describer ModelVisibleToolOutputDescriber) (string, error) {
-	fallback, err := describeNoteFallbackOutcome(toolCall)
-	if err != nil {
-		return "", err
-	}
-	if describer == nil {
-		return fallback, nil
-	}
-	output, err := describer.DescribeModelVisibleToolOutput(toolCall)
-	if err != nil {
-		return "", err
-	}
-	if output == nil {
-		return fallback, nil
-	}
-	return *output, nil
-}
-
-// describeNoteFallbackOutcome returns OmittedOutputToolResult for a succeeded record and the
-// record's outcome text otherwise, the same bytes in every core. It returns an error for a record
-// that is not final.
-func describeNoteFallbackOutcome(toolCall AgentToolCall) (string, error) {
+// describeNoteOutcome returns OmittedOutputToolResult for a succeeded record and the record's
+// outcome text otherwise, the same bytes in every core. It returns an error for a record that is
+// not final.
+func describeNoteOutcome(toolCall AgentToolCall) (string, error) {
 	switch {
 	case toolCall.Status == ToolCallStatusSucceeded:
 		return OmittedOutputToolResult, nil
@@ -839,40 +778,15 @@ type AgentFrameworkRunner interface {
 // tool call, and makes no model call. An error, or a message with an invalid
 // role, is logged and the session stores only the note, so a runner defect
 // never blocks the failure route.
+//
+// In the returned items, give every succeeded call of the ending turn the result
+// OmittedOutputToolResult, without attachments, even when the framework's own state holds its
+// output: application hooks may have kept that output from the model.
+//
+// Changed in 0.6.20: succeeded calls get OmittedOutputToolResult.
 type UnfinishedTurnMessageBuilder interface {
 	// BuildUnfinishedTurnMessages returns the turn's unstored items.
 	BuildUnfinishedTurnMessages(ctx context.Context, turn AgentTurnContext) ([]FrameworkMessage, error)
-}
-
-// ModelVisibleToolOutputDescriber is implemented by a runner that lets a tool call note show what
-// its model saw of a call.
-//
-// The session stores a note that lists a turn's tool calls when the turn fails. Every later turn
-// sends the note to the model. For each final record the note shows the text this method returns,
-// cut to ToolCallNoteMaxOutputBytes. A runner without it, or a nil answer, gets
-// OmittedOutputToolResult for a succeeded record, because the raw output may hold what the
-// application keeps from the model, and the record's failure, rejection, or unknown-outcome text
-// otherwise (see BuildTurnFailureNoteWithDescriber). An error is logged and the note uses that
-// fallback too, so a runner defect never blocks the failure route.
-//
-// Return a text only when the runner can prove that its model saw exactly that text, such as
-// DescribeToolCallOutcome when the model reads the recorded output unchanged, or a converted result
-// the runner stored in RunnerToolState. Return nil otherwise, such as when application code may
-// change the result. It must be deterministic, run no application code, and read only the record.
-//
-//	func (runner *MyRunner) DescribeModelVisibleToolOutput(toolCall dexagents.AgentToolCall) (*string, error) {
-//		if toolCall.Status != dexagents.ToolCallStatusSucceeded {
-//			return nil, nil
-//		}
-//		output, err := dexagents.DescribeToolCallOutcome(toolCall)
-//		return &output, err
-//	}
-//
-// Since 0.6.20.
-type ModelVisibleToolOutputDescriber interface {
-	// DescribeModelVisibleToolOutput returns the result text the model saw for a final record,
-	// or nil when the runner cannot prove it.
-	DescribeModelVisibleToolOutput(toolCall AgentToolCall) (*string, error)
 }
 
 func stringOrEmpty(value *string) string {

@@ -480,9 +480,7 @@ def main() -> None:
                 "values": encode_values(),
                 "events": event_payloads(),
                 "stepwise_items": stepwise_items(),
-                "turn_failure_note": build_turn_failure_note(
-                    TOOL_CALLS, describe_tool_call_outcome
-                ),
+                "turn_failure_note": build_turn_failure_note(TOOL_CALLS),
                 "outcomes": [describe_tool_call_outcome(call) for call in TOOL_CALLS],
                 "anthropic": anthropic_item(),
                 "schema": {"schema": SCHEMA, "arguments": INVALID_ARGUMENTS,

@@ -11,7 +11,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { outcomeUnknownToolResult, type AgentToolCall, type AgentTurnContext } from "@superdurable/dex-agents";
+import {
+  omittedOutputToolResult,
+  outcomeUnknownToolResult,
+  type AgentToolCall,
+  type AgentTurnContext,
+} from "@superdurable/dex-agents";
 
 import {
   readUnfinishedTurnItems,
@@ -24,7 +29,6 @@ const options: UnfinishedTurnItemOptions = {
     isRecordOfCall: (record) => record.toolName === functionCall.name,
     hasOutputSchema: false,
   }),
-  isRecordedOutputToolResult: () => true,
 };
 
 describe("readUnfinishedTurnItems", () => {
@@ -37,6 +41,19 @@ describe("readUnfinishedTurnItems", () => {
       status: "completed",
       output: { type: "text", text: outcomeUnknownToolResult },
     });
+  });
+
+  test("omits the output of every succeeded call, answered or pending", () => {
+    const runState = serializeRunState([functionCall("call_a"), functionResult("call_a"), functionCall("call_b")]);
+    const turn = createTurn(runState, [record("call_a", "lookup"), record("call_b", "lookup")]);
+    const results = readUnfinishedTurnItems(turn, options).filter((item) => item.type === "function_call_result");
+    assert.deepEqual(
+      results.map((item) => [item.callId, item.output]),
+      [
+        ["call_a", { type: "text", text: omittedOutputToolResult }],
+        ["call_b", { type: "text", text: omittedOutputToolResult }],
+      ],
+    );
   });
 
   test("throws for a run state that is not a serialized RunState of a known schema", () => {

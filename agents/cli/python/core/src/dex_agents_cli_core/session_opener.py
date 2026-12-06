@@ -90,7 +90,6 @@ _TURN_END_POLL_SECONDS = 0.1
 # The optional runner members the session Flow checks for; a wrapper keeps exactly these.
 _OPTIONAL_RUNNER_METHODS = (
     "build_unfinished_turn_messages",
-    "describe_model_visible_tool_output",
     "build_user_message_with_images",
     "tool_call_step_options",
     "poll_tool_task",

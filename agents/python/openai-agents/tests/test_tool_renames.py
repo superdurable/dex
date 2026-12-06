@@ -18,7 +18,6 @@ from dex_agents import (
 )
 from tests.conftest import SupportAgentHarness
 from tests.support_agent import (
-    NO_OUTPUT_GUARDRAILS_ENVIRONMENT_VARIABLE,
     PROFILE_CARD_TOKEN,
     RENAMED_TOOLS_ENVIRONMENT_VARIABLE,
 )
@@ -141,41 +140,6 @@ async def test_a_rebuilt_turn_never_shows_the_raw_output_of_a_renamed_guarded_to
     # The answer lists the tool results of the rebuilt model call's input.
     assert snapshot.messages[-1].text == (
         f"read_profile: {OMITTED_OUTPUT_TOOL_RESULT}; lookup: found r"
-    )
-    for message in snapshot.messages:
-        assert PROFILE_CARD_TOKEN not in message.framework_item
-
-
-async def test_a_rebuilt_turn_never_trusts_a_same_name_tool_replaced_without_its_guardrail(
-    harness: SupportAgentHarness,
-) -> None:
-    worker = await harness.stack.start_worker()
-    session_id = harness.new_session_id()
-    await harness.sessions.start_session(
-        session_id,
-        'call read_profile {"name": "Ada"} && call lookup {"query": "q"} '
-        'then await model-gate then call find {"query": "r"}',
-    )
-    gate = harness.gate("model-gate")
-    await gate.wait_until_reached()
-
-    worker.kill()
-    gate.release()
-    # The rename makes the turn rebuild; read_profile keeps its name but loses its guardrail.
-    await harness.stack.start_worker(
-        {
-            RENAMED_TOOLS_ENVIRONMENT_VARIABLE: "lookup=find",
-            NO_OUTPUT_GUARDRAILS_ENVIRONMENT_VARIABLE: "1",
-        }
-    )
-    snapshot = await harness.wait_for_turns(session_id, 1)
-
-    assert snapshot.state is not None
-    assert snapshot.state.last_turn_error is None
-    # The answer lists the tool results of the rebuilt model call's input.
-    assert snapshot.messages[-1].text == (
-        f"read_profile: {OMITTED_OUTPUT_TOOL_RESULT}; lookup: {OMITTED_OUTPUT_TOOL_RESULT}; "
-        "find: found r"
     )
     for message in snapshot.messages:
         assert PROFILE_CARD_TOKEN not in message.framework_item

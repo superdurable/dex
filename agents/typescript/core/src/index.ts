@@ -196,7 +196,6 @@ export {
   type AgentToolCallWaitingStatus,
   type AgentUsage,
   type AgentUserMessage,
-  type ModelVisibleToolOutputDescriber,
   type AcquireSessionTerminalLeaseRequest,
   type AgentApprovalPolicy,
   type AgentApprovalRule,

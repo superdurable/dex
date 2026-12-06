@@ -595,8 +595,7 @@ settings files, may replace the output and run only when the resumed CLI
 receives it. An approved tool that runs inside the CLI, such as `Bash`, and a
 call without a final record get `OUTCOME_UNKNOWN_TOOL_RESULT`, since a failed
 segment may have run it. The turn-failure note shows the same omitted-output
-text for a succeeded custom or source tool, and the approval text for an
-approved CLI tool. A steered or cancelled turn then needs
+text for every succeeded record. A steered or cancelled turn then needs
 no note. The next turn resumes the same Claude session, which has no
 unanswered tool use, so the CLI never resumes the abandoned call. Claude Code
 adds its own assistant message "No response requested." after such a tail,

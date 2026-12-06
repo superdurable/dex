@@ -198,16 +198,13 @@ result exists only inside a model call, and its raw output may hold what
 rounds were already stored with their converted output. Only a call without a
 succeeded final record gets the core's unknown-outcome text.
 
-Since 0.6.20, the core's tool call notes never copy a tool output: they show
-the core's `omittedOutputToolResult` for every succeeded call.
-`describeModelVisibleToolOutput` returns `null`, because language model
-middleware, such as one that `wrapLanguageModel` adds, may change tool results
-in each model call, and the runner cannot detect it. Unfinished and rebuilt
-turns still carry results as tool result parts, which pass through that
-middleware. In them, a succeeded call gets `toolCallOutputOmittedResult`
-without images unless its tool Step recorded that the tool had no
-`toModelOutput`, and the Worker's tool of that name has none either. A
-renamed, removed, or replaced tool's lost `toModelOutput` cannot be checked.
+Since 0.6.20, every succeeded call whose result is not stored yet gets
+`toolCallOutputOmittedResult` without images, with or without `toModelOutput`,
+because language model middleware, such as one that `wrapLanguageModel` adds,
+may change tool results in each model call. The core's tool call notes show
+the core's `omittedOutputToolResult` for every succeeded call too. A resumed
+model call gives a succeeded call of a renamed or removed tool the same text,
+since the lost tool's `toModelOutput` cannot be checked.
 
 ### Upgrading from 0.6.11
 

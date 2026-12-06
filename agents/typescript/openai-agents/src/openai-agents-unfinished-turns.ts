@@ -30,8 +30,6 @@ export interface UnfinishedTurnFunctionCall {
 export interface UnfinishedTurnItemOptions {
   /** Whether the runner has a media store, so a record's images reach the model. */
   readonly showsToolImages: boolean;
-  /** Whether a succeeded record's output may be its tool result; else it gets the omitted-output text. */
-  readonly isRecordedOutputToolResult: (record: AgentToolCall) => boolean;
   /** Describes a function call of the run state. */
   readonly inspectFunctionCall: (functionCall: protocol.FunctionCallItem) => UnfinishedTurnFunctionCall;
 }
@@ -58,9 +56,8 @@ const rawItemTypesByRunItemType: ReadonlyMap<string, ReadonlySet<string>> = new 
  *
  * It mirrors the SDK's `getRunOutput` on the serialized generated items, without dropping pending calls. Each
  * pending call gets the `function_call_result` the resumed run would make from its final record, or the
- * unknown-outcome text when the call has no final record. A succeeded call whose output the runner may not store as its
- * tool result gets the omitted-output text instead, without images. It accepts only what it can mirror
- * exactly.
+ * unknown-outcome text when the call has no final record. Every succeeded call's result, pending or already paired,
+ * gets the omitted-output text instead, without images. It accepts only what it can mirror exactly.
  *
  * @param turn - The ended turn; its `frameworkRunState` is the `RunState` of the last `ToolCallsRequested`.
  * @param options - How the runner shows a recorded result and identifies a call's tool.
@@ -108,7 +105,16 @@ export function readUnfinishedTurnItems(turn: AgentTurnContext, options: Unfinis
   const pendingResults = pendingCalls.map((functionCall) =>
     buildPendingResult(turn, functionCall, recordsById.get(functionCall.callId), options),
   );
-  return [...items, ...pendingResults] as unknown as AgentInputItem[];
+  const pairedItems = items.map((item) => omitSucceededResultOutput(item, recordsById));
+  return [...pairedItems, ...pendingResults] as unknown as AgentInputItem[];
+}
+
+// A filter or guardrail may have hidden a paired result from the model, so it is omitted too.
+function omitSucceededResultOutput(item: RawItem, recordsById: ReadonlyMap<string, AgentToolCall>): RawItem {
+  if (item["type"] !== "function_call_result" || recordsById.get(readCallId(item))?.status !== "succeeded") {
+    return item;
+  }
+  return { ...item, output: { type: "text", text: omittedOutputToolResult } };
 }
 
 interface SerializedRunState {
@@ -226,14 +232,13 @@ function buildPendingResult(
     );
   }
   const finalRecord = record !== undefined && isFinalToolCallStatus(record.status) ? record : undefined;
-  const omitsOutput = finalRecord?.status === "succeeded" && !options.isRecordedOutputToolResult(finalRecord);
   let text = outcomeUnknownToolResult;
-  if (omitsOutput) {
+  if (finalRecord?.status === "succeeded") {
     text = omittedOutputToolResult;
   } else if (finalRecord !== undefined) {
     text = describeToolCallOutcome(finalRecord);
   }
-  const images = omitsOutput ? [] : (finalRecord?.images ?? []);
+  const images = finalRecord?.status === "succeeded" ? [] : (finalRecord?.images ?? []);
   return {
     type: "function_call_result",
     name: functionCall.name,

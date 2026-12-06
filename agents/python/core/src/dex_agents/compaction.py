@@ -34,9 +34,22 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 from dex_agents.events import AgentEventWriter
-from dex_agents.runner import AgentTurnContext, ModelCallMetadata
+from dex_agents.runner import (
+    TURN_CANCELLED_NOTE_HEADER,
+    TURN_FAILURE_NOTE_FOOTER,
+    TURN_FAILURE_NOTE_HEADER,
+    TURN_STEERED_NOTE_HEADER,
+    AgentTurnContext,
+    ModelCallMetadata,
+)
 from dex_agents.sender_names import build_sender_named_text
-from dex_agents.values import AgentMessage, AgentUsage, ContextSummary
+from dex_agents.values import (
+    AgentMessage,
+    AgentMessageOrigin,
+    AgentUsage,
+    ContextSummary,
+    MessageRole,
+)
 
 #: First line of the user text that carries the ``ContextSummary`` into the model input.
 CONTEXT_SUMMARY_NOTE_HEADER = "[Dex] Summary of the earlier conversation:"
@@ -552,12 +565,18 @@ Use it with ``describe_stored_message_without_tool_output``.
 def describe_stored_message_without_tool_output(message: AgentMessage) -> str:
     """Return a stored message as summary prompt text that holds no tool output.
 
-    Pass it as the ``describe_message`` of ``build_context_summary_prompt``
-    when the runner cannot prove that the model read each stored tool output
-    unchanged. Hooks, processors, filters, or graph nodes may change a tool
-    result in every model call, but the summary call sends one user message
-    that they never see. Unlike ``describe_stored_message``, it never shows
+    Pass it as the ``describe_message`` of ``build_context_summary_prompt``.
+    Hooks, processors, filters, or graph nodes may change a tool result in
+    every model call, but the summary call sends one user message that they
+    never see. Unlike ``describe_stored_message``, it never shows
     ``framework_item``, which may hold several tool results.
+
+    A tool call note the session stored, whose ``origin`` is
+    ``turn_failure_note``, ``turn_steered_note``, or ``turn_cancelled_note``,
+    shows only its first line and ``CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT``,
+    because a note stored before 0.6.20 may hold tool outputs. A ``USER``
+    message without ``origin`` that starts with one of these notes' first
+    lines and ends with ``TURN_FAILURE_NOTE_FOOTER`` counts as such a note.
 
     .. versionadded:: 0.6.20
 
@@ -575,8 +594,12 @@ def describe_stored_message_without_tool_output(message: AgentMessage) -> str:
         ``CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT``. A message with none of them,
         such as a model response with several tool calls or a message with
         several tool results, shows its role and
-        ``CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT``.
+        ``CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT``. A tool call note shows as
+        above.
     """
+    note = _omit_tool_call_note_outcomes(message)
+    if note is not None:
+        return f"{message.role.value}: {note}"
     lines: list[str] = []
     if message.text:
         lines.append(
@@ -587,6 +610,36 @@ def describe_stored_message_without_tool_output(message: AgentMessage) -> str:
     if message.tool_output is not None:
         lines.append(f"tool result {message.tool_name}: {CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT}")
     return "\n".join(lines) or f"{message.role.value}: {CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT}"
+
+
+_TOOL_CALL_NOTE_ORIGINS = frozenset(
+    {
+        AgentMessageOrigin.TURN_FAILURE_NOTE,
+        AgentMessageOrigin.TURN_STEERED_NOTE,
+        AgentMessageOrigin.TURN_CANCELLED_NOTE,
+    }
+)
+_TOOL_CALL_NOTE_HEADERS = (
+    TURN_FAILURE_NOTE_HEADER,
+    TURN_STEERED_NOTE_HEADER,
+    TURN_CANCELLED_NOTE_HEADER,
+)
+
+
+def _omit_tool_call_note_outcomes(message: AgentMessage) -> str | None:
+    """Return a tool call note's known first line and the placeholder, or None if not a note."""
+    if message.role is not MessageRole.USER:
+        return None
+    text = message.text or ""
+    header = next((h for h in _TOOL_CALL_NOTE_HEADERS if text.startswith(h)), None)
+    is_tagged_note = message.origin in _TOOL_CALL_NOTE_ORIGINS
+    # Records from before origin tags, or archived by an older Worker, carry only the markers.
+    is_untagged_note = (
+        message.origin is None and header is not None and text.endswith(TURN_FAILURE_NOTE_FOOTER)
+    )
+    if not is_tagged_note and not is_untagged_note:
+        return None
+    return "\n".join([*([header] if header else []), CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT])
 
 
 def _shorten_to_tokens(text: str, tokens: int) -> str:

@@ -11,7 +11,9 @@ import {
   buildContextSummaryNote,
   buildContextSummaryOmissionNote,
   contextSummaryInstructions,
+  contextSummaryOmittedToolOutput,
   contextSummaryRequest,
+  omitToolCallNoteOutcomes,
   type ContextSummaryRequest,
   type ContextSummaryResult,
 } from "../agent-context-compaction.js";
@@ -43,7 +45,9 @@ import { buildPlanNote } from "../agent-plans.js";
 import {
   describeToolCallOutcome,
   emptyAgentUsage,
+  omittedOutputToolResult,
   type AgentImageReference,
+  type AgentMessage,
   type AgentToolCall,
   type FrameworkMessage,
   type SessionSettings,
@@ -483,24 +487,27 @@ export class BuiltinLoopAgentRunner implements AgentFrameworkRunner<DeferredTool
   }
 
   /**
-   * Returns the result text the model sees for a succeeded call: its recorded output. The model reads each result as
-   * {@link describeToolCallOutcome} gives it, so a tool call note may show it. The core builds the note text of any
-   * other record.
-   * @param toolCall - A final record.
-   * @returns `describeToolCallOutcome(toolCall)` for a `succeeded` record, otherwise `null`.
-   * @since 0.6.20
-   */
-  public describeModelVisibleToolOutput(toolCall: AgentToolCall): string | null {
-    return toolCall.status === "succeeded" ? describeToolCallOutcome(toolCall) : null;
-  }
-
-  /**
    * Returns the results of the turn's tool calls that are not stored yet.
+   *
+   * A succeeded call's result is {@link omittedOutputToolResult}, without images: the model never saw the output,
+   * and a model client's request hook, such as Pi's `prepareRequest`, might have kept it from the model.
    * @param turn - The ended turn, with every record final.
    * @returns One `tool_result` message per unstored result, in deferral order.
+   * Changed in 0.6.20: succeeded calls get {@link omittedOutputToolResult}.
    */
   public buildUnfinishedTurnMessages(turn: AgentTurnContext): readonly FrameworkMessage[] {
-    return buildUnstoredToolResults(turn).map(toBuiltinLoopFrameworkMessage);
+    const succeededCallIds = new Set(
+      turn.toolCalls.filter((record) => record.status === "succeeded").map((record) => record.toolCallId),
+    );
+    return buildUnstoredToolResults(turn)
+      .map((result): ModelInputItem => {
+        if (result.type !== "tool_result" || !succeededCallIds.has(result.toolCallId)) {
+          return result;
+        }
+        const { images: _images, ...withoutImages } = result;
+        return { ...withoutImages, output: omittedOutputToolResult };
+      })
+      .map(toBuiltinLoopFrameworkMessage);
   }
 
   /**
@@ -566,13 +573,18 @@ export class BuiltinLoopAgentRunner implements AgentFrameworkRunner<DeferredTool
    * {@link selectCompactionCutoff} cuts, so it never splits a response or separates a tool call from its
    * result.
    *
+   * Each tool result shows {@link contextSummaryOmittedToolOutput}, and each stored tool call note only its first
+   * line and that text. A model client's request hook, such as Pi's `prepareRequest`, may keep tool outputs from the
+   * model, and it may treat the summary request differently.
+   *
    * @param request - The previous summary and the messages to summarize.
    * @returns The response text and the usage of the call.
    * @throws {Error} When the model returned no text, or any error of the model call.
+   * Changed in 0.6.20: tool outputs and tool call notes' outcomes are left out.
    */
   public async summarizeContext(request: ContextSummaryRequest): Promise<ContextSummaryResult> {
     const model = this.resolveModel(request.sessionSettings);
-    const rangeItems = request.messages.map(readStoredModelInputItem);
+    const rangeItems = request.messages.map(readSummaryInputItem);
     let omittedCount = 0;
     const budget =
       request.inputTokenBudget === undefined
@@ -890,6 +902,20 @@ function buildUnstoredToolResults(turn: AgentTurnContext): ModelToolResultItem[]
       output: describeToolCallOutcome(record),
       ...((record.images ?? []).length === 0 ? {} : { images: record.images }),
     }));
+}
+
+/** A stored message as a summary request item without tool outputs. */
+function readSummaryInputItem(message: AgentMessage): ModelInputItem {
+  const note = omitToolCallNoteOutcomes(message);
+  if (note !== null) {
+    return { type: "user_text", text: note };
+  }
+  const item = readStoredModelInputItem(message);
+  if (item.type !== "tool_result") {
+    return item;
+  }
+  const { images: _images, ...withoutImages } = item;
+  return { ...withoutImages, output: contextSummaryOmittedToolOutput };
 }
 
 function stripImages(items: readonly ModelInputItem[]): ModelInputItem[] {

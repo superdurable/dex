@@ -67,7 +67,8 @@ describe("OpenAI Agents SDK turns that end before their final answer", () => {
     assert.deepEqual(snapshot.messages.map(describeMessage), [
       "1 turn-1 user call get_weather then call send_email",
       "2 turn-1 assistant function_call get_weather",
-      "3 turn-1 tool function_call_result get_weather sunny in Paris",
+      // A filter or guardrail may have hidden even an answered result, so it is omitted.
+      `3 turn-1 tool function_call_result get_weather ${omittedOutputToolResult}`,
       "4 turn-1 assistant function_call send_email",
       `5 turn-1 tool function_call_result send_email ${toolCallCancelledBySteeringResult}`,
       "6 turn-2 user history",
@@ -82,7 +83,7 @@ describe("OpenAI Agents SDK turns that end before their final answer", () => {
       output: { type: "text", text: toolCallCancelledBySteeringResult },
     });
     assert.deepEqual(toolLog("send_email", sessionId), []);
-    // A completed turn whose user rejects with the same text stores the same items.
+    // A completed turn whose user rejects with the same text stores the same items, apart from omitted outputs.
     const rejectedSessionId = `rejected-${randomUUID()}`;
     await sessions.startSession(rejectedSessionId, "call get_weather then call send_email");
     const interrupt = await sessions.waitForPendingInterrupt(rejectedSessionId, "send_email");
@@ -93,8 +94,8 @@ describe("OpenAI Agents SDK turns that end before their final answer", () => {
     await sessions.waitForCompletedTurns(rejectedSessionId, 1);
     const rejectedMessages = (await sessions.getAgentSnapshot(rejectedSessionId)).messages;
     assert.deepEqual(
-      snapshot.messages.slice(1, 5).map((message) => message.frameworkItem),
-      rejectedMessages.slice(1, 5).map((message) => message.frameworkItem),
+      [1, 3, 4].map((index) => snapshot.messages[index]?.frameworkItem),
+      [1, 3, 4].map((index) => rejectedMessages[index]?.frameworkItem),
     );
     const turnEvents = (await sessions.listAgentEvents(sessionId))
       .filter((event) => event.type === "turn_steered")
@@ -102,7 +103,7 @@ describe("OpenAI Agents SDK turns that end before their final answer", () => {
     assert.deepEqual(turnEvents, [{ steered_message_count: 1, message_count: 4 }]);
   });
 
-  test("cancelling a resumed model call stores the recorded result as the SDK would give it", async () => {
+  test("cancelling a resumed model call stores the call's result without its output", async () => {
     const completedSessionId = `completed-${randomUUID()}`;
     await sessions.startSession(completedSessionId, "call get_weather");
     await sessions.waitForCompletedTurns(completedSessionId, 1);
@@ -120,13 +121,14 @@ describe("OpenAI Agents SDK turns that end before their final answer", () => {
     assert.deepEqual(snapshot.messages.map(describeMessage), [
       "1 turn-1 user call get_weather then pause",
       "2 turn-1 assistant function_call get_weather",
-      "3 turn-1 tool function_call_result get_weather sunny in Paris",
+      `3 turn-1 tool function_call_result get_weather ${omittedOutputToolResult}`,
     ]);
-    // The items match those of the same calls in a completed turn.
-    assert.deepEqual(
-      snapshot.messages.slice(1).map((message) => message.frameworkItem),
-      completedMessages.slice(1, 3).map((message) => message.frameworkItem),
-    );
+    // The items match those of the same calls in a completed turn, apart from the output.
+    assert.equal(snapshot.messages[1]?.frameworkItem, completedMessages[1]?.frameworkItem);
+    assert.deepEqual(JSON.parse(snapshot.messages[2]?.frameworkItem ?? "null"), {
+      ...JSON.parse(completedMessages[2]?.frameworkItem ?? "null"),
+      output: { type: "text", text: omittedOutputToolResult },
+    });
     assert.equal(snapshot.messages.some((message) => message.origin !== undefined), false);
     assert.deepEqual(toolLog("get_weather", sessionId), [`${sessionId} call_1_get_weather attempt 1`]);
 

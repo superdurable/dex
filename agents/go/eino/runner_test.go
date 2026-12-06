@@ -45,55 +45,6 @@ func lookupAgent(t *testing.T, toolRuns *atomic.Int64) (*adk.ChatModelAgentConfi
 	}, scripted
 }
 
-// toolResultRedactingHandler hides every tool result from the model, and leaves user messages unchanged.
-type toolResultRedactingHandler struct {
-	*adk.BaseChatModelAgentMiddleware
-}
-
-func (toolResultRedactingHandler) BeforeModelRewriteState(ctx context.Context, state *adk.ChatModelAgentState, _ *adk.ModelContext) (context.Context, *adk.ChatModelAgentState, error) {
-	for index, message := range state.Messages {
-		if message.Role == schema.Tool {
-			redacted := *message
-			redacted.Content = "redacted"
-			state.Messages[index] = &redacted
-		}
-	}
-	return ctx, state, nil
-}
-
-func TestTurnFailureNoteOmitsToolResultsThatAHandlerMayHide(t *testing.T) {
-	var toolRuns atomic.Int64
-	plainConfig, _ := lookupAgent(t, &toolRuns)
-	redactingConfig, scripted := lookupAgent(t, &toolRuns)
-	redactingConfig.Handlers = []adk.ChatModelAgentMiddleware{toolResultRedactingHandler{&adk.BaseChatModelAgentMiddleware{}}}
-	effects := dexeino.WithToolEffects(map[string]dexagents.ToolEffect{"lookup_order": dexagents.ToolEffectRead})
-	plainRunner, err := dexeino.NewRunner(plainConfig, effects)
-	require.NoError(t, err)
-	redactingRunner, err := dexeino.NewRunner(redactingConfig, effects)
-	require.NoError(t, err)
-
-	state := newTurnState(t, redactingRunner, "lookup 7")
-	_, isRequested := state.runModel(redactingRunner).(*dexagents.ToolCallsRequested)
-	require.True(t, isRequested)
-	require.Empty(t, state.runTools(redactingRunner))
-	_, isCompleted := state.runModel(redactingRunner).(*dexagents.TurnCompleted)
-	require.True(t, isCompleted)
-	lastInput := scripted.lastInput()
-	require.Equal(t, "redacted", lastInput[len(lastInput)-1].Content, "the Handler hides the result from the model")
-
-	record := dexagents.AgentToolCall{
-		ToolCallID: "call_1", ToolName: "lookup_order", Arguments: `{"id":"7"}`,
-		Status: dexagents.ToolCallStatusSucceeded, Output: ptr("order 7 is shipped"),
-	}
-	note, err := dexagents.BuildTurnFailureNoteWithDescriber([]dexagents.AgentToolCall{record}, redactingRunner)
-	require.NoError(t, err)
-	require.Contains(t, note, `- lookup_order {"id":"7"} -> succeeded: `+dexagents.OmittedOutputToolResult)
-	require.NotContains(t, note, "order 7 is shipped")
-	plainNote, err := dexagents.BuildTurnFailureNoteWithDescriber([]dexagents.AgentToolCall{record}, plainRunner)
-	require.NoError(t, err)
-	require.Contains(t, plainNote, `- lookup_order {"id":"7"} -> succeeded: order 7 is shipped`)
-}
-
 // A turn makes one model call per RunModelStep, defers the tool call, and runs the tool only in its tool Step.
 func TestRunModelStepDefersToolCallsAndReplaysTheirResults(t *testing.T) {
 	var toolRuns atomic.Int64

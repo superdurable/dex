@@ -192,8 +192,7 @@ func TestToolCallNotesMatchTheConformanceSuite(t *testing.T) {
 		Constants map[string]string `json:"constants"`
 		Templates map[string][]struct {
 			Input struct {
-				Records             []AgentToolCall   `json:"records"`
-				ModelVisibleOutputs map[string]string `json:"model_visible_outputs"`
+				Records []AgentToolCall `json:"records"`
 			} `json:"input"`
 			Text string `json:"text"`
 		} `json:"templates"`
@@ -217,23 +216,11 @@ func TestToolCallNotesMatchTheConformanceSuite(t *testing.T) {
 		cases := texts.Templates[template]
 		require.NotEmpty(t, cases, template)
 		for index, textCase := range cases {
-			describer := conformanceToolOutputDescriber(textCase.Input.ModelVisibleOutputs)
-			note, err := BuildToolCallNoteWithDescriber(header, textCase.Input.Records, describer)
+			note, err := BuildToolCallNote(header, textCase.Input.Records)
 			require.NoError(t, err, "%s[%d]", template, index)
 			require.Equal(t, textCase.Text, note, "%s[%d]", template, index)
 		}
 	}
-}
-
-// conformanceToolOutputDescriber gives each tool call ID's model-visible result; a call without one has none.
-type conformanceToolOutputDescriber map[string]string
-
-func (outputs conformanceToolOutputDescriber) DescribeModelVisibleToolOutput(toolCall AgentToolCall) (*string, error) {
-	output, ok := outputs[toolCall.ToolCallID]
-	if !ok {
-		return nil, nil
-	}
-	return &output, nil
 }
 
 // Only the three contract roles are valid; every reader of a stored message rejects any other.

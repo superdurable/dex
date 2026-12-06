@@ -53,8 +53,6 @@ export interface WrappedAgentGraph {
   readonly startingAgent: AnyAgent;
   /** Function tools by qualified tool name. */
   readonly functionTools: ReadonlyMap<string, GraphFunctionTool>;
-  /** Whether a handoff of a reachable agent has an `inputFilter`, which may drop tool results from the history. */
-  readonly hasHandoffInputFilter: boolean;
 }
 
 /** Tool policies, the session default, and the MCP opt-in, as resolved by the factory. */
@@ -143,10 +141,7 @@ export function wrapAgentGraph(
       );
     }
   }
-  const hasHandoffInputFilter = originalAgents.some((agent) =>
-    agent.handoffs.some((agentHandoff) => agentHandoff instanceof Handoff && agentHandoff.inputFilter !== undefined),
-  );
-  return { startingAgent: requireClonedAgent(clonedAgents, startingAgent), functionTools, hasHandoffInputFilter };
+  return { startingAgent: requireClonedAgent(clonedAgents, startingAgent), functionTools };
 }
 
 /**

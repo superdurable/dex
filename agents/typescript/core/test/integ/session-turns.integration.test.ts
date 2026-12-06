@@ -19,6 +19,7 @@ import {
   maxApprovalTargetBytes,
   messageSequenceKey,
   missingToolTaskPoller,
+  omittedOutputToolResult,
   outcomeUnknownThrownErrorToolResult,
   outcomeUnknownToolResult,
   turnCancelledNoteHeader,
@@ -512,8 +513,7 @@ describe("agent session turns with an in-process Worker", () => {
     assert.equal(
       snapshot.messages[1]?.text,
       "[Dex] The previous turn failed after these tool calls ran:\n" +
-        `- send_email {"requested_by":"call send_email then fail"} -> succeeded: ` +
-        `email sent for ${sessionId}/turn-1/turn-1-send_email\n` +
+        `- send_email {"requested_by":"call send_email then fail"} -> succeeded: ${omittedOutputToolResult}\n` +
         "Do not repeat these tool calls unless the user asks again.",
     );
     assert.deepEqual(
@@ -661,9 +661,10 @@ describe("agent session turns with an in-process Worker", () => {
     assert.equal(
       snapshot.messages.at(-1)?.text,
       "[Dex] The previous turn failed after these tool calls ran:\n" +
-        `- refund_order {"requested_by":"call refund_order, then call send_email, then repeat"} -> succeeded: refund issued\n` +
+        `- refund_order {"requested_by":"call refund_order, then call send_email, then repeat"} -> succeeded: ` +
+        `${omittedOutputToolResult}\n` +
         `- send_email {"requested_by":"call refund_order, then call send_email, then repeat"} -> succeeded: ` +
-        `email sent for ${sessionId}/turn-1/turn-1-b1-send_email\n` +
+        `${omittedOutputToolResult}\n` +
         "Do not repeat these tool calls unless the user asks again.",
     );
   });

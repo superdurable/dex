@@ -299,25 +299,6 @@ class PydanticAIRunner(AgentFrameworkRunner[DeferredToolOutcome], Generic[AgentD
         """
         return self._agent
 
-    def describe_model_visible_tool_output(self, tool_call: AgentToolCall) -> str | None:
-        """Return ``None`` for every record, so tool call notes never copy an output.
-
-        The agent's history processors and capabilities may change a tool
-        return in each model request, and the runner cannot tell which ones
-        do. A note is a user prompt, which they may leave unchanged, so it
-        never copies the recorded output. Stored tool returns still pass
-        through them at every model request.
-
-        .. versionadded:: 0.6.20
-
-        Args:
-            tool_call: A final record.
-
-        Returns:
-            ``None``.
-        """
-        return None
-
     def build_user_message(self, text: str) -> FrameworkMessage:
         """Store user text as a Pydantic AI ``ModelRequest`` with one ``UserPromptPart``.
 

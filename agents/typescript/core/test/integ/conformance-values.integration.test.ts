@@ -122,7 +122,6 @@ import {
   type AgentSessionStatus,
   type AgentToolCallRecordStatus,
   type InteractionMode,
-  type ModelVisibleToolOutputDescriber,
   type PlanStatus,
   type PlanTaskStatus,
   type QuestionResolution,
@@ -135,6 +134,7 @@ import {
   buildContextSummaryPrompt,
   contextSummaryOmittedToolOutput,
   contextSummaryTranscriptHeader,
+  describeStoredMessageWithoutToolOutput,
 } from "../../src/agent-context-compaction.js";
 import type { AgentEventWriter } from "../../src/agent-framework-runner.js";
 import type { BuiltInTool } from "../../src/agent-built-in-tools.js";
@@ -681,18 +681,11 @@ describe("the conformance suite's text table", () => {
 
   test("every template renders the same text", () => {
     const records = (input: Readonly<Record<string, unknown>>) => (input["records"] as unknown[]).map(decodeAgentToolCall);
-    // The runner's model-visible results by tool call ID; a call without one has none.
-    const modelVisibleOutputs = (input: Readonly<Record<string, unknown>>): ModelVisibleToolOutputDescriber => {
-      const outputs = new Map(Object.entries(input["model_visible_outputs"] as Record<string, string>));
-      return (toolCall) => outputs.get(toolCall.toolCallId);
-    };
     const renderers: Readonly<Record<string, (input: Readonly<Record<string, unknown>>) => string | null>> = {
       tool_call_outcome: (input) => describeToolCallOutcome(decodeAgentToolCall(input["record"])),
-      turn_failure_note: (input) => buildTurnFailureNote(records(input), modelVisibleOutputs(input)),
-      turn_steered_note: (input) =>
-        buildToolCallNote(turnSteeredNoteHeader, records(input), modelVisibleOutputs(input)),
-      turn_cancelled_note: (input) =>
-        buildToolCallNote(turnCancelledNoteHeader, records(input), modelVisibleOutputs(input)),
+      turn_failure_note: (input) => buildTurnFailureNote(records(input)),
+      turn_steered_note: (input) => buildToolCallNote(turnSteeredNoteHeader, records(input)),
+      turn_cancelled_note: (input) => buildToolCallNote(turnCancelledNoteHeader, records(input)),
       plan_execution_message: (input) => buildPlanExecutionMessage(input["revision"] as number),
       sender_named_user_message: (input) =>
         buildSenderNamedText((input["sender_name"] as string | null) ?? undefined, input["text"] as string),
@@ -723,6 +716,24 @@ describe("the conformance suite's text table", () => {
           ...(input["input_token_budget"] === null ? {} : { inputTokenBudget: input["input_token_budget"] as number }),
           heartbeat: async () => undefined,
         }),
+      adapter_context_summary_prompt_without_tool_output: (input) =>
+        buildContextSummaryPrompt(
+          {
+            flowId: "session-1",
+            turnId: "turn-4",
+            attempt: 1,
+            stepExecutionId: "CompactContext-1",
+            previousSummary: null,
+            messages: (input["messages"] as unknown[]).map(decodeAgentMessage),
+            throughSequence: 0,
+            // The prompt builder writes no events.
+            events: {} as AgentEventWriter,
+            cancellationSignal: new AbortController().signal,
+            deadline: undefined,
+            heartbeat: async () => undefined,
+          },
+          describeStoredMessageWithoutToolOutput,
+        ),
       stepwise_unknown_tool_error: (input) => buildUnknownToolError(input["tool_name"] as string),
       mcp_tool_output_json: (input) => serializeToolOutputJson(JSON.parse(input["value"] as string)),
       mcp_tool_result_text: (input) => renderToolResultText(input["result"] as Parameters<typeof renderToolResultText>[0]),

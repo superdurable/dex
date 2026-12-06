@@ -318,8 +318,7 @@ stores a turn-failure note through `build_user_message`: an ADK user event
 whose text lists each call and its outcome. The next turn's model sees it as
 user text, so it does not repeat those writes. Since 0.6.20, a succeeded call
 shows the core's `OMITTED_OUTPUT_TOOL_RESULT` there, never its recorded
-output, for the same reason as above: the runner does not implement
-`describe_model_visible_tool_output`, because only application code makes the
+output, for the same reason as above: only application code makes the
 model-visible result.
 
 ## Multi-agent trees

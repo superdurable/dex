@@ -19,6 +19,7 @@ import pytest
 from dex import StepExecutionId, TimerId
 
 from dex_agents import (
+    OMITTED_OUTPUT_TOOL_RESULT,
     OUTCOME_UNKNOWN_THROWN_ERROR_TOOL_RESULT,
     OUTCOME_UNKNOWN_TOOL_RESULT,
     PENDING_INTERRUPTS,
@@ -437,7 +438,7 @@ async def test_a_failed_turn_stores_every_tool_result_before_its_note(
         (MessageRole.TOOL, "lookup_order"),
         (MessageRole.USER, None),
     ]
-    assert failed.messages[2].tool_output == "found order-9"
+    assert failed.messages[2].tool_output == OMITTED_OUTPUT_TOOL_RESULT
     assert (failed.messages[3].text or "").startswith(TURN_FAILURE_NOTE_HEADER)
 
     assert await harness.sessions.send_user_message(session_id, "recall")

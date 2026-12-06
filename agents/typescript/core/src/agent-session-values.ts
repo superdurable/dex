@@ -1704,26 +1704,17 @@ export const toolCallNoteMaxOutputBytes = 2000;
 export const toolCallNoteTruncationMarker = "\u2026 [output truncated: {omitted_bytes} of {total_bytes} bytes omitted]";
 
 /**
- * Outcome a tool call note shows for a `succeeded` call whose model-visible result the runner cannot give.
+ * Outcome a tool call note, or a rebuilt result of an unfinished turn, shows for a `succeeded` call.
  *
- * The raw output may hold what the application keeps from the model, such as a field a result conversion drops, so
- * a note never copies it. The text holds no tool output. It tells the model that the call took effect, so the model
- * does not repeat a write. See {@link AgentFrameworkRunner.describeModelVisibleToolOutput}. The same text as the
- * Python core's `OMITTED_OUTPUT_TOOL_RESULT`.
+ * The raw output may hold what the application keeps from the model, such as a field a result conversion or a
+ * model-input hook drops, so a note never copies it. The text holds no tool output. It tells the model that the call
+ * took effect, so the model does not repeat a write. The same text as the Python core's
+ * `OMITTED_OUTPUT_TOOL_RESULT`.
  * @since 0.6.20
  */
 export const omittedOutputToolResult =
   "The tool call succeeded. Its output is omitted because the turn ended before the application processed it. " +
   "Do not repeat the call.";
-
-/**
- * Returns the verified model-visible result text of a final record, or `null` or `undefined` when there is none.
- * {@link buildToolCallNote} and {@link buildTurnFailureNote} take it.
- * @since 0.6.20
- */
-export type ModelVisibleToolOutputDescriber = (
-  toolCall: AgentToolCall | AgentToolCallRecord,
-) => string | null | undefined;
 
 /** Tool result text the model sees for a rejection without a message; the same text as the Python core. */
 export const defaultRejectionToolResult = "The user rejected this tool call.";
@@ -1784,57 +1775,38 @@ export const toolCallSkippedAfterWriteDetail = "an earlier write of this turn di
  *
  * `RecordTurnFailure` stores this note through {@link AgentFrameworkRunner.buildUserMessage} when a
  * failed turn has final tool call records, as the failed turn's last message, so the next turn's model
- * does not repeat a write. The text matches the Python core's `build_turn_failure_note`. With a describer that
- * returns `charged 5` for the charge record:
+ * does not repeat a write. The text matches the Python core's `build_turn_failure_note`:
  *
  * ```text
  * [Dex] The previous turn failed after these tool calls ran:
- * - charge {"amount": 5} -> succeeded: charged 5
+ * - charge {"amount": 5} -> succeeded: The tool call succeeded. Its output is omitted ...
+ * - refund {"amount": 5} -> failed: The tool call failed: card declined
  * Do not repeat these tool calls unless the user asks again.
  * ```
  *
- * Without a describer, or when it returns `null`, the line ends with {@link omittedOutputToolResult} instead of
- * `charged 5`.
- *
- * The note shows only what the model may see. Each record shows the text
- * `describeModelVisibleToolOutput` returns for it, the runner's verified model-visible result.
- * Without that text, a `succeeded` record shows {@link omittedOutputToolResult}, never the raw
- * output, because the output may hold what the application keeps from the model, and every other
- * record shows {@link describeToolCallOutcome}: the failure, the rejection, or the unknown outcome.
- * Unlike that function, the note treats an empty error or rejection message as missing, as the Go
- * and Python cores do, so all three build the same bytes.
+ * A `succeeded` record shows {@link omittedOutputToolResult}, never its output, because the output
+ * may hold what the application keeps from the model. Every other record shows
+ * {@link describeToolCallOutcome}: the failure, the rejection, or the unknown outcome. Unlike that
+ * function, the note treats an empty error or rejection message as missing, as the Go and Python
+ * cores do, so all three build the same bytes.
  *
  * An outcome longer than {@link toolCallNoteMaxOutputBytes} UTF-8 bytes keeps its longest prefix of
  * whole code points within that budget, followed by {@link toolCallNoteTruncationMarker}. The note
  * shows each outcome with lone surrogates replaced by U+FFFD, and counts bytes on that text. The
  * records themselves are unchanged.
  *
- * @example
- * ```ts
- * const note = buildTurnFailureNote(records, (record) => runner.describeModelVisibleToolOutput?.(record));
- * ```
- *
  * Changed in 0.6.12: long outcomes are cut to {@link toolCallNoteMaxOutputBytes}.
  *
- * Changed in 0.6.20: a `succeeded` record shows its model-visible result from
- * `describeModelVisibleToolOutput`, or {@link omittedOutputToolResult}, instead of its raw output.
+ * Changed in 0.6.20: a `succeeded` record shows {@link omittedOutputToolResult} instead of its output.
  *
  * @param toolCalls - Final records of the failed turn; they are listed in `deferralOrder`.
- * @param describeModelVisibleToolOutput - Returns the verified model-visible result text of a final
- * record, or `null` or `undefined` when there is none, such as
- * {@link AgentFrameworkRunner.describeModelVisibleToolOutput}. Without it, every `succeeded` record
- * shows {@link omittedOutputToolResult} and every other record its outcome text.
  * @returns {@link turnFailureNoteHeader}, one `- <toolName> <arguments> -> <status>: <outcome>` line
  * per record, with the outcome chosen and cut as above, and {@link turnFailureNoteFooter}, joined
  * with newlines.
  * @throws {TypeError} When a record is not final.
- * @throws Whatever `describeModelVisibleToolOutput` throws.
  */
-export function buildTurnFailureNote(
-  toolCalls: readonly (AgentToolCall | AgentToolCallRecord)[],
-  describeModelVisibleToolOutput?: ModelVisibleToolOutputDescriber,
-): string {
-  return buildToolCallNote(turnFailureNoteHeader, toolCalls, describeModelVisibleToolOutput);
+export function buildTurnFailureNote(toolCalls: readonly (AgentToolCall | AgentToolCallRecord)[]): string {
+  return buildToolCallNote(turnFailureNoteHeader, toolCalls);
 }
 
 /**
@@ -1843,44 +1815,30 @@ export function buildTurnFailureNote(
  * Changed in 0.6.12: long outcomes are cut to {@link toolCallNoteMaxOutputBytes}, as in
  * {@link buildTurnFailureNote}.
  *
- * Changed in 0.6.20: a `succeeded` record shows its model-visible result or
- * {@link omittedOutputToolResult}, as in {@link buildTurnFailureNote}.
+ * Changed in 0.6.20: a `succeeded` record shows {@link omittedOutputToolResult}, as in
+ * {@link buildTurnFailureNote}.
  *
  * @param header - First line, such as {@link turnSteeredNoteHeader}.
  * @param toolCalls - Final records of the ending turn; they are listed in `deferralOrder`.
- * @param describeModelVisibleToolOutput - Returns the model-visible result text of a `succeeded`
- * record, or `null` or `undefined`, as in {@link buildTurnFailureNote}.
  * @returns `header`, one line per record as in {@link buildTurnFailureNote}, with outcomes chosen and
  * cut the same way, and {@link turnFailureNoteFooter}, joined with newlines.
  * @throws {TypeError} When a record is not final.
- * @throws Whatever `describeModelVisibleToolOutput` throws.
  */
 export function buildToolCallNote(
   header: string,
   toolCalls: readonly (AgentToolCall | AgentToolCallRecord)[],
-  describeModelVisibleToolOutput?: ModelVisibleToolOutputDescriber,
 ): string {
   const lines = [header];
   for (const toolCall of [...toolCalls].sort((left, right) => left.deferralOrder - right.deferralOrder)) {
-    const outcome = truncateNoteOutcome(describeNoteOutcome(toolCall, describeModelVisibleToolOutput));
+    const outcome = truncateNoteOutcome(describeNoteOutcome(toolCall));
     lines.push(`- ${toolCall.toolName} ${toolCall.arguments} -> ${toolCall.status}: ${outcome}`);
   }
   lines.push(turnFailureNoteFooter);
   return lines.join("\n");
 }
 
-/** The runner's verified model-visible outcome of one final record, or else the note's fallback outcome. */
-function describeNoteOutcome(
-  toolCall: AgentToolCall | AgentToolCallRecord,
-  describeModelVisibleToolOutput: ModelVisibleToolOutputDescriber | undefined,
-): string {
-  const fallback = describeNoteFallbackOutcome(toolCall);
-  const modelVisibleOutput: unknown = describeModelVisibleToolOutput?.(toolCall);
-  return typeof modelVisibleOutput === "string" ? modelVisibleOutput : fallback;
-}
-
 /** The placeholder for a succeeded record, else its outcome text, alike in every core. */
-function describeNoteFallbackOutcome(toolCall: AgentToolCall | AgentToolCallRecord): string {
+function describeNoteOutcome(toolCall: AgentToolCall | AgentToolCallRecord): string {
   switch (toolCall.status) {
     case "succeeded":
       return omittedOutputToolResult;

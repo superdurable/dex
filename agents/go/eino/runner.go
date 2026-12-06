@@ -102,8 +102,7 @@ type AgentConfigBuilder func(ctx context.Context, build AgentBuildContext) (*adk
 // Runner runs one Eino ChatModelAgent configuration in Dex Step mode.
 //
 // It implements dexagents.AgentFrameworkRunner,
-// dexagents.UnfinishedTurnMessageBuilder,
-// dexagents.ModelVisibleToolOutputDescriber, and
+// dexagents.UnfinishedTurnMessageBuilder, and
 // dexagents.ToolCallStepOptionsProvider. It keeps no session state between
 // calls: every RunModelStep builds a fresh Eino agent and adk.Runner over the
 // session's stored messages, and every ExecuteDeferredToolCall builds a
@@ -610,38 +609,22 @@ func (runner *Runner) findHandlerAddedTool(
 // The session calls it when a turn ends without a final answer, before the
 // turn-failure note, so the stored conversation pairs every tool call with its
 // result. It makes no model call. Since 0.6.16.
+//
+// A succeeded call's result is dexagents.OmittedOutputToolResult: the model never saw the output,
+// and a Handler or middleware might have kept it from the model.
+//
+// Changed in 0.6.20: succeeded calls get dexagents.OmittedOutputToolResult.
 func (runner *Runner) BuildUnfinishedTurnMessages(_ context.Context, turn dexagents.AgentTurnContext) ([]dexagents.FrameworkMessage, error) {
 	results, err := unstoredToolResults(turn)
 	if err != nil {
 		return nil, err
 	}
+	for index, result := range results {
+		if turn.ToolCalls[result.ToolCallID].Status == dexagents.ToolCallStatusSucceeded {
+			results[index] = schema.ToolMessage(dexagents.OmittedOutputToolResult, result.ToolCallID, schema.WithToolName(result.ToolName))
+		}
+	}
 	return encodeMessages(results)
-}
-
-// DescribeModelVisibleToolOutput returns the result text the model sees for a succeeded call: its
-// recorded output. Each tool message holds the result as DescribeToolCallOutcome gives it, so a
-// tool call note may show it.
-//
-// A Handler, an AgentMiddleware, or a custom GenModelInput may change the model input before each
-// model call, such as a BeforeModelRewriteState that hides a tool result. A note is a user message,
-// which it may leave unchanged. So when the configuration has Handlers, Middlewares, or a
-// GenModelInput, or comes from an AgentConfigBuilder, whose configuration the runner cannot see
-// here, it returns nil, and the note shows OmittedOutputToolResult. Stored tool messages still pass
-// through them at every model call.
-//
-// It returns dexagents.DescribeToolCallOutcome(toolCall), nil, or the describe error. A record
-// that did not succeed gets nil, and the core builds its note text. Since 0.6.20.
-func (runner *Runner) DescribeModelVisibleToolOutput(toolCall dexagents.AgentToolCall) (*string, error) {
-	config := runner.config
-	hasModelInputHook := runner.build != nil || len(config.Handlers) > 0 || len(config.Middlewares) > 0 || config.GenModelInput != nil
-	if hasModelInputHook || toolCall.Status != dexagents.ToolCallStatusSucceeded {
-		return nil, nil
-	}
-	output, err := dexagents.DescribeToolCallOutcome(toolCall)
-	if err != nil {
-		return nil, err
-	}
-	return &output, nil
 }
 
 func (runner *Runner) buildAgentConfig(ctx context.Context, build AgentBuildContext) (*agentConfig, error) {

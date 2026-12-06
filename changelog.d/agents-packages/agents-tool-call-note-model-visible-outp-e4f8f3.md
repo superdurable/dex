@@ -1,12 +1,9 @@
 ---
 section: Fixed
 ---
-- Tool call notes of failed, steered, or stopped turns no longer copy a succeeded call's raw output. They show the result the runner says the model saw, or else **OMITTED_OUTPUT_TOOL_RESULT** (**omittedOutputToolResult**, **OmittedOutputToolResult**). Other outcomes are unchanged (#1913).
-- Runners report that result with the new optional **describe_model_visible_tool_output** (**describeModelVisibleToolOutput**, Go **ModelVisibleToolOutputDescriber**).
-- **build_turn_failure_note**, **build_tool_call_note**, and the TypeScript builders take that method as an optional argument and omit every succeeded output without it. Go adds **BuildTurnFailureNoteWithDescriber** and **BuildToolCallNoteWithDescriber**.
-- The method also sees failed, rejected, and unknown records and may give their verified result; otherwise Go, Python, and TypeScript notes now show the same text: an empty error or rejection message counts as missing, and a thrown unknown outcome shows its error.
-- Built-in loops show the recorded output. OpenAI Agents shows it only when its tool Step recorded that the tool had no output guardrails, the tool still has none, and no **callModelInputFilter** or handoff input filter is set (Python names alike).
-- Vercel AI, Claude Agent SDK, Mastra, Pydantic AI, LangGraph, and Google ADK runners omit every succeeded output, since model middleware, hooks, processors, or graph nodes may change it. Eino omits it with **Handlers**, **Middlewares**, **GenModelInput**, or **AgentConfigBuilder**.
-- Items a steered, stopped, or failed turn keeps, and rebuilt turns, give a succeeded call **OMITTED_OUTPUT_TOOL_RESULT** without images when the runner cannot prove the model reads it unchanged: any LangGraph, Mastra, or Pydantic AI call, or a tool renamed or replaced since its tool Step.
-- Claude Agent SDK notes still show **APPROVED_CLI_TOOL_OUTPUT** (**approvedCliToolOutput**) for an approved Claude Code tool, since that record holds no tool output.
+- Tool call notes of failed, steered, or stopped turns no longer copy a succeeded call's output, which hooks, middleware, or graph nodes may have kept from the model. They show **OMITTED_OUTPUT_TOOL_RESULT** (**omittedOutputToolResult**, **OmittedOutputToolResult**) in every runner (#1913).
+- Failed, rejected, and unknown outcomes keep their text, now the same in Go, Python, and TypeScript: an empty error or rejection message counts as missing, and a thrown unknown outcome shows its error.
+- Messages a steered, stopped, or failed turn keeps, and turns rebuilt from them, give every succeeded call **OMITTED_OUTPUT_TOOL_RESULT** without images, including results already answered in a LangGraph checkpoint or OpenAI Agents run items.
+- Claude Agent SDK notes show **OMITTED_OUTPUT_TOOL_RESULT** for an approved Claude Code tool too.
+- Vercel AI SDK continuations give a succeeded call of a renamed or removed tool **OMITTED_OUTPUT_TOOL_RESULT**, since its **toModelOutput** no longer applies.
 - The Python OpenAI Agents runner fails a call whose output does not match the tool's **output_type** with a fixed message, without the output or validation details that could quote it.

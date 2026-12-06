@@ -133,13 +133,13 @@ TOOL_CALL_NOTE_TRUNCATION_MARKER = (
     "\u2026 [output truncated: {omitted_bytes} of {total_bytes} bytes omitted]"
 )
 
-#: Outcome a tool call note shows for a ``SUCCEEDED`` call whose model-visible
-#: result the runner cannot give.
+#: Outcome a tool call note, or a rebuilt result of an unfinished turn, shows
+#: for a ``SUCCEEDED`` call.
 #:
 #: The raw output may hold what the application keeps from the model, such as
-#: a field a result conversion drops, so a note never copies it. The text
-#: holds no tool output. It tells the model that the call took effect, so the
-#: model does not repeat a write. See ``ModelVisibleToolOutputDescriber``.
+#: a field a result conversion or a model-input hook drops, so a note never
+#: copies it. The text holds no tool output. It tells the model that the call
+#: took effect, so the model does not repeat a write.
 #:
 #: .. versionadded:: 0.6.20
 OMITTED_OUTPUT_TOOL_RESULT = (
@@ -356,34 +356,25 @@ def describe_tool_call_outcome(tool_call: AgentToolCall) -> str:
     raise ValueError(f"tool call {tool_call.tool_call_id} has no final outcome yet")
 
 
-def build_turn_failure_note(
-    tool_calls: Sequence[AgentToolCall],
-    describe_model_visible_tool_output: Callable[[AgentToolCall], str | None] | None = None,
-) -> str:
+def build_turn_failure_note(tool_calls: Sequence[AgentToolCall]) -> str:
     """Return the note text that tells the model what a failed turn already did.
 
     ``RecordTurnFailure`` stores this note through ``build_user_message`` when a
     failed turn has final tool call records, so the next turn's model does not
-    repeat a write. The note has one line per record, in ``deferral_order``.
-    With a describer that returns ``charged 5`` for the charge record:
+    repeat a write. The note has one line per record, in ``deferral_order``:
 
     .. code-block:: text
 
         [Dex] The previous turn failed after these tool calls ran:
-        - charge {"amount": 5} -> succeeded: charged 5
+        - charge {"amount": 5} -> succeeded: The tool call succeeded. Its output is omitted ...
+        - refund {"amount": 5} -> failed: The tool call failed: card declined
         Do not repeat these tool calls unless the user asks again.
 
-    Without a describer, or when it returns ``None``, the line ends with
-    ``OMITTED_OUTPUT_TOOL_RESULT`` instead of ``charged 5``.
-
-    The note shows only what the model may see. Each record shows the text
-    ``describe_model_visible_tool_output`` returns for it, the runner's
-    verified model-visible result. Without that text, a ``SUCCEEDED`` record
-    shows ``OMITTED_OUTPUT_TOOL_RESULT``, never the raw output, because the
-    output may hold what the application keeps from the model, and every other
-    record shows ``describe_tool_call_outcome(record)``: the failure, the
-    rejection, or the unknown outcome. The Go and TypeScript cores build the
-    same bytes.
+    A ``SUCCEEDED`` record shows ``OMITTED_OUTPUT_TOOL_RESULT``, never its
+    output, because the output may hold what the application keeps from the
+    model. Every other record shows ``describe_tool_call_outcome(record)``: the
+    failure, the rejection, or the unknown outcome. The Go and TypeScript cores
+    build the same bytes.
 
     An outcome longer than ``TOOL_CALL_NOTE_MAX_OUTPUT_BYTES`` UTF-8 bytes keeps
     its longest whole-character prefix within that budget, followed by
@@ -391,27 +382,15 @@ def build_turn_failure_note(
     surrogate pairs combined and lone surrogates replaced by U+FFFD, and counts
     bytes on that text. The records themselves are unchanged.
 
-    Example:
-        >>> note = build_turn_failure_note(
-        ...     records, runner.describe_model_visible_tool_output
-        ... )
-
     .. versionchanged:: 0.6.12
        Long outcomes are cut to ``TOOL_CALL_NOTE_MAX_OUTPUT_BYTES``.
 
     .. versionchanged:: 0.6.20
-       A ``SUCCEEDED`` record shows its model-visible result from
-       ``describe_model_visible_tool_output``, or
-       ``OMITTED_OUTPUT_TOOL_RESULT``, instead of its raw output. Other
-       records show that method's result when it gives one.
+       A ``SUCCEEDED`` record shows ``OMITTED_OUTPUT_TOOL_RESULT`` instead of
+       its output.
 
     Args:
         tool_calls: Final records of the failed turn.
-        describe_model_visible_tool_output: Returns the verified
-            model-visible result text of a final record, or ``None`` when there
-            is none, such as ``ModelVisibleToolOutputDescriber``'s method.
-            ``None``, the default, shows ``OMITTED_OUTPUT_TOOL_RESULT`` for
-            every ``SUCCEEDED`` record and the outcome text for every other.
 
     Returns:
         ``TURN_FAILURE_NOTE_HEADER``, one ``"- <tool_name> <arguments> ->
@@ -420,18 +399,11 @@ def build_turn_failure_note(
 
     Raises:
         ValueError: If a record is not final.
-        Exception: Whatever ``describe_model_visible_tool_output`` raises.
     """
-    return build_tool_call_note(
-        TURN_FAILURE_NOTE_HEADER, tool_calls, describe_model_visible_tool_output
-    )
+    return build_tool_call_note(TURN_FAILURE_NOTE_HEADER, tool_calls)
 
 
-def build_tool_call_note(
-    header: str,
-    tool_calls: Sequence[AgentToolCall],
-    describe_model_visible_tool_output: Callable[[AgentToolCall], str | None] | None = None,
-) -> str:
+def build_tool_call_note(header: str, tool_calls: Sequence[AgentToolCall]) -> str:
     """Return a note in the turn-failure note's line format with another first line.
 
     The session stores it for a turn that ended without a final answer. Use
@@ -440,17 +412,14 @@ def build_tool_call_note(
     Args:
         header: First line, such as ``TURN_STEERED_NOTE_HEADER``.
         tool_calls: Final records of the ending turn.
-        describe_model_visible_tool_output: Returns the verified
-            model-visible result text of a final record, or ``None``, as in
-            ``build_turn_failure_note``.
 
     .. versionchanged:: 0.6.12
        Long outcomes are cut to ``TOOL_CALL_NOTE_MAX_OUTPUT_BYTES``, as in
        ``build_turn_failure_note``.
 
     .. versionchanged:: 0.6.20
-       A record shows its model-visible result or its fallback text, such as
-       ``OMITTED_OUTPUT_TOOL_RESULT``, as in ``build_turn_failure_note``.
+       A ``SUCCEEDED`` record shows ``OMITTED_OUTPUT_TOOL_RESULT``, as in
+       ``build_turn_failure_note``.
 
     Returns:
         ``header``, one line per record as in ``build_turn_failure_note``, with
@@ -459,13 +428,10 @@ def build_tool_call_note(
 
     Raises:
         ValueError: If a record is not final.
-        Exception: Whatever ``describe_model_visible_tool_output`` raises.
     """
     lines = [header]
     for tool_call in sorted(tool_calls, key=lambda record: record.deferral_order):
-        outcome = _truncate_note_outcome(
-            _describe_note_outcome(tool_call, describe_model_visible_tool_output)
-        )
+        outcome = _truncate_note_outcome(_describe_note_outcome(tool_call))
         lines.append(
             f"- {tool_call.tool_name} {tool_call.arguments} -> {tool_call.status}: {outcome}"
         )
@@ -473,21 +439,7 @@ def build_tool_call_note(
     return "\n".join(lines)
 
 
-def _describe_note_outcome(
-    tool_call: AgentToolCall,
-    describe_model_visible_tool_output: Callable[[AgentToolCall], str | None] | None,
-) -> str:
-    """Return the runner's verified model-visible outcome, or else the note's fallback outcome."""
-    fallback = _describe_note_fallback_outcome(tool_call)
-    if describe_model_visible_tool_output is None:
-        return fallback
-    model_visible_output = describe_model_visible_tool_output(tool_call)
-    if not isinstance(model_visible_output, str):
-        return fallback
-    return model_visible_output
-
-
-def _describe_note_fallback_outcome(tool_call: AgentToolCall) -> str:
+def _describe_note_outcome(tool_call: AgentToolCall) -> str:
     """Return the placeholder for a succeeded record, else its outcome text, alike in every core."""
     if tool_call.status is ToolCallStatus.SUCCEEDED:
         return OMITTED_OUTPUT_TOOL_RESULT
@@ -1453,6 +1405,15 @@ class UnfinishedTurnMessageBuilder(Protocol):
     next model input then holds the turn's exact tool calls and results instead
     of a note.
 
+    In the returned items, give every ``SUCCEEDED`` call of the ending turn
+    the result ``OMITTED_OUTPUT_TOOL_RESULT``, without attachments, even when
+    the framework's own state already holds its output. Application hooks may
+    have kept that output from the model, and later model calls may not run
+    them again.
+
+    .. versionchanged:: 0.6.20
+       ``SUCCEEDED`` calls get ``OMITTED_OUTPUT_TOOL_RESULT``.
+
     Example:
         >>> class MyRunner:
         ...     def build_unfinished_turn_messages(self, turn):
@@ -1476,55 +1437,6 @@ class UnfinishedTurnMessageBuilder(Protocol):
         Returns:
             The items not stored yet, including a tool result for every tool
             call already stored or returned by the turn.
-        """
-        ...
-
-
-@runtime_checkable
-class ModelVisibleToolOutputDescriber(Protocol):
-    """Let a tool call note show what the model saw of a call.
-
-    Implement it next to ``AgentFrameworkRunner``. The session stores a note
-    that lists a turn's tool calls when the turn fails, and when the user
-    steers or cancels a turn that ``build_unfinished_turn_messages`` cannot
-    finish. Every later turn sends the note to the model. For each final
-    record the note shows the text this method returns, cut to
-    ``TOOL_CALL_NOTE_MAX_OUTPUT_BYTES``. A runner without the method, or a
-    ``None`` answer, gets ``OMITTED_OUTPUT_TOOL_RESULT`` for a ``SUCCEEDED``
-    record, because the raw output may hold what the application keeps from
-    the model, and the record's outcome text for any other record.
-
-    Return a text only when the runner can prove that its model saw exactly
-    that text, such as ``describe_tool_call_outcome(record)`` when the model
-    reads the recorded output unchanged, or a converted result the runner
-    stored in ``runner_tool_state``. Return ``None`` otherwise, such as when
-    application code may change the result. The session checks for the method
-    at runtime.
-
-    Example:
-        >>> class MyRunner:
-        ...     def describe_model_visible_tool_output(self, tool_call):
-        ...         if tool_call.status is not ToolCallStatus.SUCCEEDED:
-        ...             return None
-        ...         return describe_tool_call_outcome(tool_call)
-
-    .. versionadded:: 0.6.20
-    """
-
-    def describe_model_visible_tool_output(self, tool_call: AgentToolCall) -> str | None:
-        """Return the result text the model saw for a final record.
-
-        It must be synchronous and deterministic, run no application code,
-        and read only the record. If it raises, the session logs a warning
-        and the note uses its fallback text.
-
-        Args:
-            tool_call: A final record of the ending turn, with its ``output``
-                and ``runner_tool_state``.
-
-        Returns:
-            The verified model-visible result text, or ``None`` when the
-            runner cannot prove it.
         """
         ...
 

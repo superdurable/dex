@@ -27,7 +27,6 @@ from typing import Any, cast
 from agents import (
     Agent,
     FunctionTool,
-    HandoffInputData,
     RunConfig,
     RunContextWrapper,
     ToolGuardrailFunctionOutput,
@@ -56,10 +55,6 @@ INTERRUPT_DEADLINE_ENVIRONMENT_VARIABLE = "OPENAI_AGENTS_TEST_INTERRUPT_DEADLINE
 RENAMED_TOOLS_ENVIRONMENT_VARIABLE = "OPENAI_AGENTS_TEST_RENAMED_TOOLS"
 # "1" gives the Worker's run config a call_model_input_filter that replaces every tool result.
 TOOL_RESULT_FILTER_ENVIRONMENT_VARIABLE = "OPENAI_AGENTS_TEST_TOOL_RESULT_FILTER"
-# "1" gives the billing handoff an input_filter.
-HANDOFF_FILTER_ENVIRONMENT_VARIABLE = "OPENAI_AGENTS_TEST_HANDOFF_FILTER"
-# "1" drops read_profile's output guardrail, as a deploy that replaces it under the same name.
-NO_OUTPUT_GUARDRAILS_ENVIRONMENT_VARIABLE = "OPENAI_AGENTS_TEST_NO_OUTPUT_GUARDRAILS"
 REDACTED_TOOL_RESULT = "tool result redacted by the application"
 INVOCATION_LOG_NAME = "invocations.log"
 IDEMPOTENCY_KEY_LOG_NAME = "idempotency-keys.log"
@@ -93,8 +88,6 @@ def build_support_agent_flow(
     renamed_tools: Mapping[str, str] | None = None,
     *,
     filters_tool_results: bool = False,
-    filters_handoff_input: bool = False,
-    has_no_output_guardrails: bool = False,
 ) -> AgentSessionFlow:
     new_names = dict(renamed_tools or {})
 
@@ -204,7 +197,7 @@ def build_support_agent_flow(
             return ToolGuardrailFunctionOutput.reject_content(REDACTED_PROFILE_RESULT)
         return ToolGuardrailFunctionOutput.allow()
 
-    @function_tool(tool_output_guardrails=[] if has_no_output_guardrails else [remove_card_token])
+    @function_tool(tool_output_guardrails=[remove_card_token])
     def read_profile(name: str) -> str:
         """Read a customer profile."""
         invocations.record("read_profile")
@@ -252,11 +245,7 @@ def build_support_agent_flow(
             ),
             researcher.as_tool(tool_name="ask_researcher", tool_description="Ask a researcher."),
         ],
-        handoffs=[
-            handoff(billing, input_filter=_keep_handoff_input)
-            if filters_handoff_input
-            else handoff(billing)
-        ],
+        handoffs=[handoff(billing)],
     )
     return openai_agents_session_flow(
         assistant,
@@ -283,11 +272,6 @@ def _redact_tool_results(data: CallModelData[Any]) -> ModelInputData:
     )
 
 
-def _keep_handoff_input(data: HandoffInputData) -> HandoffInputData:
-    """Pass the history through; its presence alone makes tool results unverifiable."""
-    return data
-
-
 def build_support_agent_flow_from_environment() -> AgentSessionFlow:
     deadline_seconds = os.environ.get(INTERRUPT_DEADLINE_ENVIRONMENT_VARIABLE)
     renamed_tools = os.environ.get(RENAMED_TOOLS_ENVIRONMENT_VARIABLE, "")
@@ -296,6 +280,4 @@ def build_support_agent_flow_from_environment() -> AgentSessionFlow:
         None if deadline_seconds is None else timedelta(seconds=float(deadline_seconds)),
         dict(pair.split("=", 1) for pair in renamed_tools.split(",") if pair),
         filters_tool_results=os.environ.get(TOOL_RESULT_FILTER_ENVIRONMENT_VARIABLE) == "1",
-        filters_handoff_input=os.environ.get(HANDOFF_FILTER_ENVIRONMENT_VARIABLE) == "1",
-        has_no_output_guardrails=os.environ.get(NO_OUTPUT_GUARDRAILS_ENVIRONMENT_VARIABLE) == "1",
     )

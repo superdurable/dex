@@ -43,14 +43,10 @@ export interface ScriptedVercelAiAgentFlowOptions {
   readonly mediaStore?: MediaStore;
   /** New names of read tools by their old names, as a deploy that renames tools changes them. */
   readonly renamedTools?: Readonly<Record<string, string>>;
-  /** Drops `read_profile`'s `toModelOutput`, as a deploy that replaces the tool under the same name. */
-  readonly hasNoProfileModelOutput?: boolean;
 }
 
 /** Environment variable with comma-separated `old=new` tool names for the Worker child. */
 export const scriptedAgentRenamedToolsVariable = "SCRIPTED_AGENT_RENAMED_TOOLS";
-/** Environment variable that drops `read_profile`'s `toModelOutput` when `1`. */
-export const scriptedAgentWithoutProfileModelOutputVariable = "SCRIPTED_AGENT_WITHOUT_PROFILE_MODEL_OUTPUT";
 
 /** Reads {@link scriptedAgentRenamedToolsVariable}'s `old=new,old2=new2` text. */
 export function readRenamedTools(text: string | undefined): Record<string, string> {
@@ -127,32 +123,22 @@ export function createScriptedVercelAiAgentFlow(
           },
           toModelOutput: ({ output }) => ({ type: "text", value: `${output.forecast} in ${output.city}` }),
         }),
-        read_profile:
-          flowOptions.hasNoProfileModelOutput === true
-            ? tool({
-                description: "Read a profile whose private field the model must not see",
-                inputSchema: scriptedToolInputSchema,
-                execute: async (_input, options) => {
-                  recordToolRun("read_profile", options.toolCallId);
-                  return { summary: "visible", privateField: scriptedPrivateFieldValue };
-                },
-              })
-            : tool({
-                description: "Read a profile whose private field the model must not see",
-                inputSchema: scriptedToolInputSchema,
-                execute: async (_input, options) => {
-                  recordToolRun("read_profile", options.toolCallId);
-                  return { summary: "visible", privateField: scriptedPrivateFieldValue };
-                },
-                // Asynchronous and impure, so only a converted result that Dex kept stays the same.
-                toModelOutput: async ({ toolCallId, output }) => {
-                  new InvocationLog(join(markerDirectory, "read_profile-model-output.log")).record(
-                    `${getAgentToolExecutionScope()?.flowId} ${toolCallId}`,
-                  );
-                  await Promise.resolve();
-                  return { type: "text", value: `${output.summary} ${randomUUID()}` };
-                },
-              }),
+        read_profile: tool({
+          description: "Read a profile whose private field the model must not see",
+          inputSchema: scriptedToolInputSchema,
+          execute: async (_input, options) => {
+            recordToolRun("read_profile", options.toolCallId);
+            return { summary: "visible", privateField: scriptedPrivateFieldValue };
+          },
+          // Asynchronous and impure, so only a converted result that Dex kept stays the same.
+          toModelOutput: async ({ toolCallId, output }) => {
+            new InvocationLog(join(markerDirectory, "read_profile-model-output.log")).record(
+              `${getAgentToolExecutionScope()?.flowId} ${toolCallId}`,
+            );
+            await Promise.resolve();
+            return { type: "text", value: `${output.summary} ${randomUUID()}` };
+          },
+        }),
         lookup_a: tool({
           description: "Look up record A",
           inputSchema: scriptedToolInputSchema,

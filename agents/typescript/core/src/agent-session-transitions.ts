@@ -616,22 +616,6 @@ export class AgentSessionTransitions {
     }
   }
 
-  /** Returns the runner's model-visible result of a final record for a note, or null when it has none or threw. */
-  public describeModelVisibleToolOutput(toolCall: AgentToolCall | AgentToolCallRecord): string | null {
-    if (this.runner.describeModelVisibleToolOutput === undefined) {
-      return null;
-    }
-    try {
-      const runnerToolCall = toRunnerToolCall(toolCall as AgentToolCallRecord);
-      const output: unknown = this.runner.describeModelVisibleToolOutput(runnerToolCall);
-      return typeof output === "string" ? output : null;
-    } catch (error: unknown) {
-      // A runner defect must not block the note; the note uses its fallback text instead.
-      console.warn(`dex-agents: the note uses the fallback text of ${toolCall.toolCallId}:`, error);
-      return null;
-    }
-  }
-
   public isEnabledBuiltInTool(toolName: string): toolName is BuiltInTool {
     return this.config.builtInTools.has(toolName as BuiltInTool);
   }
@@ -938,9 +922,7 @@ export class AgentSessionTransitions {
         noteOrigin = isCancelled ? "turn_cancelled_note" : "turn_steered_note";
         // The records are deleted below; the note keeps the next model from repeating them.
         const note = transitions.runner.buildUserMessage(
-          buildToolCallNote(isCancelled ? turnCancelledNoteHeader : turnSteeredNoteHeader, toolCalls, (toolCall) =>
-            transitions.describeModelVisibleToolOutput(toolCall),
-          ),
+          buildToolCallNote(isCancelled ? turnCancelledNoteHeader : turnSteeredNoteHeader, toolCalls),
         );
         if (note.role !== "user") {
           throw new TypeError("buildUserMessage must return a message with role user");

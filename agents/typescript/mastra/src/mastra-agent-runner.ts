@@ -338,22 +338,6 @@ export class MastraAgentRunner implements AgentFrameworkRunner {
   }
 
   /**
-   * Returns `null` for every record, so the session's tool call notes show the core's text, such as its omitted-output
-   * text for a succeeded call.
-   *
-   * The agent's input processors may change a tool result before each model call, and the runner cannot list them
-   * here: they may depend on the turn's `RequestContext`, and listing them is asynchronous. A note is a user message,
-   * which such a processor may leave unchanged, so it never copies the recorded output. Stored tool results still
-   * pass through the processors at every model call.
-   * @param _toolCall - A final record.
-   * @returns `null`.
-   * @since 0.6.20
-   */
-  public describeModelVisibleToolOutput(_toolCall: AgentToolCall): string | null {
-    return null;
-  }
-
-  /**
    * Makes one model call of a turn with `agent.stream()`.
    *
    * Every tool of the agent is passed as a Mastra client tool, so Mastra stops after the model call
@@ -497,6 +481,7 @@ export class MastraAgentRunner implements AgentFrameworkRunner {
     if (turn.frameworkRunState === null) {
       return [];
     }
+    const shouldShowImages = this.mediaStore !== undefined;
     return decodeMastraTurnRunState(turn.frameworkRunState)
       .turnMessages.map((message) =>
         answerPendingMastraToolInvocations(message, (toolCall) => {
@@ -508,7 +493,7 @@ export class MastraAgentRunner implements AgentFrameworkRunner {
           if (record.status === "succeeded") {
             return { outputText: omittedOutputToolResult, images: [] };
           }
-          return { outputText: describeToolCallOutcome(record), images: [] };
+          return { outputText: describeToolCallOutcome(record), images: shouldShowImages ? (record.images ?? []) : [] };
         }),
       )
       .map(projectMastraMessage);

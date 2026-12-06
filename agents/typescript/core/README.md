@@ -651,10 +651,11 @@ is set, because a resumed call continues from that state.
 `buildContextSummaryPrompt(request)` writes the range as one plain text prompt,
 starting with `contextSummaryTranscriptHeader`, that fits `inputTokenBudget`,
 byte for byte as the Python core writes it. Since 0.6.20, pass
-`describeStoredMessageWithoutToolOutput` as its second argument when middleware,
-hooks, processors, or filters may change tool results in model calls: the summary
+`describeStoredMessageWithoutToolOutput` as its second argument: middleware,
+hooks, processors, or filters may change tool results in model calls, but the summary
 call sends one user message they never see, so the prompt shows
-`contextSummaryOmittedToolOutput` instead of each tool output.
+`contextSummaryOmittedToolOutput` instead of each tool output and of each
+stored tool call note's lines.
 `CompactionPolicy.reservedInputTokens`
 adds what an adapter's estimate cannot see, such as a framework's system prompt.
 The adapters of this repository use them; see each adapter's README.
@@ -1049,7 +1050,6 @@ interface AgentFrameworkRunner<ToolOutcome = ToolExecutionResult> {
   runModelStep(turn: AgentTurnContext): Promise<AgentTurnOutcome>;
   executeDeferredToolCall(call: DeferredToolExecution): Promise<ToolOutcome>;
   buildUnfinishedTurnMessages?(turn: AgentTurnContext): FrameworkMessage[]; // optional
-  describeModelVisibleToolOutput?(toolCall: AgentToolCall): string | null; // optional since 0.6.20; see the failure note
   buildUserMessageWithImages?(text: string, images: AgentImageReference[]): FrameworkMessage; // optional; see Images
 }
 
@@ -1612,22 +1612,26 @@ When a turn fails after tool calls finished, the messages its model calls
 produced are lost with the framework run state. `RecordTurnFailure` therefore
 appends one note, built with `runner.buildUserMessage`, as the failed turn's
 last message, so the next turn's model does not repeat a write. The text is
-`buildTurnFailureNote(records, describeModelVisibleToolOutput)`, identical to the Python core:
+`buildTurnFailureNote(records)`, identical to the Python core:
 
 ```text
 [Dex] The previous turn failed after these tool calls ran:
-- send_email {"to":"ops"} -> succeeded: email sent
+- send_email {"to":"ops"} -> succeeded: The tool call succeeded. Its output is omitted because ...
 - charge_card {"amount":5} -> outcome_unknown: The tool call's outcome is unknown: ...
 Do not repeat these tool calls unless the user asks again.
 ```
 
-Every later turn sends the note to the model, so it shows only what the model may see. A `succeeded` call
-shows the text the runner's optional `describeModelVisibleToolOutput(record)` returns, the result its model
-read. A runner without the method, or a `null` answer, gets `omittedOutputToolResult` instead, because the raw
-output may hold what the application keeps from the model, such as a field that a Vercel AI SDK tool's
-`toModelOutput` drops. Every other call shows the method's text when it returns one, or else its fallback: the
-failure, the rejection, or the unknown outcome. An empty error or rejection message counts as missing, and a
-thrown unknown outcome shows its error, cut to 1,024 bytes. Since 0.6.20; earlier versions copied the raw output.
+Every later turn sends the note to the model, so it never copies a tool output. A `succeeded` call shows
+`omittedOutputToolResult`, because the raw output may hold what the application keeps from the model, such
+as a field that a Vercel AI SDK tool's `toModelOutput` drops. Every other call shows the failure, the
+rejection, or the unknown outcome. An empty error or rejection message counts as missing, and a thrown
+unknown outcome shows its error, cut to 1,024 bytes. Since 0.6.20; earlier versions copied the raw output.
+
+`buildUnfinishedTurnMessages` gives a `succeeded` call `omittedOutputToolResult` without images too, in
+the built-in loop and every framework adapter. A context summary prompt built with
+`describeStoredMessageWithoutToolOutput`, and the built-in loop's summary request, show
+`contextSummaryOmittedToolOutput` for each tool output, and only the first line of each stored tool call
+note.
 
 An outcome longer than `toolCallNoteMaxOutputBytes` (2,000 UTF-8 bytes) keeps its longest prefix of
 whole code points within that budget, followed by `toolCallNoteTruncationMarker`, such as

@@ -378,15 +378,11 @@ type AgentFrameworkRunner interface {
   policy from `turn.ResolveToolPolicy`. A runner that sets
   `ToolCallsRequested.NewMessages` implements `UnfinishedTurnMessageBuilder`;
   `RecordTurnFailure` stores what it returns before the turn-failure note.
-- Every later turn sends the turn-failure note to the model, so it shows only
-  what the model may see. Since 0.6.20, a succeeded call shows the text the
-  runner's optional `ModelVisibleToolOutputDescriber` returns, the result its
-  model read. A runner without it, or a nil answer, gets
-  `OmittedOutputToolResult`, because the raw output may hold what the
-  application keeps from the model. Every other call shows the describer's
-  text when it returns one, or else its fallback: the failure, the rejection,
-  or the unknown outcome, the same bytes as the Python and TypeScript cores.
-  The built-in loop and the Eino runner implement it with the recorded output.
+- Since 0.6.20, the turn-failure note and the results that
+  `UnfinishedTurnMessageBuilder` rebuilds show `OmittedOutputToolResult` for a
+  succeeded call, never its output, because application hooks may have kept
+  the output from the model. Failures, rejections, and unknown outcomes keep
+  their text, the same bytes as the Python and TypeScript cores.
 - `TurnCompleted.TurnError`, since 0.6.16, ends the turn as failed instead of
   completed, in the same commit: the session stores `NewMessages`, records
   `Usage`, sets `LastTurnError` to the text, and writes `turn_failed` instead

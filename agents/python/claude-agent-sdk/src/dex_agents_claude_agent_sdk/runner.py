@@ -388,35 +388,6 @@ class ClaudeAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         if media_store is not None:
             self.build_user_message_with_images = self._build_user_message_with_images
 
-    def describe_model_visible_tool_output(self, tool_call: AgentToolCall) -> str | None:
-        """Return the result text the model sees for a succeeded call, for tool call notes.
-
-        The CLI runs PostToolUse hooks on a custom tool's or a tool source's
-        result, and their ``updatedToolOutput`` or ``updatedMCPToolOutput`` may
-        replace what the model sees. Hooks come from the options and from settings files, which
-        ``setting_sources`` and managed settings control, so the runner cannot
-        prove that none applies. Such a record gets ``None``, and a note shows
-        the core's omitted-output text. An approved Claude Code tool's record
-        holds ``APPROVED_CLI_TOOL_OUTPUT`` instead of a result, which holds no
-        tool output, so it gets that text. Records of other statuses get
-        ``None``, and the core builds their text.
-
-        .. versionadded:: 0.6.20
-
-        Args:
-            tool_call: A final record.
-
-        Returns:
-            ``describe_tool_call_outcome(tool_call)`` for an approved Claude
-            Code tool's succeeded record, otherwise ``None``.
-        """
-        if (
-            tool_call.status is not ToolCallStatus.SUCCEEDED
-            or tool_call.output != APPROVED_CLI_TOOL_OUTPUT
-        ):
-            return None
-        return describe_tool_call_outcome(tool_call)
-
     def build_user_message(self, text: str) -> FrameworkMessage:
         """Store user text, or a turn-failure note, as a prompt for the CLI.
 

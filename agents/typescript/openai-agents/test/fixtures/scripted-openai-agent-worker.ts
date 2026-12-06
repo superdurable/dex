@@ -13,7 +13,6 @@ import {
   readRenamedTools,
   scriptedAgentMarkerDirectoryVariable,
   scriptedAgentRenamedToolsVariable,
-  scriptedAgentWithoutOutputGuardrailsVariable,
 } from "./scripted-openai-agent.js";
 
 const markerDirectory = process.env[scriptedAgentMarkerDirectoryVariable];
@@ -23,6 +22,5 @@ if (markerDirectory === undefined || markerDirectory === "") {
 await runAgentWorkerProcess([
   createScriptedOpenAIAgentFlow(markerDirectory, {
     renamedTools: readRenamedTools(process.env[scriptedAgentRenamedToolsVariable]),
-    hasNoOutputGuardrails: process.env[scriptedAgentWithoutOutputGuardrailsVariable] === "1",
   }),
 ]);

@@ -54,14 +54,7 @@ export interface ScriptedOpenAIAgentFlowOptions {
   readonly tracing?: AgentTracingOptions;
   /** New names of top-level tools by their old names; each tool still logs under its old name. */
   readonly renamedTools?: Readonly<Record<string, string>>;
-  /** Drops the tools' output guardrails, as a deploy that replaces a tool under the same name. */
-  readonly hasNoOutputGuardrails?: boolean;
-  /** Gives the billing handoff an input filter, which may drop tool results from the history. */
-  readonly filtersHandoffInput?: boolean;
 }
-
-/** Environment variable that drops the tools' output guardrails when `1`. */
-export const scriptedAgentWithoutOutputGuardrailsVariable = "SCRIPTED_AGENT_WITHOUT_OUTPUT_GUARDRAILS";
 
 /** Reads {@link scriptedAgentRenamedToolsVariable}'s `old=new,old2=new2` text. */
 export function readRenamedTools(text: string | undefined): Record<string, string> {
@@ -219,7 +212,7 @@ export function createScriptedOpenAIAgentFlow(
         ? ToolGuardrailFunctionOutputFactory.rejectContent(redactedProfileResult)
         : ToolGuardrailFunctionOutputFactory.allow(),
   });
-  const outputGuardrails = flowOptions.hasNoOutputGuardrails === true ? [] : [removeCardToken];
+  const outputGuardrails = [removeCardToken];
   const readProfile = tool({
     name: toolName("read_profile"),
     description: "Read a customer profile.",
@@ -286,11 +279,7 @@ export function createScriptedOpenAIAgentFlow(
       readArchivedProfile,
       ...crmTools,
     ],
-    handoffs: [
-      flowOptions.filtersHandoffInput === true
-        ? handoff(billingAgent, { inputFilter: (handoffInput) => handoffInput })
-        : handoff(billingAgent),
-    ],
+    handoffs: [handoff(billingAgent)],
   });
   // A raw Agent handoff back to the starting agent exercises a cyclic graph.
   billingAgent.handoffs = [startingAgent];

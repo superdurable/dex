@@ -234,10 +234,10 @@ func TestTurnFailureAfterAWriteLeavesTheNote(t *testing.T) {
 	require.Equal(t, 1, stack.callCount("charge_card"))
 	require.Equal(t, []dexagents.MessageRole{dexagents.MessageRoleUser, dexagents.MessageRoleAssistant,
 		dexagents.MessageRoleTool, dexagents.MessageRoleUser}, messageRoles(snapshot.Messages))
-	require.Equal(t, "charged 5", *snapshot.Messages[2].ToolOutput)
+	// A Handler may hide a tool result from the model, so the rebuilt result and the note omit it.
+	require.Equal(t, dexagents.OmittedOutputToolResult, *snapshot.Messages[2].ToolOutput)
 	require.Equal(t, strings.Join([]string{
 		dexagents.TurnFailureNoteHeader,
-		// The agent has a Handler, which may hide a tool result from the model, so the note omits it.
 		`- charge_card {"amount":5} -> succeeded: ` + dexagents.OmittedOutputToolResult,
 		dexagents.TurnFailureNoteFooter,
 	}, "\n"), *snapshot.Messages[3].Text)

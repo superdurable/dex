@@ -158,6 +158,7 @@ from dex_agents import (
     build_sender_named_text,
     build_session_title,
     build_turn_failure_note,
+    describe_stored_message_without_tool_output,
     describe_tool_call_outcome,
     is_valid_sender_name,
     message_sequence_key,
@@ -652,6 +653,46 @@ def summary_prompt_cases() -> list[tuple[ContextSummary | None, list[AgentMessag
         (None, messages, None),
         (full_summary(), messages, 220),
         (None, [user_message(), long_answer], 600),
+    ]
+
+
+def note_message(sequence: int, text: str, origin: str | None) -> AgentMessage:
+    return AgentMessage(
+        sequence=sequence,
+        turn_id="turn-2",
+        role=MessageRole.USER,
+        text=text,
+        framework_item=json.dumps({"type": "user_text", "text": text}),
+        created_at=CREATED_AT,
+        origin=origin,
+    )
+
+
+def summary_prompt_without_tool_output_messages() -> list[AgentMessage]:
+    """Return stored messages whose tool outputs and tool call notes a summary prompt omits.
+
+    Old notes copied succeeded outputs, such as ``tok_private_4242``. A note is known by its
+    ``origin``, or, without one, by its first and last lines.
+    """
+    old_note = "\n".join(
+        [
+            TURN_FAILURE_NOTE_HEADER,
+            '- lookup_order {"query": "7"} -> succeeded: {"card_token": "tok_private_4242"}',
+            "line two of tok_private_4242",
+            TURN_FAILURE_NOTE_FOOTER,
+        ]
+    )
+    cancelled_note = old_note.replace(TURN_FAILURE_NOTE_HEADER, TURN_CANCELLED_NOTE_HEADER)
+    _, multi_call, *_ = summary_prompt_cases()[0][1]
+    return [
+        user_message(),
+        multi_call,
+        tool_message(),
+        note_message(4, old_note, AgentMessageOrigin.TURN_FAILURE_NOTE),
+        note_message(5, cancelled_note, None),
+        note_message(6, "custom note tok_private_4242", AgentMessageOrigin.TURN_STEERED_NOTE),
+        # A user who types a header without the footer keeps the text.
+        note_message(9, TURN_STEERED_NOTE_HEADER + " my words", None),
     ]
 
 
@@ -2119,72 +2160,67 @@ def note_records() -> list[AgentToolCall]:
 
 
 def long_outcome_note_records() -> list[list[AgentToolCall]]:
-    """Return failed-turn records whose outcomes sit at or past the note's byte budget."""
-    budget = TOOL_CALL_NOTE_MAX_OUTPUT_BYTES
+    """Return failed-turn records whose outcomes sit at or past the note's byte budget.
+
+    A succeeded output never reaches a note, so failures' errors carry the long text. Each
+    outcome starts with the 22-byte ``"The tool call failed: "``.
+    """
+    budget = TOOL_CALL_NOTE_MAX_OUTPUT_BYTES - len("The tool call failed: ")
+
+    def failed(error: str, deferral_order: int = 1) -> AgentToolCall:
+        return final_record(ToolCallStatus.FAILED, deferral_order, error=error)
+
     return [
         # Exactly at the budget: kept whole.
-        [final_record(ToolCallStatus.SUCCEEDED, 0, output="a" * budget)],
+        [failed("a" * budget)],
         # Long ASCII.
-        [final_record(ToolCallStatus.SUCCEEDED, 0, output="<p>row</p>" * 250)],
+        [failed("<p>row</p>" * 250)],
         # A 3-byte CJK character crosses the budget.
-        [final_record(ToolCallStatus.SUCCEEDED, 0, output="a" * (budget - 1) + "\u65e5\u672c")],
+        [failed("a" * (budget - 1) + "\u65e5\u672c")],
         # A 4-byte emoji (a UTF-16 surrogate pair) crosses the budget; the short call stays whole.
         [
-            final_record(
-                ToolCallStatus.SUCCEEDED, 0, output="a" * (budget - 2) + "\U0001f600\U0001f600"
-            ),
-            final_record(ToolCallStatus.FAILED, 1, error="smtp down"),
+            failed("a" * (budget - 2) + "\U0001f600\U0001f600", 0),
+            failed("smtp down"),
         ],
-        # A long error: the cut counts the "The tool call failed: " prefix too.
-        [final_record(ToolCallStatus.FAILED, 1, error="x" + "\u00e9" * 1000)],
+        # Two-byte characters past the budget.
+        [failed("x" + "\u00e9" * 1000)],
         # A 3-byte character ending exactly at the budget is kept.
-        [final_record(ToolCallStatus.SUCCEEDED, 0, output="a" * (budget - 3) + "\u65e5" + "b" * 9)],
+        [failed("a" * (budget - 3) + "\u65e5" + "b" * 9)],
         # Lone surrogates become U+FFFD, 3 bytes each: short, kept, at the cut, and dropped.
-        [final_record(ToolCallStatus.SUCCEEDED, 0, output="ok \ud800 \udc00")],
-        [final_record(ToolCallStatus.SUCCEEDED, 0, output="\ud800" + "a" * budget)],
-        [final_record(ToolCallStatus.SUCCEEDED, 0, output="a" * (budget - 2) + "\udc00" + "b")],
-        [final_record(ToolCallStatus.SUCCEEDED, 0, output="a" * budget + "\ud800" + "b")],
+        [failed("ok \ud800 \udc00")],
+        [failed("\ud800" + "a" * budget)],
+        [failed("a" * (budget - 2) + "\udc00" + "b")],
+        [failed("a" * budget + "\ud800" + "b")],
+        # A succeeded call's long output is never cut: the note omits it.
+        [final_record(ToolCallStatus.SUCCEEDED, 0, output="a" * budget * 2)],
     ]
 
 
-def unchanged_model_visible_outputs(case_records: list[AgentToolCall]) -> dict[str, str]:
-    """Return each succeeded record's output as its model-visible result, as most runners do."""
-    return {
-        record.tool_call_id: describe_tool_call_outcome(record)
-        for record in case_records
-        if record.status is ToolCallStatus.SUCCEEDED
-    }
+def private_field_note_records() -> list[AgentToolCall]:
+    """Return records whose succeeded outputs hold fields the application keeps from the model.
 
-
-def private_field_note_cases() -> list[tuple[list[AgentToolCall], dict[str, str]]]:
-    """Return records whose raw outputs hold fields the application keeps from the model.
-
-    The runner's model-visible result of ``call-1`` drops its private field. ``call-4``
-    has no model-visible result, so the note omits its output. The failed ``call-2``
-    shows the runner's verified result, and the rejected ``call-3``, without one, its
-    rejection message.
+    The note shows ``OMITTED_OUTPUT_TOOL_RESULT`` for both succeeded calls, and the failure
+    and the rejection as they are.
     """
-    case_records = [
+    return [
         final_record(
             ToolCallStatus.SUCCEEDED, 0, output='{"order": 7, "card_token": "tok_private_4242"}'
         ),
-        final_record(ToolCallStatus.FAILED, 1, error="smtp down for tok_private_4242"),
+        final_record(ToolCallStatus.FAILED, 1, error="smtp down"),
         final_record(ToolCallStatus.REJECTED, 2, rejection_message="not today"),
         final_record(
             ToolCallStatus.SUCCEEDED, 3, output='{"note_id": 9, "draft": "private draft"}'
         ),
     ]
-    model_visible_outputs = {"call-1": '{"order": 7}', "call-2": "The tool call failed: smtp down"}
-    return [(case_records, model_visible_outputs), (case_records[3:], {})]
 
 
-def fallback_outcome_note_cases() -> list[tuple[list[AgentToolCall], dict[str, str]]]:
-    """Return records without a model-visible result whose note text every core builds alike.
+def fallback_outcome_note_records() -> list[AgentToolCall]:
+    """Return records whose note text every core builds alike.
 
     Empty error and rejection messages count as missing. An ``outcome_unknown`` record
     whose tool Step threw shows its error, cut to ``OUTCOME_UNKNOWN_ERROR_MAX_BYTES``.
     """
-    case_records = [
+    return [
         final_record(ToolCallStatus.FAILED, 0, error=""),
         final_record(ToolCallStatus.FAILED, 1, error=None),
         final_record(ToolCallStatus.REJECTED, 2, rejection_message=""),
@@ -2200,29 +2236,16 @@ def fallback_outcome_note_cases() -> list[tuple[list[AgentToolCall], dict[str, s
             tool_step_threw=True,
         ),
     ]
-    return [(case_records, {}), (case_records[4:6], {"call-6": "verified: fetch failed"})]
 
 
-def tool_call_note_case(
-    header: str, case_records: list[AgentToolCall], model_visible_outputs: dict[str, str]
-) -> dict[str, Any]:
-    """Return one note case; the runner's model-visible results come by tool call ID."""
-
-    def describe_model_visible_tool_output(record: AgentToolCall) -> str | None:
-        return model_visible_outputs.get(record.tool_call_id)
-
+def tool_call_note_case(header: str, case_records: list[AgentToolCall]) -> dict[str, Any]:
+    """Return one note case of a turn-failure, steered, or cancelled note."""
     text = (
-        build_turn_failure_note(case_records, describe_model_visible_tool_output)
+        build_turn_failure_note(case_records)
         if header == TURN_FAILURE_NOTE_HEADER
-        else build_tool_call_note(header, case_records, describe_model_visible_tool_output)
+        else build_tool_call_note(header, case_records)
     )
-    return {
-        "input": {
-            "records": [record_json(record) for record in case_records],
-            "model_visible_outputs": model_visible_outputs,
-        },
-        "text": text,
-    }
+    return {"input": {"records": [record_json(record) for record in case_records]}, "text": text}
 
 
 def thrown_error_outcome_records() -> list[AgentToolCall]:
@@ -2393,31 +2416,28 @@ def build_texts() -> dict[str, Any]:
             ]
         ],
         "turn_failure_note": [
-            tool_call_note_case(TURN_FAILURE_NOTE_HEADER, case_records, model_visible_outputs)
-            for case_records, model_visible_outputs in [
-                (records, unchanged_model_visible_outputs(records)),
-                *[
-                    (case_records, unchanged_model_visible_outputs(case_records))
-                    for case_records in long_outcome_note_records()
-                ],
-                *private_field_note_cases(),
-                *fallback_outcome_note_cases(),
+            tool_call_note_case(TURN_FAILURE_NOTE_HEADER, case_records)
+            for case_records in [
+                records,
+                *long_outcome_note_records(),
+                private_field_note_records(),
+                fallback_outcome_note_records(),
             ]
         ],
         "turn_steered_note": [
-            tool_call_note_case(TURN_STEERED_NOTE_HEADER, case_records, model_visible_outputs)
-            for case_records, model_visible_outputs in [
-                (records[:2], unchanged_model_visible_outputs(records[:2])),
-                *private_field_note_cases(),
-                *fallback_outcome_note_cases(),
+            tool_call_note_case(TURN_STEERED_NOTE_HEADER, case_records)
+            for case_records in [
+                records[:2],
+                private_field_note_records(),
+                fallback_outcome_note_records(),
             ]
         ],
         "turn_cancelled_note": [
-            tool_call_note_case(TURN_CANCELLED_NOTE_HEADER, case_records, model_visible_outputs)
-            for case_records, model_visible_outputs in [
-                (records[2:], unchanged_model_visible_outputs(records[2:])),
-                *private_field_note_cases(),
-                *fallback_outcome_note_cases(),
+            tool_call_note_case(TURN_CANCELLED_NOTE_HEADER, case_records)
+            for case_records in [
+                records[2:],
+                private_field_note_records(),
+                fallback_outcome_note_records(),
             ]
         ],
         "plan_execution_message": [
@@ -2525,6 +2545,18 @@ def build_texts() -> dict[str, Any]:
                 ),
             }
             for previous, messages, budget in summary_prompt_cases()
+        ],
+        "adapter_context_summary_prompt_without_tool_output": [
+            {
+                "input": {
+                    "messages": [json.loads(encode("AgentMessage", m)) for m in messages],
+                },
+                "text": build_context_summary_prompt(
+                    summary_prompt_request(None, messages, None),
+                    describe_message=describe_stored_message_without_tool_output,
+                ),
+            }
+            for messages in [summary_prompt_without_tool_output_messages()]
         ],
     }
     max_wait = int(DEFAULT_MAX_DURABLE_WAIT.total_seconds())

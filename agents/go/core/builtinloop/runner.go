@@ -301,8 +301,7 @@ func (definition *AgentDefinition) Name() string {
 // BuiltinLoopAgentRunner runs an AgentDefinition as the native Dex Agents loop, with no framework.
 //
 // It implements dexagents.AgentFrameworkRunner,
-// dexagents.UnfinishedTurnMessageBuilder,
-// dexagents.ModelVisibleToolOutputDescriber, and
+// dexagents.UnfinishedTurnMessageBuilder, and
 // dexagents.ToolCallStepOptionsProvider. RunModelStep makes at most one
 // model call, from committed state only. It stores every item as it appears:
 // the assistant item that asks for tools commits with the tool call records,
@@ -504,28 +503,14 @@ func (runner *BuiltinLoopAgentRunner) ToolCallStepOptions(toolCall dexagents.Age
 	return runner.definition.toolSourceRouter.ToolCallStepOptions(toolCall)
 }
 
-// DescribeModelVisibleToolOutput returns the result text the model sees for a succeeded call: its
-// recorded output. The model reads each result as DescribeToolCallOutcome gives it, so a tool call
-// note may show it.
-//
-// It returns dexagents.DescribeToolCallOutcome(toolCall) for a succeeded record, nil for any other
-// record, whose note text the core builds, or the describe error.
-//
-// Since 0.6.20.
-func (runner *BuiltinLoopAgentRunner) DescribeModelVisibleToolOutput(toolCall dexagents.AgentToolCall) (*string, error) {
-	if toolCall.Status != dexagents.ToolCallStatusSucceeded {
-		return nil, nil
-	}
-	output, err := dexagents.DescribeToolCallOutcome(toolCall)
-	if err != nil {
-		return nil, err
-	}
-	return &output, nil
-}
-
 // BuildUnfinishedTurnMessages returns the results of the turn's tool calls that are not stored yet.
 //
+// A succeeded call's result is dexagents.OmittedOutputToolResult: the model never saw the output,
+// and a model client might have kept it from the model.
+//
 // It returns one tool_result message per unstored result.
+//
+// Changed in 0.6.20: succeeded calls get dexagents.OmittedOutputToolResult.
 func (runner *BuiltinLoopAgentRunner) BuildUnfinishedTurnMessages(
 	_ context.Context,
 	turn dexagents.AgentTurnContext,
@@ -536,6 +521,11 @@ func (runner *BuiltinLoopAgentRunner) BuildUnfinishedTurnMessages(
 	}
 	messages := make([]dexagents.FrameworkMessage, 0, len(results))
 	for _, result := range results {
+		if toolResult, isToolResult := result.(ToolResultItem); isToolResult &&
+			turn.ToolCalls[toolResult.ToolCallID].Status == dexagents.ToolCallStatusSucceeded {
+			toolResult.Output = dexagents.OmittedOutputToolResult
+			result = toolResult
+		}
 		message, err := EncodeBuiltinLoopMessage(result)
 		if err != nil {
 			return nil, err

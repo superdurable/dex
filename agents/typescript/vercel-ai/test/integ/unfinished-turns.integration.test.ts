@@ -205,7 +205,7 @@ describe("Vercel AI SDK agent turns store their messages as they run and when th
       "2 turn-1 assistant tool-call call-1-get_weather get_weather",
       "3 turn-1 tool tool-result call-1-get_weather get_weather sunny in Paris",
       "4 turn-1 assistant tool-call call-1-charge_card charge_card",
-      "5 turn-1 tool tool-result call-1-charge_card charge_card card charged",
+      `5 turn-1 tool tool-result call-1-charge_card charge_card ${toolCallOutputOmittedResult}`,
       "6 turn-2 user use the other card",
       "7 turn-2 assistant echo: use the other card",
     ]);
@@ -226,15 +226,15 @@ describe("Vercel AI SDK agent turns store their messages as they run and when th
     assert.deepEqual(cancelled.messages.map(describeMessage), [
       "1 turn-1 user call lookup_inventory then pause",
       "2 turn-1 assistant tool-call call-1-lookup_inventory lookup_inventory",
-      '3 turn-1 tool tool-result call-1-lookup_inventory lookup_inventory {"in_stock":3}',
+      `3 turn-1 tool tool-result call-1-lookup_inventory lookup_inventory ${toolCallOutputOmittedResult}`,
     ]);
-    // The tool has no toModelOutput, so the stored result is what the resumed model call would have sent.
+    // Middleware may change a result in the model call, so the stored result omits the output.
     assert.deepEqual(readFrameworkItem(cancelled.messages[2]).content, [
       {
         type: "tool-result",
         toolCallId: "call-1-lookup_inventory",
         toolName: "lookup_inventory",
-        output: { type: "json", value: { in_stock: 3 } },
+        output: { type: "text", value: toolCallOutputOmittedResult },
       },
     ]);
     assertNoNote(cancelled.messages);
@@ -245,7 +245,7 @@ describe("Vercel AI SDK agent turns store their messages as they run and when th
     assert.equal(next.messages.at(-1)?.text, "history | user: call lookup_inventory then pause");
     assertNoMessageStoredTwice(next.messages);
     assert.deepEqual(readToolResultsOfLastPrompt(sessionId, "turn-2"), [
-      ["call-1-lookup_inventory", "json", '{"in_stock":3}'],
+      ["call-1-lookup_inventory", "text", toolCallOutputOmittedResult],
     ]);
     assert.deepEqual(toolLog("lookup_inventory", sessionId), [`${sessionId} call-1-lookup_inventory attempt 1`]);
   });

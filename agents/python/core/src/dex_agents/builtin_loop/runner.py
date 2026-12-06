@@ -46,10 +46,12 @@ from dex_agents.builtin_loop.transcript import (
 )
 from dex_agents.compaction import (
     CONTEXT_SUMMARY_INSTRUCTIONS,
+    CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT,
     CONTEXT_SUMMARY_REQUEST,
     CompactionPolicy,
     ContextSummaryRequest,
     ContextSummaryResult,
+    _omit_tool_call_note_outcomes,
     build_context_summary_note,
     build_context_summary_omission_note,
 )
@@ -57,6 +59,7 @@ from dex_agents.media import MediaStore, load_images
 from dex_agents.persistence import DEFAULT_AGENT_EVENTS_CAPACITY_BYTES
 from dex_agents.plans import build_plan_note
 from dex_agents.runner import (
+    OMITTED_OUTPUT_TOOL_RESULT,
     AgentTurnContext,
     AgentTurnOutcome,
     DeferredToolCall,
@@ -80,6 +83,7 @@ from dex_agents.session_flow import AgentSessionFlow, AgentSessionOptions
 from dex_agents.spend_limit import ModelSpendLimit
 from dex_agents.values import (
     AgentImageReference,
+    AgentMessage,
     AgentPlan,
     AgentToolCall,
     InteractionMode,
@@ -855,33 +859,28 @@ class BuiltinLoopAgentRunner:
     def build_unfinished_turn_messages(self, turn: AgentTurnContext) -> Sequence[FrameworkMessage]:
         """Return the results of the turn's tool calls that are not stored yet.
 
+        A succeeded call's result is ``OMITTED_OUTPUT_TOOL_RESULT``, without
+        images: the model never saw the output, and a model client's request
+        hook might have kept it from the model.
+
+        .. versionchanged:: 0.6.20
+           Succeeded calls get ``OMITTED_OUTPUT_TOOL_RESULT``.
+
         Args:
             turn: The ending turn, with every record final.
 
         Returns:
             One ``tool_result`` message per unstored result.
         """
-        return [encode_builtin_loop_message(result) for result in _unstored_tool_results(turn)]
-
-    def describe_model_visible_tool_output(self, tool_call: AgentToolCall) -> str | None:
-        """Return the result text the model sees for a succeeded call: its recorded output.
-
-        The model reads each result as ``describe_tool_call_outcome`` gives it,
-        so a tool call note may show it. The core builds the note text of any
-        other record.
-
-        .. versionadded:: 0.6.20
-
-        Args:
-            tool_call: A final record.
-
-        Returns:
-            ``describe_tool_call_outcome(tool_call)`` for a ``SUCCEEDED``
-            record, otherwise ``None``.
-        """
-        if tool_call.status is not ToolCallStatus.SUCCEEDED:
-            return None
-        return describe_tool_call_outcome(tool_call)
+        records = turn.tool_calls
+        return [
+            encode_builtin_loop_message(
+                replace(result, output=OMITTED_OUTPUT_TOOL_RESULT, images=())
+                if records[result.tool_call_id].status is ToolCallStatus.SUCCEEDED
+                else result
+            )
+            for result in _unstored_tool_results(turn)
+        ]
 
     def estimate_input_tokens(self, turn: AgentTurnContext) -> int:
         """Estimate the model input of the next ``run_model_step`` with the model client.
@@ -960,6 +959,14 @@ class BuiltinLoopAgentRunner:
         ``select_compaction_cutoff`` cuts, so it never splits a response or
         separates a tool call from its result.
 
+        Each tool result shows ``CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT``, and each
+        stored tool call note only its first line and that text. A model
+        client's request hook may keep tool outputs from the model, and it may
+        treat the summary request differently.
+
+        .. versionchanged:: 0.6.20
+           Tool outputs and tool call notes' outcomes are left out.
+
         Args:
             request: The previous summary and the messages to summarize.
 
@@ -971,7 +978,7 @@ class BuiltinLoopAgentRunner:
             Exception: What the model client raises.
         """
         model = self._resolve_model(request.session_settings)
-        range_items = [decode_builtin_loop_message(message) for message in request.messages]
+        range_items = [_summary_item(message) for message in request.messages]
         omitted_count = 0
         budget = request.input_token_budget
         if budget is not None:
@@ -1537,6 +1544,17 @@ def _latest_model_output(turn: AgentTurnContext) -> list[ModelOutputItem]:
     while start > 0 and isinstance(items[start - 1], ModelOutputItem):
         start -= 1
     return [item for item in items[start:] if isinstance(item, ModelOutputItem)]
+
+
+def _summary_item(message: AgentMessage) -> ModelInputItem:
+    """Return a stored message as a summary request item without tool outputs."""
+    note = _omit_tool_call_note_outcomes(message)
+    if note is not None:
+        return UserTextItem(text=note)
+    item = decode_builtin_loop_message(message)
+    if isinstance(item, ToolResultItem):
+        return replace(item, output=CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT, images=())
+    return item
 
 
 def _unstored_tool_results(turn: AgentTurnContext) -> list[ToolResultItem]:

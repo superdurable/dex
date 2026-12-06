@@ -21,6 +21,7 @@ import { ChannelMessageNotFoundError } from "@superdurable/dex";
 import {
   AgentSessionForkError,
   forkAgentSession,
+  omittedOutputToolResult,
   toolCallCancelledBySteeringResult,
   toolCallCancelledByTurnCancellationResult,
   turnCancelledNoteHeader,
@@ -157,7 +158,7 @@ describe("steering and turn cancellation with an in-process Worker", () => {
 
     assert.equal(gate.reachedCount(), 1);
     assert.equal(countInvocations("model:turn-1:2", sessionId), 0);
-    assert.deepEqual(toolResults(snapshot.messages), ["slow_write wrote ledger entry"]);
+    assert.deepEqual(toolResults(snapshot.messages), [`slow_write ${omittedOutputToolResult}`]);
     assert.equal(snapshot.messages.at(-1)?.text, "said: after the write");
     const executed = await executedStepTypes(sessionId);
     assert.equal(executed.filter((stepType) => stepType === "CallSingleAttemptTool").length, 1);
@@ -190,7 +191,7 @@ describe("steering and turn cancellation with an in-process Worker", () => {
     await sessions.waitForCompletedTurns(sessionId, 2);
     const snapshot = await sessions.getAgentSnapshot(sessionId);
     assert.deepEqual(toolResults(snapshot.messages), [
-      "lookup_order found order-2",
+      `lookup_order ${omittedOutputToolResult}`,
       `publish_note ${toolCallCancelledBySteeringResult}`,
     ]);
     assert.equal(snapshot.messages.at(-1)?.text, "said: redirected");
@@ -220,7 +221,8 @@ describe("steering and turn cancellation with an in-process Worker", () => {
       assert.equal(results.length, 1);
       const result = results[0] ?? "";
       assert.ok(
-        [toolCallCancelledBySteeringResult, `{"published": "race-${round}"}`].includes(result),
+        // A result the next model call read keeps its output; one the steer cut short omits it.
+        [toolCallCancelledBySteeringResult, omittedOutputToolResult, `{"published": "race-${round}"}`].includes(result),
         `unexpected result ${result}`,
       );
       const events = await sessions.listAgentEvents(sessionId);
@@ -571,7 +573,7 @@ describe("steering and turn cancellation with an in-process Worker", () => {
 
     assert.equal(countGateCancellations(`write-${token}`), 0);
     const snapshot = await sessions.getAgentSnapshot(sessionId);
-    assert.deepEqual(toolResults(snapshot.messages), ["slow_write wrote the memo"]);
+    assert.deepEqual(toolResults(snapshot.messages), [`slow_write ${omittedOutputToolResult}`]);
     // The model is not called after the tool: the cancelled turn ends with its result.
     assert.equal(snapshot.messages.at(-1)?.role, "tool");
     assert.deepEqual(
@@ -635,7 +637,7 @@ describe("steering and turn cancellation with an in-process Worker", () => {
       steered.messages[1]?.text,
       [
         turnSteeredNoteHeader,
-        '- lookup_a {"requested_by":"call lookup_a and charge_card"} -> succeeded: lookup_a found',
+        `- lookup_a {"requested_by":"call lookup_a and charge_card"} -> succeeded: ${omittedOutputToolResult}`,
         `- charge_card {"requested_by":"call lookup_a and charge_card"} -> rejected: ${toolCallCancelledBySteeringResult}`,
         turnFailureNoteFooter,
       ].join("\n"),
@@ -774,7 +776,8 @@ describe("steering and turn cancellation with an in-process Worker", () => {
     assert.equal(gate.reachedCount(), 2);
     const note = snapshot.messages.find((message) => message.turnId === "turn-1" && message.sequence > 1);
     assert.ok(note?.text?.startsWith(turnSteeredNoteHeader));
-    assert.ok(note?.text?.includes("-> succeeded: payout sent"));
+    assert.ok(note?.text?.includes(`-> succeeded: ${omittedOutputToolResult}`));
+    assert.ok(!note?.text?.includes("payout sent"));
     assert.equal(snapshot.messages.at(-1)?.text, "echo: later");
   });
 
@@ -948,7 +951,7 @@ describe("cancel_turn racing a model call that commits", () => {
     assert.equal(invocations.includes(`gate model-${token} cancelled`), false);
     assert.equal(invocations.includes(`${sessionId} model:turn-1:2`), false);
     assert.deepEqual(toolResults(snapshot.messages), [
-      "lookup_order found order-3",
+      `lookup_order ${omittedOutputToolResult}`,
       `publish_note ${toolCallCancelledByTurnCancellationResult}`,
     ]);
     assert.deepEqual(snapshot.pendingInterrupts, []);
@@ -1179,7 +1182,7 @@ describe("steering with a Worker killed with SIGKILL", () => {
       snapshot.messages.filter((message) => message.role === "user").map((message) => message.text),
       ["lookup-gated read order-5", "say one", "say two"],
     );
-    assert.deepEqual(toolResults(snapshot.messages), ["lookup_order found order-5"]);
+    assert.deepEqual(toolResults(snapshot.messages), [`lookup_order ${omittedOutputToolResult}`]);
     assert.equal(snapshot.messages.at(-1)?.text, "said: two");
     assert.deepEqual(snapshot.steeredMessages, []);
     const history = await readStepHistory(engine.serverAddress, sessionId);

@@ -29,7 +29,6 @@ from dex_agents.testing import wait_for_agent_snapshot
 from tests.conftest import SupportAgentHarness
 from tests.scripted_model import SCRIPTED_MODEL_FAILURE
 from tests.support_agent import (
-    HANDOFF_FILTER_ENVIRONMENT_VARIABLE,
     INTERRUPT_DEADLINE_ENVIRONMENT_VARIABLE,
     PROFILE_CARD_TOKEN,
     REDACTED_TOOL_RESULT,
@@ -464,17 +463,18 @@ async def test_failed_turn_after_a_write_leaves_a_note_for_the_next_turn(
     note = "\n".join(
         [
             TURN_FAILURE_NOTE_HEADER,
-            '- publish {"message": "launch"} -> succeeded: published launch',
+            f'- publish {{"message": "launch"}} -> succeeded: {OMITTED_OUTPUT_TOOL_RESULT}',
             TURN_FAILURE_NOTE_FOOTER,
         ]
     )
     assert failed.state is not None
     assert SCRIPTED_MODEL_FAILURE in (failed.state.last_turn_error or "")
     # The turn's items come first, so the next model sees the call with its result, then the note.
+    # Guardrails or filters may change a result, so neither copies the recorded output.
     assert [(message.role, message.text or message.tool_output) for message in failed.messages] == [
         (MessageRole.USER, command),
         (MessageRole.ASSISTANT, None),
-        (MessageRole.TOOL, "published launch"),
+        (MessageRole.TOOL, OMITTED_OUTPUT_TOOL_RESULT),
         (MessageRole.USER, note),
     ]
     assert json.loads(failed.messages[3].framework_item) == {"role": "user", "content": note}
@@ -483,7 +483,9 @@ async def test_failed_turn_after_a_write_leaves_a_note_for_the_next_turn(
 
     assert await harness.sessions.send_user_message(session_id, "recall")
     recalled = await harness.wait_for_turns(session_id, 2)
-    assert recalled.messages[-1].text == f"history: {command} | {note}; tools: published launch"
+    assert recalled.messages[-1].text == (
+        f"history: {command} | {note}; tools: {OMITTED_OUTPUT_TOOL_RESULT}"
+    )
     assert harness.invocations.count("publish") == 1
 
 
@@ -510,32 +512,6 @@ async def test_a_call_model_input_filter_keeps_redacted_tool_results_out_of_the_
     # The answer lists what the next model call received after the application's filter.
     assert recalled.messages[-1].text == (
         f"history: {command} | {note}; tools: {REDACTED_TOOL_RESULT}"
-    )
-
-
-async def test_a_handoff_input_filter_keeps_succeeded_outputs_out_of_the_failure_note(
-    harness: SupportAgentHarness,
-) -> None:
-    await harness.stack.start_worker({HANDOFF_FILTER_ENVIRONMENT_VARIABLE: "1"})
-    session_id = harness.new_session_id()
-    command = 'call lookup {"query": "secret-x"} then fail'
-    await harness.sessions.start_session(session_id, command)
-    failed = await harness.wait_for_turns(session_id, 1)
-
-    note = "\n".join(
-        [
-            TURN_FAILURE_NOTE_HEADER,
-            f'- lookup {{"query": "secret-x"}} -> succeeded: {OMITTED_OUTPUT_TOOL_RESULT}',
-            TURN_FAILURE_NOTE_FOOTER,
-        ]
-    )
-    assert failed.messages[-1].text == note
-
-    assert await harness.sessions.send_user_message(session_id, "recall")
-    recalled = await harness.wait_for_turns(session_id, 2)
-    # The answer lists what the next model call received: the stored result omits the output too.
-    assert recalled.messages[-1].text == (
-        f"history: {command} | {note}; tools: {OMITTED_OUTPUT_TOOL_RESULT}"
     )
 
 

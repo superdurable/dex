@@ -27,6 +27,7 @@ from dex_agents import (
     AgentMessage,
     AgentMessageOrigin,
     MessageRole,
+    ToolCallStatus,
 )
 from dex_agents_openai_agents._unfinished_turns import read_unfinished_turn_items
 from tests.conftest import SupportAgentHarness
@@ -52,11 +53,12 @@ async def test_steering_while_a_write_waits_stores_the_items_with_the_steering_r
     assert [_describe(message) for message in snapshot.messages] == [
         f"turn-1 user {LOOKUP_THEN_PUBLISH}",
         "turn-1 assistant call lookup",
-        "turn-1 tool found x",
+        # A filter or guardrail may have hidden even an answered result, so it is omitted.
+        f"turn-1 tool {OMITTED_OUTPUT_TOOL_RESULT}",
         "turn-1 assistant call publish",
         f"turn-1 tool {TOOL_CALL_CANCELLED_BY_STEERING_RESULT}",
         "turn-2 user recall",
-        f"turn-2 assistant history: {LOOKUP_THEN_PUBLISH}; tools: found x | "
+        f"turn-2 assistant history: {LOOKUP_THEN_PUBLISH}; tools: {OMITTED_OUTPUT_TOOL_RESULT} | "
         f"{TOOL_CALL_CANCELLED_BY_STEERING_RESULT}",
     ]
     assert json.loads(snapshot.messages[4].framework_item) == {
@@ -66,7 +68,7 @@ async def test_steering_while_a_write_waits_stores_the_items_with_the_steering_r
     }
     _assert_every_call_answered_once(snapshot.messages)
     assert harness.tool_runs() == ["lookup"]
-    # A completed turn whose user rejects with the same text stores the same items.
+    # A completed turn rejected with the same text stores the same items, apart from outputs.
     rejected_session_id = harness.new_session_id()
     await harness.sessions.start_session(rejected_session_id, LOOKUP_THEN_PUBLISH)
     interrupt = await harness.wait_for_pending_interrupt(rejected_session_id)
@@ -77,8 +79,8 @@ async def test_steering_while_a_write_waits_stores_the_items_with_the_steering_r
         rejection_message=TOOL_CALL_CANCELLED_BY_STEERING_RESULT,
     )
     rejected = await harness.wait_for_turns(rejected_session_id, 1)
-    assert [message.framework_item for message in snapshot.messages[1:5]] == [
-        message.framework_item for message in rejected.messages[1:5]
+    assert [snapshot.messages[index].framework_item for index in (1, 3, 4)] == [
+        rejected.messages[index].framework_item for index in (1, 3, 4)
     ]
     steered = [
         event.payload
@@ -90,7 +92,7 @@ async def test_steering_while_a_write_waits_stores_the_items_with_the_steering_r
     ]
 
 
-async def test_cancelling_a_resumed_model_call_stores_the_recorded_result(
+async def test_cancelling_a_resumed_model_call_stores_the_result_without_its_output(
     harness: SupportAgentHarness,
 ) -> None:
     await harness.stack.start_worker()
@@ -110,17 +112,19 @@ async def test_cancelling_a_resumed_model_call_stores_the_recorded_result(
     assert [_describe(message) for message in snapshot.messages] == [
         f"turn-1 user {command}",
         "turn-1 assistant call lookup",
-        "turn-1 tool found x",
+        f"turn-1 tool {OMITTED_OUTPUT_TOOL_RESULT}",
     ]
-    # The items match those of the same call in a completed turn.
-    assert [message.framework_item for message in snapshot.messages[1:]] == [
-        message.framework_item for message in completed.messages[1:3]
-    ]
+    # The items match those of the same call in a completed turn, apart from the output.
+    assert snapshot.messages[1].framework_item == completed.messages[1].framework_item
+    assert json.loads(snapshot.messages[2].framework_item) == {
+        **json.loads(completed.messages[2].framework_item),
+        "output": OMITTED_OUTPUT_TOOL_RESULT,
+    }
     assert all(message.origin is None for message in snapshot.messages)
 
     assert await harness.sessions.send_user_message(session_id, "recall")
     following = await harness.wait_for_turns(session_id, 2)
-    assert following.messages[-1].text == f"history: {command}; tools: found x"
+    assert following.messages[-1].text == f"history: {command}; tools: {OMITTED_OUTPUT_TOOL_RESULT}"
     _assert_every_call_answered_once(following.messages)
 
 
@@ -279,6 +283,21 @@ def test_a_pending_call_without_a_record_gets_the_unknown_outcome() -> None:
         "output": OUTCOME_UNKNOWN_TOOL_RESULT,
         "type": "function_call_output",
     }
+
+
+def test_an_answered_result_of_a_succeeded_call_omits_its_output() -> None:
+    run_state = _run_state(
+        [_function_call("call-a"), _function_output("call-a"), _function_call("call-b")]
+    )
+    records = {
+        call_id: SimpleNamespace(
+            tool_call_id=call_id, tool_name="lookup", status=ToolCallStatus.SUCCEEDED
+        )
+        for call_id in ("call-a", "call-b")
+    }
+    items = read_unfinished_turn_items(_turn(run_state, records), _AGENT, _text_output)
+    answered = [item for item in items if item.get("call_id") == "call-a" and "output" in item]
+    assert [item["output"] for item in answered] == [OMITTED_OUTPUT_TOOL_RESULT]
 
 
 _AGENT: Agent[Any] = Agent(name="Assistant")

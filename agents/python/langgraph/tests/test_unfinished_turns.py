@@ -55,12 +55,19 @@ async def test_steering_while_a_write_waits_stores_the_messages_with_the_steerin
     assert [_describe(message) for message in snapshot.messages] == [
         f"turn-1 user {LOOKUP_THEN_PUBLISH}",
         "turn-1 assistant call lookup",
-        "turn-1 tool found x",
+        # A later node may have redacted the checkpointed result only in the model's copy.
+        f"turn-1 tool {OMITTED_OUTPUT_TOOL_RESULT}",
         "turn-1 assistant call publish",
         f"turn-1 tool {TOOL_CALL_CANCELLED_BY_STEERING_RESULT}",
         "turn-2 user say instead",
         "turn-2 assistant said: instead",
     ]
+    # The next turn's model call never reads the first batch's output.
+    last_model_input = json.loads(
+        InvocationLog(harness.state_dir / SCRIPTED_MODEL_INPUTS_LOG_NAME).names()[-1]
+    )
+    assert "found x" not in json.dumps(last_model_input)
+    assert {"kind": "tool", "content": [OMITTED_OUTPUT_TOOL_RESULT]} in last_model_input
     steering_result = framework_message_to_langchain_message(snapshot.messages[4])
     assert steering_result.model_dump(include={"id", "tool_call_id", "status", "name"}) == {
         "id": f"dex-tool-result-turn-1-{snapshot.messages[3].tool_call_id}",
@@ -70,7 +77,7 @@ async def test_steering_while_a_write_waits_stores_the_messages_with_the_steerin
     }
     _assert_every_call_answered_once(snapshot.messages)
     assert harness.invocations.count("publish") == 0
-    # A completed turn whose user rejects with the same text stores the same result.
+    # A completed turn whose user rejects with the same text stores the same steering result.
     rejected_session_id = harness.new_session_id()
     await harness.sessions.start_session(rejected_session_id, LOOKUP_THEN_PUBLISH)
     [interrupt] = await harness.wait_for_pending_interrupts(rejected_session_id)
@@ -81,8 +88,8 @@ async def test_steering_while_a_write_waits_stores_the_messages_with_the_steerin
         rejection_message=TOOL_CALL_CANCELLED_BY_STEERING_RESULT,
     )
     rejected = await harness.wait_for_turns(rejected_session_id, 1)
-    for index in (2, 4):
-        assert snapshot.messages[index].framework_item == rejected.messages[index].framework_item
+    assert snapshot.messages[4].framework_item == rejected.messages[4].framework_item
+    assert snapshot.messages[2].tool_call_id == rejected.messages[2].tool_call_id
     steered = [
         json.loads(event.payload)
         for event in await harness.list_agent_events(session_id)
@@ -154,7 +161,7 @@ async def test_steering_a_deep_agent_during_a_tool_stores_its_messages(
     assert [_describe(message) for message in snapshot.messages] == [
         f"turn-1 user {command}",
         "turn-1 assistant call write_file",
-        "turn-1 tool Updated file /notes.md",
+        f"turn-1 tool {OMITTED_OUTPUT_TOOL_RESULT}",
         "turn-1 assistant call wait_at_gate",
         f"turn-1 tool {OMITTED_OUTPUT_TOOL_RESULT}",
         "turn-2 user say instead",

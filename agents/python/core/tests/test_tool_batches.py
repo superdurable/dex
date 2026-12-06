@@ -14,6 +14,7 @@ import json
 
 from dex_agents import (
     FRAMEWORK_RUN_STATE,
+    OMITTED_OUTPUT_TOOL_RESULT,
     TURN_FAILURE_NOTE_FOOTER,
     TURN_FAILURE_NOTE_HEADER,
     MessageRole,
@@ -96,12 +97,11 @@ async def test_a_turn_that_fails_after_two_batches_notes_every_tool_call(
 
     assert failed.state is not None
     assert "scripted failure after two tool batches" in (failed.state.last_turn_error or "")
-    key = f"{session_id}/turn-1/turn-1-b-0"
     assert failed.messages[-1].text == "\n".join(
         [
             TURN_FAILURE_NOTE_HEADER,
-            '- lookup {"query": "c"} -> succeeded: found c',
-            f'- charge {{"amount": 3}} -> succeeded: charged 3 with key {key}',
+            f'- lookup {{"query": "c"}} -> succeeded: {OMITTED_OUTPUT_TOOL_RESULT}',
+            f'- charge {{"amount": 3}} -> succeeded: {OMITTED_OUTPUT_TOOL_RESULT}',
             TURN_FAILURE_NOTE_FOOTER,
         ]
     )
@@ -124,7 +124,7 @@ async def test_a_second_batch_that_repeats_a_tool_call_id_fails_the_turn(
     assert failed.messages[-1].text == "\n".join(
         [
             TURN_FAILURE_NOTE_HEADER,
-            '- lookup {"query": "d"} -> succeeded: found d',
+            f'- lookup {{"query": "d"}} -> succeeded: {OMITTED_OUTPUT_TOOL_RESULT}',
             TURN_FAILURE_NOTE_FOOTER,
         ]
     )
