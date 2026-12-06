@@ -11,9 +11,9 @@
 
 use std::ffi::{CStr, CString, OsStr};
 use std::io;
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rustix::fs::{
     AtFlags, Dev, Dir, FileType, Mode, OFlags, Stat, fstat, openat, statat, unlinkat,
@@ -23,31 +23,192 @@ use rustix::io::Errno;
 /// Returns the device of entry `name` from its `stat`; tests use it to stand in for a mount.
 pub(crate) type EntryDeviceReader = dyn Fn(&CStr, &Stat) -> Dev;
 
-/// What [`remove_directory_tree_on_parent_device`] did.
+/// What removing one directory entry and its tree did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DirectoryTreeRemoval {
     /// The entry and its whole tree are gone.
     Removed,
-    /// Part of the tree is on another device, such as a mount point, and stays.
+    /// Part of the tree is on a different device than the parent, such as a mount point, and
+    /// stays.
     KeptOnOtherDevice,
+    /// The entry is no longer the directory that was listed, so it stays.
+    KeptChangedEntry,
 }
 
-/// What removing one entry tree did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TreeRemoval {
-    Removed,
-    /// Part of the tree is on another device, such as a mount point, and stays.
-    KeptOnOtherDevice,
-    OutOfTime,
+/// A directory opened once to list its subdirectories and remove some of them.
+///
+/// Removal expects the directory and the removed trees to stay unchanged while it runs.
+pub struct ParentDirectory {
+    directory: OwnedFd,
+    path: PathBuf,
+    device: Dev,
+}
+
+/// A subdirectory listed by [`ParentDirectory::child_directories`], with its file identity.
+pub struct ChildDirectory {
+    name: CString,
+    listed: Stat,
+}
+
+impl ChildDirectory {
+    /// Returns the subdirectory's name in its parent.
+    pub fn name(&self) -> &OsStr {
+        OsStr::from_bytes(self.name.to_bytes())
+    }
+}
+
+impl ParentDirectory {
+    /// Opens the directory at `path`. Symbolic links in `path` itself are resolved here; the
+    /// no-follow guarantee of removal applies to the entries below it.
+    ///
+    /// Returns the opened directory, or the I/O error of opening or reading it.
+    pub fn open(path: &Path) -> io::Result<Self> {
+        let directory = rustix::fs::open(
+            path,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+        let device = fstat(&directory)?.st_dev;
+        Ok(Self {
+            directory,
+            path: path.to_path_buf(),
+            device,
+        })
+    }
+
+    /// Lists the entries that are directories, not links, recording each one's identity.
+    /// Entries that cannot be read are skipped with a warning.
+    ///
+    /// Returns the subdirectories in directory order, or the I/O error of listing the directory.
+    pub fn child_directories(&self) -> io::Result<Vec<ChildDirectory>> {
+        let mut children = Vec::new();
+        for entry in Dir::read_from(&self.directory)? {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    tracing::warn!(path = %self.path.display(), %error, "skipped an unreadable directory entry");
+                    continue;
+                }
+            };
+            let name = entry.file_name();
+            if is_dot_entry(name) {
+                continue;
+            }
+            let listed = match statat(&self.directory, name, AtFlags::SYMLINK_NOFOLLOW) {
+                Ok(listed) => listed,
+                Err(Errno::NOENT) => continue,
+                Err(error) => {
+                    tracing::warn!(path = %self.entry_path(name).display(), %error, "skipped a directory entry of unknown type");
+                    continue;
+                }
+            };
+            if FileType::from_raw_mode(listed.st_mode) == FileType::Directory {
+                children.push(ChildDirectory {
+                    name: name.to_owned(),
+                    listed,
+                });
+            }
+        }
+        Ok(children)
+    }
+
+    /// Removes `child` and its tree, fd-relative, never following links or leaving this
+    /// directory's device. Logs a warning for each kept tree.
+    ///
+    /// Returns [`DirectoryTreeRemoval::Removed`] when the entry is gone, also when it was already
+    /// missing. Returns [`DirectoryTreeRemoval::KeptChangedEntry`] when the name no longer refers
+    /// to the listed directory, and [`DirectoryTreeRemoval::KeptOnOtherDevice`] when part of its
+    /// tree is on another device. Returns the first I/O error of removing an entry.
+    pub fn remove_child_directory_tree(
+        &self,
+        child: &ChildDirectory,
+    ) -> io::Result<DirectoryTreeRemoval> {
+        self.remove_child_with_device_reader(child, &device_from_stat)
+    }
+
+    /// Runs [`Self::remove_child_directory_tree`], reading each entry's device with
+    /// `read_entry_device`.
+    pub(crate) fn remove_child_with_device_reader(
+        &self,
+        child: &ChildDirectory,
+        read_entry_device: &EntryDeviceReader,
+    ) -> io::Result<DirectoryTreeRemoval> {
+        let name = child.name.as_c_str();
+        let current = match statat(&self.directory, name, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(current) => current,
+            Err(Errno::NOENT) => return Ok(DirectoryTreeRemoval::Removed),
+            Err(error) => return Err(error.into()),
+        };
+        if !is_same_file(&current, &child.listed) {
+            return Ok(self.keep_changed_entry(name));
+        }
+        let directory = match openat(
+            &self.directory,
+            name,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        ) {
+            Ok(directory) => directory,
+            Err(Errno::NOENT) => return Ok(DirectoryTreeRemoval::Removed),
+            Err(Errno::LOOP | Errno::NOTDIR) => return Ok(self.keep_changed_entry(name)),
+            Err(error) => return Err(error.into()),
+        };
+        let opened = fstat(&directory)?;
+        if !is_same_file(&opened, &child.listed) {
+            return Ok(self.keep_changed_entry(name));
+        }
+        let mut never_expires = || false;
+        let mut walk = TreeWalk::new(self.device, read_entry_device, &mut never_expires);
+        let removal = if read_entry_device(name, &opened) == self.device {
+            remove_opened_directory_tree(&self.directory, name, &directory, &mut walk)
+        } else {
+            walk.keep_other_device()
+        };
+        self.finish_removal(name, removal, walk.has_kept_other_device)
+    }
+
+    /// Logs that entry `name` changed since it was listed.
+    ///
+    /// Returns [`DirectoryTreeRemoval::KeptChangedEntry`].
+    fn keep_changed_entry(&self, name: &CStr) -> DirectoryTreeRemoval {
+        tracing::warn!(path = %self.entry_path(name).display(), "kept a directory entry that changed after it was listed");
+        DirectoryTreeRemoval::KeptChangedEntry
+    }
+
+    /// Logs a tree kept on another device, even when `removal` failed later.
+    ///
+    /// Returns the public result of `removal`, or its I/O error.
+    fn finish_removal(
+        &self,
+        name: &CStr,
+        removal: io::Result<TreeRemoval>,
+        has_kept_other_device: bool,
+    ) -> io::Result<DirectoryTreeRemoval> {
+        if has_kept_other_device {
+            tracing::warn!(path = %self.entry_path(name).display(), "kept a directory tree on a different device than its parent; unmount it, then delete the directory by hand");
+        }
+        match removal? {
+            TreeRemoval::Removed => Ok(DirectoryTreeRemoval::Removed),
+            TreeRemoval::KeptOnOtherDevice => Ok(DirectoryTreeRemoval::KeptOnOtherDevice),
+            TreeRemoval::OutOfTime => Err(io::Error::other(
+                "removing a directory tree stopped at a time limit",
+            )),
+        }
+    }
+
+    fn entry_path(&self, name: &CStr) -> PathBuf {
+        self.path.join(OsStr::from_bytes(name.to_bytes()))
+    }
 }
 
 /// Removes entry `name` of `parent` and its tree, fd-relative, never following links or leaving
-/// `parent`'s device.
+/// `parent`'s device. `parent` itself is resolved first and may be a symbolic link.
 ///
 /// Returns [`DirectoryTreeRemoval::Removed`] when the entry is gone, also when it was already
 /// missing, or [`DirectoryTreeRemoval::KeptOnOtherDevice`], after logging a warning, when part
-/// of its tree is on another device. Returns the first I/O error, such as when `parent` cannot
-/// be opened or an entry cannot be removed.
+/// of its tree is on another device. Returns `InvalidInput` for a name that is empty, `.`,
+/// `..`, or contains `/` or a NUL byte, before any file system call. Returns the first I/O
+/// error otherwise, such as when `parent` cannot be opened or an entry cannot be removed.
 pub fn remove_directory_tree_on_parent_device(
     parent: &Path,
     name: &OsStr,
@@ -62,40 +223,87 @@ pub(crate) fn remove_directory_tree_with_device_reader(
     name: &OsStr,
     read_entry_device: &EntryDeviceReader,
 ) -> io::Result<DirectoryTreeRemoval> {
-    let parent_directory = rustix::fs::open(
-        parent,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
-        Mode::empty(),
-    )?;
-    let device = fstat(&parent_directory)?.st_dev;
-    let entry_name = CString::new(name.as_bytes()).map_err(|_| {
+    let entry_name = single_entry_name(name)?;
+    let parent_directory = ParentDirectory::open(parent)?;
+    let mut never_expires = || false;
+    let mut walk = TreeWalk::new(
+        parent_directory.device,
+        read_entry_device,
+        &mut never_expires,
+    );
+    let removal = remove_entry_tree(&parent_directory.directory, &entry_name, &mut walk);
+    parent_directory.finish_removal(&entry_name, removal, walk.has_kept_other_device)
+}
+
+/// Returns `name` as one directory entry name.
+///
+/// Returns `InvalidInput` when it is empty, `.`, `..`, or contains `/` or a NUL byte.
+fn single_entry_name(name: &OsStr) -> io::Result<CString> {
+    let bytes = name.as_bytes();
+    if bytes.is_empty() || bytes == b"." || bytes == b".." || bytes.contains(&b'/') {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "directory entry name is not one path component",
+        ));
+    }
+    CString::new(bytes).map_err(|_| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
-            "a directory entry name has no NUL byte",
+            "directory entry name contains a NUL byte",
         )
-    })?;
-    let removal = remove_entry_tree(
-        &parent_directory,
-        &entry_name,
-        device,
-        read_entry_device,
-        &mut || false,
-    )?;
-    match removal {
-        TreeRemoval::Removed => Ok(DirectoryTreeRemoval::Removed),
-        TreeRemoval::KeptOnOtherDevice => {
-            tracing::warn!(path = %parent.join(name).display(), "kept a directory that contains another file system; unmount it, then delete the directory by hand");
-            Ok(DirectoryTreeRemoval::KeptOnOtherDevice)
-        }
-        TreeRemoval::OutOfTime => Err(io::Error::other(
-            "removing a directory tree stopped at a time limit",
-        )),
-    }
+    })
 }
 
 /// Returns the device that `stat` reports for an entry.
 pub(crate) fn device_from_stat(_name: &CStr, stat: &Stat) -> Dev {
     stat.st_dev
+}
+
+/// Returns whether `left` and `right` describe the same file.
+fn is_same_file(left: &Stat, right: &Stat) -> bool {
+    left.st_dev == right.st_dev && left.st_ino == right.st_ino
+}
+
+/// What removing one entry tree did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TreeRemoval {
+    Removed,
+    /// Part of the tree is on another device, such as a mount point, and stays.
+    KeptOnOtherDevice,
+    OutOfTime,
+}
+
+/// The device, deadline, and findings of one tree removal.
+pub(crate) struct TreeWalk<'a> {
+    device: Dev,
+    read_entry_device: &'a EntryDeviceReader,
+    has_expired: &'a mut dyn FnMut() -> bool,
+    /// Whether any subtree stayed because it is on another device.
+    pub(crate) has_kept_other_device: bool,
+}
+
+impl<'a> TreeWalk<'a> {
+    /// Starts a walk that stays on `device` and stops once `has_expired` returns true.
+    pub(crate) fn new(
+        device: Dev,
+        read_entry_device: &'a EntryDeviceReader,
+        has_expired: &'a mut dyn FnMut() -> bool,
+    ) -> Self {
+        Self {
+            device,
+            read_entry_device,
+            has_expired,
+            has_kept_other_device: false,
+        }
+    }
+
+    /// Records a subtree kept on another device.
+    ///
+    /// Returns [`TreeRemoval::KeptOnOtherDevice`].
+    fn keep_other_device(&mut self) -> io::Result<TreeRemoval> {
+        self.has_kept_other_device = true;
+        Ok(TreeRemoval::KeptOnOtherDevice)
+    }
 }
 
 /// Removes entry `name` of `parent` and its tree on `device`; links are removed, never
@@ -105,20 +313,18 @@ pub(crate) fn device_from_stat(_name: &CStr, stat: &Stat) -> Dev {
 pub(crate) fn remove_entry_tree(
     parent: &impl AsFd,
     name: &CStr,
-    device: Dev,
-    read_entry_device: &EntryDeviceReader,
-    has_expired: &mut dyn FnMut() -> bool,
+    walk: &mut TreeWalk<'_>,
 ) -> io::Result<TreeRemoval> {
     let entry = match statat(parent, name, AtFlags::SYMLINK_NOFOLLOW) {
         Ok(entry) => entry,
         Err(Errno::NOENT) => return Ok(TreeRemoval::Removed),
         Err(error) => return Err(error.into()),
     };
-    if read_entry_device(name, &entry) != device {
-        return Ok(TreeRemoval::KeptOnOtherDevice);
+    if (walk.read_entry_device)(name, &entry) != walk.device {
+        return walk.keep_other_device();
     }
     if FileType::from_raw_mode(entry.st_mode) != FileType::Directory {
-        if has_expired() {
+        if (walk.has_expired)() {
             return Ok(TreeRemoval::OutOfTime);
         }
         return unlink_entry(parent, name, AtFlags::empty());
@@ -134,30 +340,41 @@ pub(crate) fn remove_entry_tree(
         Err(error) => return Err(error.into()),
     };
     // The entry may have been replaced after statat.
-    if read_entry_device(name, &fstat(&directory)?) != device {
-        return Ok(TreeRemoval::KeptOnOtherDevice);
+    if (walk.read_entry_device)(name, &fstat(&directory)?) != walk.device {
+        return walk.keep_other_device();
     }
+    remove_opened_directory_tree(parent, name, &directory, walk)
+}
+
+/// Removes the tree of `directory`, opened as entry `name` of `parent`, then the entry itself.
+/// A failing child does not stop its siblings; the first failure is returned at the end.
+///
+/// Returns what it removed, or the first I/O error.
+fn remove_opened_directory_tree(
+    parent: &impl AsFd,
+    name: &CStr,
+    directory: &OwnedFd,
+    walk: &mut TreeWalk<'_>,
+) -> io::Result<TreeRemoval> {
     let mut is_complete = true;
+    let mut first_failure = None;
     loop {
         let mut has_removed_entry = false;
-        for child in Dir::read_from(&directory)? {
+        for child in Dir::read_from(directory)? {
             let child = child?;
             if is_dot_entry(child.file_name()) {
                 continue;
             }
-            if has_expired() {
+            if (walk.has_expired)() {
                 return Ok(TreeRemoval::OutOfTime);
             }
-            match remove_entry_tree(
-                &directory,
-                child.file_name(),
-                device,
-                read_entry_device,
-                has_expired,
-            )? {
-                TreeRemoval::Removed => has_removed_entry = true,
-                TreeRemoval::KeptOnOtherDevice => is_complete = false,
-                TreeRemoval::OutOfTime => return Ok(TreeRemoval::OutOfTime),
+            match remove_entry_tree(directory, child.file_name(), walk) {
+                Ok(TreeRemoval::Removed) => has_removed_entry = true,
+                Ok(TreeRemoval::KeptOnOtherDevice) => is_complete = false,
+                Ok(TreeRemoval::OutOfTime) => return Ok(TreeRemoval::OutOfTime),
+                Err(error) => {
+                    first_failure.get_or_insert(error);
+                }
             }
         }
         // Some file systems skip entries that a listing unlinks as it goes, so list again.
@@ -165,10 +382,13 @@ pub(crate) fn remove_entry_tree(
             break;
         }
     }
+    if let Some(failure) = first_failure {
+        return Err(failure);
+    }
     if !is_complete {
         return Ok(TreeRemoval::KeptOnOtherDevice);
     }
-    if has_expired() {
+    if (walk.has_expired)() {
         return Ok(TreeRemoval::OutOfTime);
     }
     unlink_entry(parent, name, AtFlags::REMOVEDIR)

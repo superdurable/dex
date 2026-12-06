@@ -20,7 +20,9 @@ mod state_comparison;
 pub use directory_lock::{
     DirectoryLockHolder, is_directory_open_in_this_process, probe_directory_lock,
 };
-pub use directory_tree_removal::{DirectoryTreeRemoval, remove_directory_tree_on_parent_device};
+pub use directory_tree_removal::{
+    ChildDirectory, DirectoryTreeRemoval, ParentDirectory, remove_directory_tree_on_parent_device,
+};
 pub use local_store::{
     BoundedSeek, LocalReadView, LocalStore, ScanDirection, StorageError, StorageResult, WriteBatch,
     WriteOperation,
