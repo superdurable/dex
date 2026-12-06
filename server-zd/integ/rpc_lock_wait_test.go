@@ -137,22 +137,35 @@ func TestRPCLockWaitPastTheCallerDeadlineNeverRunsLater(t *testing.T) {
 	require.Equal(t, []string{"next"}, run.worker.order)
 }
 
+// A free lock is granted past the lock wait's answer time. Hand-out still ends at the transport cutoff.
 func TestRPCLockWaitShortCallerDeadlineRunsOnAFreeLock(t *testing.T) {
 	run := startRPCLockWaitRun(t, nil)
 	for _, testCase := range []struct {
 		name     string
 		deadline time.Duration
+		isRun    bool
 	}{
-		{"free-150ms", 150 * time.Millisecond},
-		{"free-80ms", 80 * time.Millisecond},
+		// Past the 200 ms answer margin, before the 100 ms transport margin.
+		{"free-190ms", 190 * time.Millisecond, true},
+		// Inside the transport margin: as without locks, no Worker gets it.
+		{"free-80ms", 80 * time.Millisecond, false},
 	} {
 		ctx, cancel := context.WithTimeout(run.ctx, testCase.deadline)
 		_, err := run.client.InvokeRPC(ctx, run.request(testCase.name, "balance"))
 		cancel()
-		// The reply may miss so short a deadline; the RPC runs either way, as without lock waiting.
+		if !testCase.isRun {
+			require.Equal(t, codes.DeadlineExceeded, status.Code(err), "%v", err)
+			continue
+		}
+		// The reply may miss so short a deadline; the RPC runs either way.
 		require.Contains(t, []codes.Code{codes.OK, codes.DeadlineExceeded}, status.Code(err), "%v", err)
 		require.Eventually(t, func() bool { return run.worker.hasRecorded(testCase.name) }, 5*time.Second, 10*time.Millisecond)
 	}
+	_, err := run.client.InvokeRPC(run.ctx, run.request("next", "balance"))
+	require.NoError(t, err)
+	run.worker.mu.Lock()
+	defer run.worker.mu.Unlock()
+	require.Equal(t, []string{"free-190ms", "next"}, run.worker.order)
 }
 
 func TestRPCLockWaitShortCallerDeadlineUnderContentionNeverRuns(t *testing.T) {
