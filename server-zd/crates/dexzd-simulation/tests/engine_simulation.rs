@@ -88,19 +88,19 @@ const PINNED_CANONICAL_COMMAND_DIGESTS: &[(EngineSimulationProfile, u64, u64, u1
         EngineSimulationProfile::Standard,
         FIRST_SEED,
         120,
-        0xab200e9c36946f0abff79649b528c3d9,
+        0xe5a48e39c9d12282b6c38b72545f1482,
     ),
     (
         EngineSimulationProfile::Standard,
         FIRST_SEED + 1,
         120,
-        0x826eaedd98c9d0639bad0cff839bad84,
+        0xf9cd482cecdb57726c25a4a0b45b9cda,
     ),
     (
         EngineSimulationProfile::Standard,
         FIRST_SEED + 2,
         120,
-        0xa434c09d16b89be9b3d34c36575c181c,
+        0x6647dbb758d3cc02ab0e7a20fdd3799a,
     ),
     (
         EngineSimulationProfile::RedeploysWithShortHistoryWindow,
@@ -112,7 +112,7 @@ const PINNED_CANONICAL_COMMAND_DIGESTS: &[(EngineSimulationProfile, u64, u64, u1
         EngineSimulationProfile::HotStandbyTakeovers,
         FIRST_HOT_STANDBY_SEED,
         120,
-        0x80655540ae6c7452fc1d3907bccbbc85,
+        0x1fea2c86a4d58b171125f20be390187a,
     ),
 ];
 

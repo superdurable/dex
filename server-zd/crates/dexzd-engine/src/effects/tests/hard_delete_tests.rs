@@ -673,8 +673,14 @@ async fn transient_upload_failures_are_retried_and_the_result_still_commits() {
         .await,
         Some(string_value("card-4242"))
     );
-    assert_eq!(pending_upload_count(&harness), 0);
+    // A failed put may have written, so each failed attempt's record waits for recovery.
+    assert_eq!(pending_upload_count(&harness), 2);
+    let durable = harness.durable.clone();
     harness.shutdown().await;
+    let restarted = EffectHarness::with_config(durable, crate::effects::EffectsConfig::default());
+    restarted.rebuild_all_partitions().await;
+    assert_eq!(pending_upload_count(&restarted), 0);
+    restarted.shutdown().await;
 }
 
 #[tokio::test(start_paused = true)]

@@ -16,8 +16,8 @@
 #[path = "aliyun_oss/create_only_store.rs"]
 mod create_only_store;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -264,4 +264,108 @@ async fn head_probing_nodes_that_start_together_accept_each_others_versions() {
         .await
         .expect("node B finishes")
         .expect("node B accepts versions written after the marker");
+}
+
+/// Records the key of the first probe write and answers it with `first_put`. Delays deletes of
+/// that key, so the test can write another process's probe before any cleanup.
+struct FirstProbePutFault {
+    first_put: FaultAction,
+    probe_key: Mutex<Option<String>>,
+}
+
+impl FaultInjector for FirstProbePutFault {
+    fn action(&self, operation: ObjectStoreOperation, key: &str) -> FaultAction {
+        let mut probe_key = self.probe_key.lock().expect("lock");
+        if operation == ObjectStoreOperation::Put && probe_key.is_none() {
+            *probe_key = Some(key.to_owned());
+            return self.first_put;
+        }
+        if operation == ObjectStoreOperation::Delete && probe_key.as_deref() == Some(key) {
+            return FaultAction::Delay(Duration::from_secs(1));
+        }
+        FaultAction::Proceed
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_probe_key_taken_by_another_process_keeps_its_object() {
+    let error =
+        check_keeping_another_process_probe(FaultAction::Delay(Duration::from_secs(1))).await;
+
+    assert!(
+        matches!(
+            error,
+            AliyunOssBucketCheckError::InitialCreateRejected { .. }
+        ),
+        "{error:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_transient_first_write_keeps_another_process_probe_at_the_key() {
+    let error = check_keeping_another_process_probe(FaultAction::FailBeforeEffect).await;
+
+    assert!(
+        matches!(error, AliyunOssBucketCheckError::ObjectStore(_)),
+        "{error:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_timed_out_first_write_keeps_another_process_probe_at_the_key() {
+    let error = check_keeping_another_process_probe(FaultAction::Delay(
+        STARTUP_SELF_CHECK_DEADLINE + Duration::from_secs(1),
+    ))
+    .await;
+
+    assert!(
+        matches!(error, AliyunOssBucketCheckError::TimedOut { .. }),
+        "{error:?}"
+    );
+}
+
+/// Writes another process's probe at the key while the first probe write runs as `first_put`,
+/// and asserts that the failed check leaves that probe.
+///
+/// Returns the check's error.
+async fn check_keeping_another_process_probe(first_put: FaultAction) -> AliyunOssBucketCheckError {
+    let injector = Arc::new(FirstProbePutFault {
+        first_put,
+        probe_key: Mutex::new(None),
+    });
+    let store = Arc::new(InMemoryObjectStore::with_injector(
+        Arc::clone(&injector) as _
+    ));
+    let check_store = Arc::clone(&store);
+    let check =
+        tokio::spawn(
+            async move { check_aliyun_oss_create_only_writes(check_store.as_ref()).await },
+        );
+    let probe_key = loop {
+        if let Some(key) = injector.probe_key.lock().expect("lock").clone() {
+            break key;
+        }
+        tokio::task::yield_now().await;
+    };
+    store
+        .put(
+            &probe_key,
+            Bytes::from_static(b"another process"),
+            WriteCondition::CreateOnly,
+        )
+        .await
+        .expect("the other probe is written");
+
+    let error = check
+        .await
+        .expect("the check task runs")
+        .expect_err("the first write fails");
+
+    let other_probe = store
+        .get(&probe_key)
+        .await
+        .expect("the probe read succeeds")
+        .expect("the other process's probe stays");
+    assert_eq!(other_probe.bytes.as_ref(), b"another process");
+    error
 }
