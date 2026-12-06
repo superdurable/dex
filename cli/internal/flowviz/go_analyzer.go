@@ -875,7 +875,7 @@ func (analyzer *goAnalyzer) analyzeDecisionHandler(ownerID string, method *ast.F
 		outcomes = append(outcomes, goDecisionOutcome{
 			decisionType:    decisionType,
 			condition:       condition,
-			transitions:     analyzer.transitionsFromExpression(expression, condition, phase == "rpc", localMovements),
+			transitions:     analyzer.transitionsFromExpression(expression, condition, phase == "rpc", localMovements, method),
 			checkedChannels: analyzer.checkedChannels(expression),
 			span:            analyzer.span(expression),
 		})
@@ -1251,8 +1251,8 @@ func (analyzer *goAnalyzer) node(nodeID string) Node {
 	return Node{}
 }
 
-func (analyzer *goAnalyzer) transitionsFromExpression(expression ast.Expr, condition string, allowMovement bool, locals map[string][]goTransition) []goTransition {
-	call, ok := expression.(*ast.CallExpr)
+func (analyzer *goAnalyzer) transitionsFromExpression(expression ast.Expr, condition string, allowMovement bool, locals map[string][]goTransition, method *ast.FuncDecl) []goTransition {
+	call, ok := ast.Unparen(expression).(*ast.CallExpr)
 	if !ok {
 		if allowMovement {
 			result := make([]goTransition, 0)
@@ -1276,7 +1276,11 @@ func (analyzer *goAnalyzer) transitionsFromExpression(expression ast.Expr, condi
 		return nil
 	}
 	if selector, selectorOK := unwrapCallFun(call.Fun).(*ast.SelectorExpr); selectorOK && (selector.Sel.Name == "CancelSteps" || selector.Sel.Name == "CancelSiblingSteps") {
-		result := analyzer.transitionsFromExpression(selector.X, condition, allowMovement, locals)
+		receiver := selector.X
+		if allowMovement && analyzer.decisionType(receiver, true) == "rpcResult" {
+			receiver = analyzer.rpcResultInitializer(receiver, method)
+		}
+		result := analyzer.transitionsFromExpression(receiver, condition, allowMovement, locals, method)
 		for _, argument := range call.Args {
 			target := analyzer.expressionTypeName(argument)
 			result = append(result, goTransition{kind: "cancel", target: target, label: selector.Sel.Name, condition: condition, span: analyzer.span(argument)})
@@ -1330,6 +1334,29 @@ func (analyzer *goAnalyzer) transitionsFromExpression(expression ast.Expr, condi
 		return []goTransition{{kind: "terminal", target: "DeadEnd", label: terminalLabel("DeadEnd"), condition: condition, span: analyzer.span(call)}}
 	}
 	return nil
+}
+
+func (analyzer *goAnalyzer) rpcResultInitializer(expression ast.Expr, method *ast.FuncDecl) ast.Expr {
+	scope := &goEvaluationScope{function: method}
+	for {
+		identifier, isIdentifier := ast.Unparen(expression).(*ast.Ident)
+		if !isIdentifier {
+			return expression
+		}
+		object := analyzer.typeInfo.Uses[identifier]
+		if object == nil || object.Pos() <= method.Pos() || object.Pos() >= identifier.Pos() {
+			return expression
+		}
+		assignments := analyzer.localAssignments(object, scope)
+		if assignments.isEscaping || len(assignments.fields) != 0 || len(assignments.values) != 1 {
+			return expression
+		}
+		value := assignments.values[0]
+		if value.resultIndex != 0 || value.expression.Pos() >= identifier.Pos() {
+			return expression
+		}
+		expression = value.expression
+	}
 }
 
 func (analyzer *goAnalyzer) movementTransition(call *ast.CallExpr, condition string) goTransition {
