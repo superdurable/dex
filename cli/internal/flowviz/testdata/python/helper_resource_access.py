@@ -56,6 +56,10 @@ def forward_value(context: Context, target, value: str) -> None:
     write_value(target, context, value)
 
 
+def read_target(target, context: Context) -> None:
+    target.get(context)
+
+
 # The parameter shadows the module resource, so its delete call is not an access of NOTES.
 def clear_entries(NOTES, context: Context) -> None:
     NOTES.delete(context)
@@ -70,11 +74,15 @@ def count_again(context: Context, remaining: int) -> None:
     count_down(context, remaining)
 
 
-# A local and another object's attribute named like a module resource are not that resource.
+# A local, another object's attribute, and a parameter named self are not module resources.
 def peek_shadows(client, context: Context) -> None:
     WINDOW = {}
     WINDOW.get(context)
     client.NOTES.get(context)
+
+
+def peek_self(self, context: Context) -> None:
+    self.NOTES.get(context)
 
 
 # The nested function runs only if a caller invokes it.
@@ -85,8 +93,14 @@ def define_only(context: Context):
     return later
 
 
-# Python binds the keyword to kwargs, so the positional-only default WINDOW is written.
-def write_default(context: Context, attribute=WINDOW, /, **kwargs) -> None:
+def write_through_inner(context: Context) -> None:
+    def inner() -> None:
+        OWNER.delete(context)
+
+    inner()
+
+
+def write_default(context: Context, attribute=WINDOW) -> None:
     attribute.set(context, "default")
 
 
@@ -103,8 +117,13 @@ def write_alias(attribute, context: Context) -> None:
     alias.set(context, "alias")
 
 
-def forward_rest(*arguments) -> None:
-    write_value(*arguments)
+async def write_async(context: Context) -> None:
+    STATUS.delete(context)
+
+
+def write_lazily(context: Context):
+    LABEL.delete(context)
+    yield None
 
 
 def write_swapped(context: Context, first, second, remaining: int) -> None:
@@ -113,60 +132,40 @@ def write_swapped(context: Context, first, second, remaining: int) -> None:
         write_swapped(context, second, first, remaining - 1)
 
 
-# Six levels that each call the next eight times must stay fast to analyze.
+# Six levels that each call the next 32 times must stay fast to analyze.
 def fan_out_1(context: Context) -> None:
-    fan_out_2(context)
-    fan_out_2(context)
-    fan_out_2(context)
-    fan_out_2(context)
-    fan_out_2(context)
-    fan_out_2(context)
-    fan_out_2(context)
-    fan_out_2(context)
+    fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context)
+    fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context)
+    fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context)
+    fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context); fan_out_2(context)
 
 
 def fan_out_2(context: Context) -> None:
-    fan_out_3(context)
-    fan_out_3(context)
-    fan_out_3(context)
-    fan_out_3(context)
-    fan_out_3(context)
-    fan_out_3(context)
-    fan_out_3(context)
-    fan_out_3(context)
+    fan_out_3(context); fan_out_3(context); fan_out_3(context); fan_out_3(context); fan_out_3(context); fan_out_3(context); fan_out_3(context); fan_out_3(context)
+    fan_out_3(context); fan_out_3(context); fan_out_3(context); fan_out_3(context); fan_out_3(context); fan_out_3(context); fan_out_3(context); fan_out_3(context)
+    fan_out_3(context); fan_out_3(context); fan_out_3(context); fan_out_3(context); fan_out_3(context); fan_out_3(context); fan_out_3(context); fan_out_3(context)
+    fan_out_3(context); fan_out_3(context); fan_out_3(context); fan_out_3(context); fan_out_3(context); fan_out_3(context); fan_out_3(context); fan_out_3(context)
 
 
 def fan_out_3(context: Context) -> None:
-    fan_out_4(context)
-    fan_out_4(context)
-    fan_out_4(context)
-    fan_out_4(context)
-    fan_out_4(context)
-    fan_out_4(context)
-    fan_out_4(context)
-    fan_out_4(context)
+    fan_out_4(context); fan_out_4(context); fan_out_4(context); fan_out_4(context); fan_out_4(context); fan_out_4(context); fan_out_4(context); fan_out_4(context)
+    fan_out_4(context); fan_out_4(context); fan_out_4(context); fan_out_4(context); fan_out_4(context); fan_out_4(context); fan_out_4(context); fan_out_4(context)
+    fan_out_4(context); fan_out_4(context); fan_out_4(context); fan_out_4(context); fan_out_4(context); fan_out_4(context); fan_out_4(context); fan_out_4(context)
+    fan_out_4(context); fan_out_4(context); fan_out_4(context); fan_out_4(context); fan_out_4(context); fan_out_4(context); fan_out_4(context); fan_out_4(context)
 
 
 def fan_out_4(context: Context) -> None:
-    fan_out_5(context)
-    fan_out_5(context)
-    fan_out_5(context)
-    fan_out_5(context)
-    fan_out_5(context)
-    fan_out_5(context)
-    fan_out_5(context)
-    fan_out_5(context)
+    fan_out_5(context); fan_out_5(context); fan_out_5(context); fan_out_5(context); fan_out_5(context); fan_out_5(context); fan_out_5(context); fan_out_5(context)
+    fan_out_5(context); fan_out_5(context); fan_out_5(context); fan_out_5(context); fan_out_5(context); fan_out_5(context); fan_out_5(context); fan_out_5(context)
+    fan_out_5(context); fan_out_5(context); fan_out_5(context); fan_out_5(context); fan_out_5(context); fan_out_5(context); fan_out_5(context); fan_out_5(context)
+    fan_out_5(context); fan_out_5(context); fan_out_5(context); fan_out_5(context); fan_out_5(context); fan_out_5(context); fan_out_5(context); fan_out_5(context)
 
 
 def fan_out_5(context: Context) -> None:
-    fan_out_6(context)
-    fan_out_6(context)
-    fan_out_6(context)
-    fan_out_6(context)
-    fan_out_6(context)
-    fan_out_6(context)
-    fan_out_6(context)
-    fan_out_6(context)
+    fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context)
+    fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context)
+    fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context)
+    fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context); fan_out_6(context)
 
 
 def fan_out_6(context: Context) -> None:
@@ -196,33 +195,6 @@ class RoundFlow(Flow[str]):
         return PersistenceSchema.of(CANDIDATES, WINDOW, WAKEUPS, NOTES, STATUS, LABEL, OWNER)
 
     @rpc
-    def inspect_shadows(self, context: Context) -> RPCResult[str]:
-        peek_shadows({}, context)
-        define_only(context)
-        return RPCResult("")
-
-    @rpc
-    def write_defaults(self, context: Context) -> RPCResult[str]:
-        write_default(context, attribute=NOTES)
-        return RPCResult("")
-
-    @rpc
-    def write_unpacked(self, context: Context) -> RPCResult[str]:
-        write_first(context, STATUS)
-        write_named(context, target=LABEL)
-        write_value(*(OWNER, context, "unpacked"))
-        write_value(**{"attribute": WINDOW, "context": context, "value": "mapped"})
-        write_alias(NOTES, context)
-        return RPCResult("")
-
-    @rpc
-    def write_forwarded(self, context: Context) -> RPCResult[str]:
-        forward_rest(STATUS, context, "forwarded")
-        write_swapped(context, LABEL, OWNER, 2)
-        fan_out_1(context)
-        return RPCResult("")
-
-    @rpc
     def submit_candidate(self, context: Context, candidate: str) -> RPCResult[str]:
         clear_entries({}, context)
         count_down(context, 3)
@@ -231,3 +203,32 @@ class RoundFlow(Flow[str]):
     @rpc
     def get_notes(self, context: Context) -> RPCResult[str]:
         return RPCResult(NOTES.get(context) or "")
+
+    # Every call here binds nothing or runs no resource access.
+    @rpc
+    def inspect_unproven(self, context: Context) -> RPCResult[str]:
+        WINDOW = {}
+        read_target(WINDOW, context)
+        peek_shadows({}, context)
+        peek_self({}, context)
+        define_only(context)
+        write_default(context)
+        write_first(context, STATUS)
+        write_named(context, target=LABEL)
+        write_value(*(OWNER, context, "unpacked"))
+        write_alias(NOTES, context)
+        write_async(context)
+        write_lazily(context)
+
+        def unused() -> None:
+            write_value(NOTES, context, "unused")
+
+        return RPCResult("")
+
+    @rpc
+    async def write_followed(self, context: Context) -> RPCResult[str]:
+        await write_async(context)
+        write_through_inner(context)
+        write_swapped(context, LABEL, NOTES, 2)
+        fan_out_1(context)
+        return RPCResult("")

@@ -30,7 +30,7 @@ func TestPythonHelperResourceAccess(t *testing.T) {
 	started := time.Now()
 	graph, err := Analyze(context.Background(), sourcePath, AnalyzeOptions{})
 	require.NoError(t, err)
-	// The fan_out helpers make 8^5 calls; uncached analysis takes tens of seconds.
+	// The fan_out helpers reach fan_out_6 by 32^5 call paths; analysis must not walk each path.
 	require.Less(t, time.Since(started), 10*time.Second)
 	require.True(t, graph.Valid, "%+v", graph.Diagnostics)
 	require.NotContains(t, diagnosticCodes(graph), "unused_resource")
@@ -48,18 +48,13 @@ func TestPythonHelperResourceAccess(t *testing.T) {
 		"resource_publish rpc:submit_candidate -> resource:channel:WAKEUPS publish phase=rpc via=helper function=admit_candidate",
 		"resource_read resource:attribute:CANDIDATES -> rpc:submit_candidate get phase=rpc via=helper function=read_candidates",
 		"resource_read resource:attribute:NOTES -> rpc:get_notes get phase=rpc via=<nil> function=<nil>",
-		"resource_read resource:attribute:STATUS -> rpc:write_forwarded get phase=rpc via=helper function=fan_out_6",
+		"resource_read resource:attribute:STATUS -> rpc:write_followed get phase=rpc via=helper function=fan_out_6",
 		"resource_read resource:attribute:WINDOW -> rpc:submit_candidate get phase=rpc via=helper function=read_window",
 		"resource_write rpc:submit_candidate -> resource:attribute:CANDIDATES set phase=rpc via=helper function=admit_candidate",
-		"resource_write rpc:write_defaults -> resource:attribute:WINDOW set phase=rpc via=helper function=write_default",
-		"resource_write rpc:write_forwarded -> resource:attribute:LABEL set phase=rpc via=helper function=write_swapped",
-		"resource_write rpc:write_forwarded -> resource:attribute:OWNER set phase=rpc via=helper function=write_swapped",
-		"resource_write rpc:write_forwarded -> resource:attribute:STATUS set phase=rpc via=helper function=write_value",
-		"resource_write rpc:write_unpacked -> resource:attribute:LABEL set phase=rpc via=helper function=write_named",
-		"resource_write rpc:write_unpacked -> resource:attribute:NOTES set phase=rpc via=helper function=write_alias",
-		"resource_write rpc:write_unpacked -> resource:attribute:OWNER set phase=rpc via=helper function=write_value",
-		"resource_write rpc:write_unpacked -> resource:attribute:STATUS set phase=rpc via=helper function=write_first",
-		"resource_write rpc:write_unpacked -> resource:attribute:WINDOW set phase=rpc via=helper function=write_value",
+		"resource_write rpc:write_followed -> resource:attribute:LABEL set phase=rpc via=helper function=write_swapped",
+		"resource_write rpc:write_followed -> resource:attribute:NOTES set phase=rpc via=helper function=write_swapped",
+		"resource_write rpc:write_followed -> resource:attribute:OWNER delete phase=rpc via=helper function=inner",
+		"resource_write rpc:write_followed -> resource:attribute:STATUS delete phase=rpc via=helper function=write_async",
 		"resource_write step:OpenRound -> resource:attribute:NOTES set phase=execute via=helper function=OpenRound.record_opening",
 		"resource_write step:OpenRound -> resource:attribute:WINDOW set phase=execute via=helper function=write_value",
 	}, accesses)

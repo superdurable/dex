@@ -39,15 +39,6 @@ class PythonResourceAccess:
         self.is_writer_reference = is_writer_reference
 
 
-def frozen_resource_bindings(value):
-    # Returns a hashable form of helper parameter bindings for cycle detection and caching.
-    if isinstance(value, dict):
-        return ("dict", tuple(sorted((name, frozen_resource_bindings(item)) for name, item in value.items())))
-    if isinstance(value, tuple):
-        return ("tuple", tuple(frozen_resource_bindings(item) for item in value))
-    return value
-
-
 class PythonResourceScope:
     # The handler or helper whose receivers are being resolved, and its bound resources.
     def __init__(self, owner_id, function, parameter_resources, local_resources):
@@ -2308,30 +2299,34 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
         cache_key = (call_chain[-1], PYTHON_MAXIMUM_HELPER_DEPTH - len(call_chain))
         if cache_key in cache:
             return cache[cache_key], False
-        scope = PythonResourceScope(owner_id, function, parameter_resources, self.local_resource_aliases(owner_id, function))
-        # A helper runs only its own body; nested functions and lambdas run only when called.
-        nodes = list(ast.walk(function)) if parameter_resources is None else list(self.function_nodes(function))
+        is_handler = parameter_resources is None
+        scope = PythonResourceScope(owner_id, function, parameter_resources, self.local_resource_aliases(owner_id, function) if is_handler else {})
+        # Helpers are found only in code that runs with the function, not in nested functions or lambdas.
+        body_nodes = list(self.function_nodes(function))
+        access_nodes = list(ast.walk(function)) if is_handler else body_nodes
         accesses = []
+        # Helper results keep one access per resource method, so repeated calls do not grow them.
+        seen_keys = set()
+        for call in [node for node in access_nodes if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)]:
+            resource_id = self.accessed_resource(call.func.value, scope)
+            if resource_id:
+                self.append_resource_access(accesses, seen_keys, PythonResourceAccess(call, call.func.attr, resource_id, helper_name, False), is_handler)
         is_cut = False
-        for call in [node for node in nodes if isinstance(node, ast.Call)]:
-            if isinstance(call.func, ast.Attribute):
-                resource_id = self.accessed_resource(call.func.value, scope)
-                if resource_id:
-                    accesses.append(PythonResourceAccess(call, call.func.attr, resource_id, helper_name, False))
-                    continue
-            helper = self.resource_helper(call)
+        for call in [node for node in body_nodes if isinstance(node, ast.Call)]:
+            helper = self.resource_helper(call, function)
             if helper is None or len(call_chain) > PYTHON_MAXIMUM_HELPER_DEPTH:
                 continue
             helper_function, name, binds_self = helper
             bound_resources = self.helper_parameter_resources(helper_function, call, binds_self, scope)
-            state = (helper_function, frozen_resource_bindings(bound_resources))
+            state = (helper_function, tuple(sorted(bound_resources.items())))
             if state in call_chain:
                 is_cut = True
                 continue
             helper_accesses, is_helper_cut = self.collect_resource_accesses(owner_id, helper_function, name, bound_resources, (*call_chain, state), cache)
-            accesses.extend(helper_accesses)
+            for access in helper_accesses:
+                self.append_resource_access(accesses, seen_keys, access, False)
             is_cut = is_cut or is_helper_cut
-        for reference in [node for node in nodes if isinstance(node, ast.Attribute)]:
+        for reference in [node for node in access_nodes if isinstance(node, ast.Attribute)]:
             if reference.attr != "write" or not isinstance(reference.value, ast.Name):
                 continue
             resource_id = scope.local_resources.get(reference.value.id)
@@ -2341,59 +2336,59 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
             cache[cache_key] = accesses
         return accesses, is_cut
 
+    # A handler keeps every direct access; analyze_resources lets a direct access win over a helper one.
+    def append_resource_access(self, accesses, seen_keys, access, is_direct_handler_access):
+        key = (access.resource_id, access.method_name, access.is_writer_reference)
+        if is_direct_handler_access or key not in seen_keys:
+            seen_keys.add(key)
+            accesses.append(access)
+
     def accessed_resource(self, receiver, scope):
-        if isinstance(receiver, ast.Name) and receiver.id in scope.local_resources:
-            return scope.local_resources[receiver.id]
         if scope.parameter_resources is None:
-            return self.resource_for(receiver, scope.owner_id)
-        return self.helper_receiver_resource(receiver, scope, 0)
-
-    # In a helper, a name resolves through its own binding only, never to a same-named module resource.
-    def helper_receiver_resource(self, receiver, scope, depth):
-        if depth > PYTHON_MAXIMUM_HELPER_DEPTH:
-            return None
-        if isinstance(receiver, ast.Subscript):
-            container = self.helper_variadic_resources(receiver.value, scope)
-            key = receiver.slice.value if isinstance(receiver.slice, ast.Constant) else None
-            if isinstance(container, tuple) and isinstance(key, int) and not isinstance(key, bool) and -len(container) <= key < len(container):
-                return container[key]
-            if isinstance(container, dict) and isinstance(key, str):
-                return container.get(key)
-            return None
-        if isinstance(receiver, ast.Name):
-            if receiver.id in scope.local_resources:
+            if isinstance(receiver, ast.Name) and receiver.id in scope.local_resources:
                 return scope.local_resources[receiver.id]
-            binding_scope = self.binding_scope(receiver)
-            if binding_scope is self.tree:
-                return self.resource_for(receiver, scope.owner_id)
-            if binding_scope is not scope.function:
-                return None
-            bindings = self.scope_bindings.get(scope.function, {}).get(receiver.id, [])
-            if len(bindings) != 1:
-                return None
-            if isinstance(bindings[0], ast.arg):
-                resource_id = scope.parameter_resources.get(receiver.id)
-                return resource_id if isinstance(resource_id, str) else None
-            statement = self.assignment_statement(scope.function, bindings[0])
-            return self.helper_receiver_resource(statement.value, scope, depth + 1) if statement is not None else None
-        if isinstance(receiver, ast.Attribute) and isinstance(receiver.value, ast.Name) and receiver.value.id == "self":
             return self.resource_for(receiver, scope.owner_id)
-        value, _ = self.resolved_value(receiver, self.current_frame)
-        return self.resource_calls.get(value)
+        if isinstance(receiver, ast.Name):
+            return self.named_resource(receiver, scope)
+        if isinstance(receiver, ast.Attribute):
+            # Only a proven Flow or Step field, or a class attribute, resolves to its declaration.
+            value, _ = self.resolved_value(receiver, self.current_frame)
+            return self.resource_calls.get(value)
+        return None
 
-    # Returns the bound tuple of a *args parameter or the dict of a **kwargs parameter, else None.
-    def helper_variadic_resources(self, expression, scope):
-        if not isinstance(expression, ast.Name) or scope.parameter_resources is None or self.binding_scope(expression) is not scope.function:
+    # A name is a resource only as a module resource declaration or a helper parameter bound to one.
+    def named_resource(self, name, scope):
+        binding_scope = self.binding_scope(name)
+        if binding_scope is self.tree:
+            binding = self.static_binding(self.tree, name.id)
+            statement = self.assignment_statement(self.tree, binding) if isinstance(binding, ast.Name) else None
+            return self.resource_calls.get(statement.value) if statement is not None else None
+        if scope.parameter_resources is None or binding_scope is not scope.function:
             return None
-        bindings = self.scope_bindings.get(scope.function, {}).get(expression.id, [])
+        bindings = self.scope_bindings.get(scope.function, {}).get(name.id, [])
         if len(bindings) != 1 or not isinstance(bindings[0], ast.arg):
             return None
-        return scope.parameter_resources.get(expression.id)
+        return scope.parameter_resources.get(name.id)
 
-    # Returns (function, name, binds_self) for a call of an undecorated module function or self method, else None.
-    def resource_helper(self, call):
-        if isinstance(call.func, ast.Name) and self.binding_scope(call.func) is self.tree:
-            function = self.static_binding(self.tree, call.func.id)
+    # Returns (function, name, binds_self) for a followed helper call, else None.
+    # Followed: an undecorated module function, a function nested in caller, or a self method.
+    def resource_helper(self, call, caller):
+        helper = self.called_helper(call, caller)
+        if helper is None:
+            return None
+        function = helper[0]
+        if isinstance(function, ast.AsyncFunctionDef) and not isinstance(self.parents.get(call), ast.Await):
+            return None
+        if any(isinstance(node, (ast.Yield, ast.YieldFrom)) for node in self.function_nodes(function)):
+            return None
+        return helper
+
+    def called_helper(self, call, caller):
+        if isinstance(call.func, ast.Name):
+            binding_scope = self.binding_scope(call.func)
+            if binding_scope is not self.tree and binding_scope is not caller:
+                return None
+            function = self.static_binding(binding_scope, call.func.id)
             if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) and not function.decorator_list:
                 return function, function.name, False
         elif isinstance(call.func, ast.Attribute):
@@ -2409,72 +2404,21 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
                 return function, f"{declaration.name}.{function.name}", True
         return None
 
-    # Binds parameters as Python does; a dynamic unpacking leaves the parameters it may fill unknown.
+    # Binds a parameter only to a plain name of a resource; unpacking, defaults, and other arguments bind nothing.
     def helper_parameter_resources(self, helper, call, binds_self, caller_scope):
+        if any(isinstance(argument, ast.Starred) for argument in call.args) or any(keyword.arg is None for keyword in call.keywords):
+            return {}
         arguments = helper.args
         positional = [*arguments.posonlyargs, *arguments.args][1 if binds_self else 0:]
-        values, is_positional_complete = self.call_positional_resources(call.args, caller_scope)
-        pairs, is_keyword_complete = self.call_keyword_resources(call.keywords, caller_scope)
-        bound = {parameter.arg: value for parameter, value in zip(positional, values)}
-        unknown = set()
-        if not is_positional_complete:
-            unknown.update(parameter.arg for parameter in positional[len(values):])
-        keyword_names = {parameter.arg for parameter in [*arguments.args, *arguments.kwonlyargs]} - {parameter.arg for parameter in arguments.posonlyargs}
-        extra_keywords = {}
-        for name, value in pairs:
-            if name in keyword_names and name not in bound:
-                bound[name] = value
-            elif arguments.kwarg is not None:
-                extra_keywords[name] = value
-        if not is_keyword_complete:
-            unknown.update(name for name in keyword_names if name not in bound)
-        if arguments.vararg is not None:
-            bound[arguments.vararg.arg] = tuple(values[len(positional):]) if is_positional_complete else None
-        if arguments.kwarg is not None:
-            bound[arguments.kwarg.arg] = extra_keywords if is_keyword_complete else None
-        defaults = dict(zip([parameter.arg for parameter in [*arguments.posonlyargs, *arguments.args][len(arguments.posonlyargs) + len(arguments.args) - len(arguments.defaults):]], arguments.defaults))
-        defaults.update((parameter.arg, default) for parameter, default in zip(arguments.kwonlyargs, arguments.kw_defaults) if default is not None)
-        for name, default in defaults.items():
-            if name not in bound and name not in unknown:
-                # A default is evaluated where the helper is defined, not in the caller.
-                value, _ = self.resolved_value(default, EvaluationFrame())
-                bound[name] = self.resource_calls.get(value)
-        for name in unknown:
-            bound.setdefault(name, None)
+        candidates = list(zip([parameter.arg for parameter in positional], call.args))
+        keyword_names = {parameter.arg for parameter in [*arguments.args, *arguments.kwonlyargs]}
+        candidates.extend((keyword.arg, keyword.value) for keyword in call.keywords if keyword.arg in keyword_names)
+        bound = {}
+        for name, argument in candidates:
+            resource_id = self.named_resource(argument, caller_scope) if isinstance(argument, ast.Name) else None
+            if resource_id:
+                bound[name] = resource_id
         return bound
-
-    # Returns the resources of the positional arguments and whether every unpacking was static.
-    def call_positional_resources(self, arguments, caller_scope):
-        values = []
-        for argument in arguments:
-            if not isinstance(argument, ast.Starred):
-                values.append(self.accessed_resource(argument, caller_scope))
-                continue
-            if isinstance(argument.value, (ast.Tuple, ast.List)) and not any(isinstance(element, ast.Starred) for element in argument.value.elts):
-                values.extend(self.accessed_resource(element, caller_scope) for element in argument.value.elts)
-                continue
-            forwarded = self.helper_variadic_resources(argument.value, caller_scope)
-            if not isinstance(forwarded, tuple):
-                return values, False
-            values.extend(forwarded)
-        return values, True
-
-    # Returns (name, resource) pairs of the keyword arguments and whether every ** unpacking was static.
-    def call_keyword_resources(self, keywords, caller_scope):
-        pairs = []
-        for keyword in keywords:
-            if keyword.arg is not None:
-                pairs.append((keyword.arg, self.accessed_resource(keyword.value, caller_scope)))
-                continue
-            mapping = keyword.value
-            if isinstance(mapping, ast.Dict) and all(isinstance(key, ast.Constant) and isinstance(key.value, str) for key in mapping.keys):
-                pairs.extend((key.value, self.accessed_resource(value, caller_scope)) for key, value in zip(mapping.keys, mapping.values))
-                continue
-            forwarded = self.helper_variadic_resources(mapping, caller_scope)
-            if not isinstance(forwarded, dict):
-                return pairs, False
-            pairs.extend(forwarded.items())
-        return pairs, True
 
     def local_resource_aliases(self, owner_id, method):
         aliases = {}
