@@ -284,7 +284,8 @@ describe('Work Queue agent mode', () => {
 
     // The card still shows the older schema, so the answer names its revision and Dex Server runs nothing.
     fireEvent.click(within(card).getByRole('button', { name: SESSION_COPY.answer }));
-    expect(await within(card).findByText(SESSION_COPY.definitionChanged)).toBeTruthy();
+    const reconfirmOperationNotice = /confirm the operation again/;
+    expect(await within(card).findByText(reconfirmOperationNotice)).toBeTruthy();
     expect(actionRevisions).toEqual(['r-FinanceAgent']);
     expect(actions).toEqual([]);
     expect((within(card).getByLabelText(SESSION_COPY.answerLabel) as HTMLTextAreaElement).value).toBe(typed);
@@ -293,11 +294,13 @@ describe('Work Queue agent mode', () => {
     // The inbox searches again once the newer schema is in place.
     await waitFor(() => expect(searchedRevisions[searchedRevisions.length - 1]).toBe('r-FinanceAgent-2,r-SupportAgent'));
     const reloadedCard = screen.getByTestId('question-call-q');
+    expect(within(reloadedCard).getByText(reconfirmOperationNotice)).toBeTruthy();
     expect((within(reloadedCard).getByLabelText(SESSION_COPY.answerLabel) as HTMLTextAreaElement).value).toBe(typed);
     fireEvent.click(within(reloadedCard).getByRole('button', { name: SESSION_COPY.answer }));
     await waitFor(() => expect(actions).toHaveLength(1));
     expect(actionRevisions).toEqual(['r-FinanceAgent', 'r-FinanceAgent-2']);
     expect(actions[0]).toMatchObject({ rpcName: 'answer_question', input: { interrupt_id: 'call-q', answer: typed } });
+    expect(screen.queryByText(reconfirmOperationNotice)).toBeNull();
   });
 
   it('stays on agent mode and offers a retry when the first list read fails', async () => {

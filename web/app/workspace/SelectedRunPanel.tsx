@@ -21,6 +21,7 @@ import { readableErrorMessage } from '@/lib/payloadCodec';
 import { usePayloadCodec } from '../payloadCodecContext';
 import type { V2Display } from '@/lib/types';
 import {
+  DEFINITION_CHANGED_RECONFIRM_OPERATION,
   DEFINITION_CHANGED_REVIEW_FORM,
   isSameContractPart,
   parseTypedValue,
@@ -219,7 +220,7 @@ export function SelectedRunPanel({
       await loadDisplay();
     } catch (saveError) {
       if (handleDefinitionError(saveError, [flowType])) {
-        setActionError(RUN_COPY.reconfirmOperation);
+        setActionError(DEFINITION_CHANGED_RECONFIRM_OPERATION);
         return;
       }
       setFieldErrors((current) => ({
@@ -264,7 +265,7 @@ export function SelectedRunPanel({
       return true;
     } catch (actionError) {
       if (handleDefinitionError(actionError, [flowType])) {
-        setActionError(RUN_COPY.reconfirmOperation);
+        setActionError(DEFINITION_CHANGED_RECONFIRM_OPERATION);
         return false;
       }
       const encrypted = actionError instanceof DexAPIError && actionError.encodedMessage;

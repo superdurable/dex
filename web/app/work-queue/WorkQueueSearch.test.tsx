@@ -645,12 +645,14 @@ describe('Work Queue search', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Start Flow' }));
       await waitFor(() => expect(writes).toHaveLength(1));
       expect(writes[0]).toMatchObject({ path: '/api/v2/start', revision: 'r-RefundFlow', ran: false });
-      expect(await within(dialog).findByText(/nothing started/)).toBeTruthy();
+      expect(await within(dialog).findByText(reconfirmOperationNotice)).toBeTruthy();
       expect((within(dialog).getByLabelText(/^reason/) as HTMLInputElement).value).toBe('12');
 
       await act(async () => { releaseRefundFlow(); });
       // A changed start input resets the form to the new defaults; an unchanged one keeps what was typed.
-      expect(await within(dialog).findByText(isReset ? DEFINITION_CHANGED_REVIEW_FORM : /Check your input/)).toBeTruthy();
+      await waitFor(() => expect(searchedRevisions).toContain('r-RefundFlow-2'));
+      expect(within(dialog).getByText(reconfirmOperationNotice)).toBeTruthy();
+      if (isReset) expect(within(dialog).getByText(DEFINITION_CHANGED_REVIEW_FORM)).toBeTruthy();
       expect(screen.getByRole('dialog')).toBe(dialog);
       expect((within(dialog).getByLabelText('Flow ID') as HTMLInputElement).value).toBe('refund-new');
       expect((within(dialog).getByLabelText(/^reason/) as HTMLInputElement).value).toBe(isReset ? '' : '12');
@@ -660,6 +662,7 @@ describe('Work Queue search', () => {
       await waitFor(() => expect(writes).toHaveLength(2));
       expect(writes[1]).toMatchObject({ revision: 'r-RefundFlow-2', ran: true });
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(screen.queryByText(reconfirmOperationNotice)).toBeNull();
     } finally {
       contracts.RefundFlow = refundContract;
     }
