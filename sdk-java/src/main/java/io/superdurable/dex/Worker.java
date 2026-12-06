@@ -74,8 +74,9 @@ public final class Worker implements AutoCloseable {
     private State state = State.CREATED;
     // Stop cancels it to end in-flight startup requests; start runs them without the lifecycle lock.
     private Context.CancellableContext startup;
-    // Set under the lifecycle lock so a caller's Context deadline keeps its own error.
-    private boolean isStartupCancelledByStop;
+    // Stop cancels startup with this cause; an earlier caller cancellation keeps its own cause.
+    private final CancellationException startupStoppedCause =
+            new CancellationException("Worker stopped during startup");
     private Context.CancellableContext flowDefinitionUpload;
     private boolean hasStartCalled;
 
@@ -313,10 +314,8 @@ public final class Worker implements AutoCloseable {
         try {
             negotiateAndSyncAttributeIndexes();
         } catch (RuntimeException failure) {
-            synchronized (this) {
-                if (isStartupCancelledByStop) {
-                    throw stoppedDuringStartup(failure);
-                }
+            if (startupContext.cancellationCause() == startupStoppedCause) {
+                throw stoppedDuringStartup(failure);
             }
             throw failure;
         } finally {
@@ -434,8 +433,7 @@ public final class Worker implements AutoCloseable {
                 return;
             }
             if (state == State.STARTING) {
-                isStartupCancelledByStop = true;
-                startup.cancel(null);
+                startup.cancel(startupStoppedCause);
             }
             state = State.STOPPING;
             if (flowDefinitionUpload != null) {

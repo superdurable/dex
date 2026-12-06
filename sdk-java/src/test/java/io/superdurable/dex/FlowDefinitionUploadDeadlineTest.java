@@ -41,8 +41,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
@@ -186,23 +184,39 @@ final class FlowDefinitionUploadDeadlineTest {
     }
 
     @Test
-    void callerContextDeadlineDuringServerInfoKeepsItsOwnStartError() throws Exception {
+    void callerContextCancellationDuringServerInfoKeepsItsOwnStartError() throws Exception {
+        assertCallerCancellationKeepsItsOwnStartError(false);
+    }
+
+    @Test
+    void stopAfterCallerContextCancellationKeepsTheCallerStartError() throws Exception {
+        assertCallerCancellationKeepsItsOwnStartError(true);
+    }
+
+    private static void assertCallerCancellationKeepsItsOwnStartError(final boolean shouldStopAfterCancellation)
+            throws Exception {
         final CountDownLatch serverInfoStarted = new CountDownLatch(1);
-        final Server server = startServer(stallServerInfo(serverInfoStarted, new CountDownLatch(1)),
+        final CountDownLatch serverInfoCancelled = new CountDownLatch(1);
+        final Server server = startServer(stallServerInfo(serverInfoStarted, serverInfoCancelled),
                 (request, observer) -> respondCreated(request, observer));
         final Worker worker = newWorker(server, Duration.ofMinutes(1));
-        final ScheduledExecutorService deadlineScheduler = Executors.newSingleThreadScheduledExecutor();
-        final io.grpc.Context.CancellableContext callerContext = io.grpc.Context.current()
-                .withDeadlineAfter(300, TimeUnit.MILLISECONDS, deadlineScheduler);
+        final io.grpc.Context.CancellableContext callerContext = io.grpc.Context.current().withCancellation();
+        final CompletableFuture<Void> started = CompletableFuture.runAsync(() -> callerContext.run(worker::start));
         try {
-            final RuntimeException failure = assertThrows(RuntimeException.class,
-                    () -> callerContext.run(worker::start));
-            assertTrue(serverInfoStarted.getCount() == 0, "Worker requested ServerInfo");
+            assertTrue(serverInfoStarted.await(10, TimeUnit.SECONDS));
+            callerContext.cancel(null);
+            assertTrue(serverInfoCancelled.await(10, TimeUnit.SECONDS));
+            if (shouldStopAfterCancellation) {
+                CompletableFuture.runAsync(worker::stop).get(10, TimeUnit.SECONDS);
+            }
+            final ExecutionException outcome = assertThrows(ExecutionException.class,
+                    () -> started.get(10, TimeUnit.SECONDS));
+            final Throwable failure = outcome.getCause();
             assertFalse(failure instanceof CancellationException, "start failure " + failure);
             assertTrue(failure instanceof IllegalStateException, "start failure " + failure);
+            assertEquals(Status.Code.CANCELLED, Status.fromThrowable(failure).getCode(), "start failure " + failure);
         } finally {
             callerContext.cancel(null);
-            deadlineScheduler.shutdownNow();
             server.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
             worker.close();
         }
