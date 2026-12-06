@@ -765,6 +765,78 @@ func TestPayloadEncryptionKeepsValidCustomCodecCategory(t *testing.T) {
 	require.NotContains(t, err.Error(), "kms:")
 }
 
+// sdkBuiltPayloadDecodeErrors returns fresh SDK-built errors: a parse-step error and a key provider failure.
+func sdkBuiltPayloadDecodeErrors(t *testing.T) map[string]error {
+	t.Helper()
+	encrypted := newSealedTestEnvelopeValue(t)
+	failingKey := newSentinelPayloadEncryption(t, newTestPayloadKeyFile(t, "k1", "k1"), false, true)
+	decryptErr := failingKey.decryptFlowValues(context.Background(), valuePointersForFlow(
+		PayloadContext{FlowID: "flow-1"}, []**dexpb.Value{&encrypted},
+	))
+	require.Error(t, decryptErr)
+	return map[string]error{
+		"parse step":        newPayloadDecodeError(PayloadErrorUnknownKey, "k1", "test"),
+		"key provider":      decryptErr,
+		"wrapped by caller": fmt.Errorf("handler: %w", newPayloadDecodeError(PayloadErrorUnknownKey, "k1", "test")),
+	}
+}
+
+func TestPayloadFailureSummaryIgnoresMutatedPublicFields(t *testing.T) {
+	for name, mutate := range map[string]func(*PayloadDecodeError){
+		"key ID":           func(decodeErr *PayloadDecodeError) { decodeErr.KeyID = payloadProviderSentinel },
+		"defined category": func(decodeErr *PayloadDecodeError) { decodeErr.Category = PayloadErrorMalformed },
+		"sentinel category": func(decodeErr *PayloadDecodeError) {
+			decodeErr.Category = PayloadErrorCategory(payloadProviderSentinel)
+		},
+		"both": func(decodeErr *PayloadDecodeError) {
+			decodeErr.Category = PayloadErrorMalformed
+			decodeErr.KeyID = payloadProviderSentinel
+		},
+	} {
+		for source, err := range sdkBuiltPayloadDecodeErrors(t) {
+			t.Run(name+", "+source, func(t *testing.T) {
+				require.Equal(t, `unknown_key (key id "k1")`, payloadFailureSummary(err, "decrypt_failed"))
+				var decodeErr *PayloadDecodeError
+				require.ErrorAs(t, err, &decodeErr)
+				mutate(decodeErr)
+				require.Equal(t, `unknown_key (key id "k1")`, payloadFailureSummary(err, "decrypt_failed"))
+			})
+		}
+	}
+}
+
+func TestPayloadFailureSummaryReportsApplicationBuiltErrorsAsCodecFailed(t *testing.T) {
+	for name, err := range map[string]error{
+		"direct":  &PayloadDecodeError{Category: PayloadErrorUnknownKey, KeyID: payloadProviderSentinel},
+		"wrapped": fmt.Errorf("handler: %w", &PayloadDecodeError{Category: PayloadErrorUnknownKey, KeyID: "k1"}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, "codec_failed", payloadFailureSummary(err, "decrypt_failed"))
+		})
+	}
+}
+
+// A handler that rewrites an SDK-built error and returns it must not put the new fields in plaintext.
+func TestWorkerFailureOfHandlerMutatedPayloadErrorHidesSentinel(t *testing.T) {
+	good := newSentinelPayloadEncryption(t, newTestPayloadKeyFile(t, "k1", "k1"), false, false)
+	failingEncode := newSentinelPayloadEncryption(t, newTestPayloadKeyFile(t, "k1", "k1"), true, false)
+	for source, err := range sdkBuiltPayloadDecodeErrors(t) {
+		var decodeErr *PayloadDecodeError
+		require.ErrorAs(t, err, &decodeErr)
+		decodeErr.Category = PayloadErrorCategory(payloadProviderSentinel)
+		decodeErr.KeyID = payloadProviderSentinel
+		for encryptionName, encryption := range map[string]*payloadEncryption{
+			"encrypted": good, "encryption fails": failingEncode,
+		} {
+			t.Run(source+", "+encryptionName, func(t *testing.T) {
+				logger := &capturingPayloadLogger{}
+				frame := workerFrameForError(t, logger, encryption, err)
+				requireNoProviderSentinel(t, frame.GetDetail(), frame.GetStackTrace(), frame.GetErrorType(), logger.text())
+			})
+		}
+	}
+}
+
 func TestPayloadEncryptionPassesPlaintextLimitToCustomCodecs(t *testing.T) {
 	encrypted := newSealedTestEnvelopeValue(t)
 	codec := &customPayloadCodec{plaintextBytes: 2048}

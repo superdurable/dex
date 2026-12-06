@@ -537,12 +537,7 @@ func hidePayloadCodecErrorText(operation string, err error, keyIDs []string) err
 		if validatePayloadKeyID(decodeErr.KeyID) == nil && slices.Contains(keyIDs, decodeErr.KeyID) {
 			keyID = decodeErr.KeyID
 		}
-		return &PayloadDecodeError{
-			Category: decodeErr.Category,
-			KeyID:    keyID,
-			reason:   decodeErr.reason,
-			cause:    err,
-		}
+		return newSDKPayloadDecodeError(decodeErr.Category, keyID, decodeErr.reason, err)
 	}
 	var providerErr *payloadKeyProviderError
 	if errors.As(err, &providerErr) {
@@ -578,13 +573,15 @@ func payloadFailureSummary(err error, fallback string) string {
 	}
 	var decodeErr *PayloadDecodeError
 	if errors.As(err, &decodeErr) {
-		if !isDefinedPayloadErrorCategory(decodeErr.Category) {
+		// Public fields are mutable after creation, so only the creation-time snapshot is trusted.
+		snapshot := decodeErr.sdkSnapshot
+		if snapshot == nil || !isDefinedPayloadErrorCategory(snapshot.category) {
 			return "codec_failed"
 		}
-		if decodeErr.KeyID != "" && validatePayloadKeyID(decodeErr.KeyID) == nil {
-			return fmt.Sprintf("%s (key id %q)", decodeErr.Category, decodeErr.KeyID)
+		if snapshot.keyID != "" {
+			return fmt.Sprintf("%s (key id %q)", snapshot.category, snapshot.keyID)
 		}
-		return string(decodeErr.Category)
+		return string(snapshot.category)
 	}
 	var providerErr *payloadKeyProviderError
 	if errors.As(err, &providerErr) {

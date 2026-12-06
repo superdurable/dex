@@ -266,7 +266,12 @@ const (
 //		log.Printf("payload key %q is missing from the key file", decodeErr.KeyID)
 //	}
 //
-// Since 1.45.16.
+// When the SDK reports a payload failure to the Server in plaintext Worker error text, it uses only
+// the category and key ID that it recorded when it created the error. Changing Category or KeyID
+// afterwards changes Error, but not that Worker text.
+//
+// Since 1.45.16. Changed in 1.45.18: plaintext Worker failure text ignores later changes to
+// Category and KeyID.
 type PayloadDecodeError struct {
 	// Category is the first check that failed.
 	Category PayloadErrorCategory
@@ -276,6 +281,14 @@ type PayloadDecodeError struct {
 	reason string
 	// cause is the key provider's or codec's error; Error never includes its text.
 	cause error
+	// sdkSnapshot holds the validated fields at SDK creation; nil for application-built errors.
+	sdkSnapshot *payloadDecodeErrorSnapshot
+}
+
+// payloadDecodeErrorSnapshot is the only source of plaintext payload failure summaries.
+type payloadDecodeErrorSnapshot struct {
+	category PayloadErrorCategory
+	keyID    string
 }
 
 // Error returns the category, the key ID when known, and an SDK-written reason.
@@ -298,5 +311,17 @@ func (decodeError *PayloadDecodeError) Unwrap() error {
 }
 
 func newPayloadDecodeError(category PayloadErrorCategory, keyID string, format string, arguments ...any) error {
-	return &PayloadDecodeError{Category: category, KeyID: keyID, reason: fmt.Sprintf(format, arguments...)}
+	return newSDKPayloadDecodeError(category, keyID, fmt.Sprintf(format, arguments...), nil)
+}
+
+// newSDKPayloadDecodeError records a snapshot that keeps only a defined category and a valid key ID.
+func newSDKPayloadDecodeError(category PayloadErrorCategory, keyID string, reason string, cause error) *PayloadDecodeError {
+	snapshot := &payloadDecodeErrorSnapshot{}
+	if isDefinedPayloadErrorCategory(category) {
+		snapshot.category = category
+	}
+	if keyID != "" && validatePayloadKeyID(keyID) == nil {
+		snapshot.keyID = keyID
+	}
+	return &PayloadDecodeError{Category: category, KeyID: keyID, reason: reason, cause: cause, sdkSnapshot: snapshot}
 }

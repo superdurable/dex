@@ -14,6 +14,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -447,4 +449,48 @@ func newHydrationCache(t *testing.T) *blobcache.Cache {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, cache.Close()) })
 	return cache
+}
+
+// BlobCache Get and Put errors carry the cache path, so the sentinel in the path must stay in local logs.
+func TestWorkerFailureNeverContainsBlobCacheErrorText(t *testing.T) {
+	cacheDir := filepath.Join(t.TempDir(), payloadProviderSentinel)
+	require.NoError(t, os.Mkdir(cacheDir, 0o700))
+	cache, err := blobcache.New(&blobcache.Config{Dir: cacheDir, MaxBytes: 1 << 20})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, cache.Close()) })
+	stringBlob := func(blobID string) *dexpb.Value {
+		return &dexpb.Value{Kind: &dexpb.Value_InternalBlobIdForStringValue{InternalBlobIdForStringValue: blobID}}
+	}
+	client := &fakeHydrationFlowServiceClient{values: map[string]*dexpb.Value{
+		"cached-blob": stringValue("cached"),
+		"new-blob":    stringValue("new"),
+	}}
+	logger := &capturingPayloadLogger{}
+	hydrator := newValueHydrator(client, cache, logger, "flow-service:1")
+	cached := stringBlob("cached-blob")
+	require.NoError(t, hydrator.HydrateValuesInPlace(context.Background(), valuePointers("flow-1", []*dexpb.Value{cached})))
+
+	require.NoError(t, os.Chmod(cacheDir, 0))
+	t.Cleanup(func() { require.NoError(t, os.Chmod(cacheDir, 0o700)) })
+	registry, err := NewRegistry([]Flow{payloadEncryptionTestFlow{}})
+	require.NoError(t, err)
+	encryption := newSentinelPayloadEncryption(t, newTestPayloadKeyFile(t, "k1", "k1"), false, false)
+	service := newWorkerService(registry, hydrator, logger, &negotiatedServerProtocol{}, encryption)
+	prepare := func(values ...*dexpb.Value) error {
+		return service.prepareRequestValues(
+			context.Background(), "payloadEncryptionTestFlow", workerStepContext(),
+			valuePointers("flow-1", values), nil,
+		)
+	}
+	require.NoError(t, prepare(stringBlob("cached-blob"), stringBlob("new-blob")),
+		"BlobCache failures fall back to LoadBlobs")
+	require.Contains(t, logger.text(), "read blob cache")
+	require.Contains(t, logger.text(), "write blob cache")
+	require.Contains(t, logger.text(), payloadProviderSentinel, "the cache errors were logged locally")
+
+	hydrationErr := prepare(stringBlob("cached-blob"), stringBlob("omitted-blob"))
+	require.Error(t, hydrationErr)
+	frame := workerFrameForError(t, &capturingPayloadLogger{}, encryption, hydrationErr)
+	require.Contains(t, frame.GetDetail(), "LoadBlobs omitted blobs", "SDK hydration text stays plaintext")
+	requireNoProviderSentinel(t, frame.GetDetail(), frame.GetStackTrace(), frame.GetErrorType())
 }
