@@ -795,6 +795,7 @@ impl MethodAttempt {
         let accepted = accept_worker_result(
             frame,
             self.key.method,
+            &state.step_execution.step_type,
             &self.context.validation_config,
             &flow_config,
             max_value_bytes,
@@ -904,6 +905,7 @@ impl MethodAttempt {
                 )),
                 expected_task_id: self.fence_task_id(),
                 is_not_run: failure.is_not_run,
+                invalid_response_reason: failure.invalid_response_reason as i32,
                 ..StepAttemptFailedCommand::default()
             },
         ));

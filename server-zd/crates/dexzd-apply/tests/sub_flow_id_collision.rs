@@ -331,13 +331,13 @@ fn a_step_type_with_a_dash_fails_its_wait_for_without_retry_instead_of_starting_
     let record = harness.record("a", SECOND_PARENT_RUN);
     assert_eq!(record.status, FlowStatus::Failed as i32);
     let close = record.close.expect("the run is closed");
-    assert_eq!(close.error_type, FlowErrorType::InvalidUserFlowCode as i32);
-    let error_message = close.error_message;
-    assert!(
-        error_message.starts_with(
-            "Step type \"b-C\" contains \"-\" and cannot start SubFlows: the child Flow ID joins"
-        ),
-        "{error_message}"
+    // A result that an older engine proposed carries no reason, so it keeps INTERNAL.
+    assert_eq!(close.error_type, FlowErrorType::Internal as i32);
+    assert_eq!(
+        close.error_message,
+        "Step type \"b-C\" contains \"-\" and cannot start SubFlows: the child Flow ID joins the \
+         parent Flow ID, Step execution ID, and SubFlow index with \"-\", so a dash makes it \
+         ambiguous. Rename the Step type."
     );
 }
 

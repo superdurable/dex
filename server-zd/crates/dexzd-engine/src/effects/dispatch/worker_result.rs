@@ -7,16 +7,17 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 //! Checks a Worker's final method frame before the owner proposes it: shape, request
-//! validation, and the per-run value size limit.
+//! validation, the per-run value size limit, and the Step type rule for starting SubFlows.
 
+use dexzd_apply::sub_flow_start_step_type_rejection;
 use dexzd_protocol::dex::{
     AttributeWrite, ErrorSubStatus, FlowConfig, InvokeExecuteMethodResponse,
     InvokeWaitForMethodResponse, Kv, PollWorkerTaskFrame, PullRouting, Value,
     invoke_execute_method_output, invoke_wait_for_method_output, poll_worker_task_frame, value,
 };
 use dexzd_protocol::dexzd::v1::{
-    HardDeleteObjectReference, StepAttemptFailureKind, StepInvocationKey, StepMethod,
-    StepMethodCompletedCommand, step_method_completed_command,
+    HardDeleteObjectReference, StepAttemptFailureKind, StepAttemptInvalidResponseReason,
+    StepInvocationKey, StepMethod, StepMethodCompletedCommand, step_method_completed_command,
 };
 use dexzd_protocol::history_window::record_unlimited_sub_flow_history_windows;
 use dexzd_request_validation::{ValidationConfig, WorkerResponse, validate_worker_response};
@@ -115,16 +116,22 @@ pub(crate) enum WorkerResultCheck {
         kind: StepAttemptFailureKind,
         detail: String,
         is_non_retryable: bool,
+        invalid_response_reason: StepAttemptInvalidResponseReason,
     },
 }
 
-/// Checks the final frame of a `method` attempt served by `app_worker_id`.
+/// Checks the final frame of a `method` attempt of a `step_type` Step served by `app_worker_id`.
 ///
 /// Returns the valid result to record. Otherwise returns the failure to propose: the invalid
 /// result's failure, or a Worker disconnect when `injected_result_loss` drops a valid result.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each input is a distinct part of the attempt being checked"
+)]
 pub(crate) fn accept_worker_result(
     frame: PollWorkerTaskFrame,
     method: i32,
+    step_type: &str,
     validation_config: &ValidationConfig,
     flow_config: &FlowConfig,
     max_value_bytes: u64,
@@ -134,6 +141,7 @@ pub(crate) fn accept_worker_result(
     let check = check_worker_result(
         frame,
         method,
+        step_type,
         validation_config,
         flow_config,
         max_value_bytes,
@@ -148,6 +156,7 @@ pub(crate) fn accept_worker_result(
                 kind,
                 detail,
                 is_non_retryable,
+                invalid_response_reason,
             },
             _,
         ) => Err(Box::new(AttemptFailure {
@@ -158,14 +167,16 @@ pub(crate) fn accept_worker_result(
             served_by_app_worker_id: app_worker_id.to_owned(),
             omitted_value_slots: None,
             is_not_run: false,
+            invalid_response_reason,
         })),
     }
 }
 
-/// Checks the final frame of a `method` attempt.
+/// Checks the final frame of a `method` attempt of a `step_type` Step.
 fn check_worker_result(
     frame: PollWorkerTaskFrame,
     method: i32,
+    step_type: &str,
     validation_config: &ValidationConfig,
     flow_config: &FlowConfig,
     max_value_bytes: u64,
@@ -211,13 +222,20 @@ fn check_worker_result(
                 kind: StepAttemptFailureKind::ValueTooLarge,
                 detail: error.message,
                 is_non_retryable: true,
+                invalid_response_reason: StepAttemptInvalidResponseReason::Unspecified,
             };
         }
+        let invalid_response_reason = if error.is_invalid_sub_flow_start {
+            StepAttemptInvalidResponseReason::InvalidSubFlowStart
+        } else {
+            StepAttemptInvalidResponseReason::Unspecified
+        };
         return WorkerResultCheck::Invalid {
             kind: StepAttemptFailureKind::InvalidResponse,
             // Apply shows applications only the message; history and logs keep the field path.
             detail: format!("{}: {}", error.field_path, error.message),
             is_non_retryable: false,
+            invalid_response_reason,
         };
     }
     let largest_value_bytes = result_values(&result)
@@ -231,6 +249,18 @@ fn check_worker_result(
                 "a value of {largest_value_bytes} bytes exceeds the {max_value_bytes} byte limit"
             ),
             is_non_retryable: true,
+            invalid_response_reason: StepAttemptInvalidResponseReason::Unspecified,
+        };
+    }
+    if let MethodResult::WaitFor(response) = &result
+        && let Some(detail) = sub_flow_start_step_type_rejection(step_type, response)
+    {
+        // Retrying cannot help: the Step type, not the Worker, makes the child Flow ID ambiguous.
+        return WorkerResultCheck::Invalid {
+            kind: StepAttemptFailureKind::InvalidResponse,
+            detail,
+            is_non_retryable: true,
+            invalid_response_reason: StepAttemptInvalidResponseReason::InvalidSubFlowStart,
         };
     }
     if let MethodResult::WaitFor(response) = &mut result
@@ -246,6 +276,7 @@ fn invalid_shape(detail: &str) -> WorkerResultCheck {
         kind: StepAttemptFailureKind::InvalidResponse,
         detail: detail.to_owned(),
         is_non_retryable: false,
+        invalid_response_reason: StepAttemptInvalidResponseReason::Unspecified,
     }
 }
 

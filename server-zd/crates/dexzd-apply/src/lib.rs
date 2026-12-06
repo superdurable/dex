@@ -31,6 +31,7 @@ pub use apply_context::{ApplyContext, BehaviorVersion};
 pub use apply_outcome::{ApplyEffect, ApplyError, ApplyOutcome, StateWrite, WaitableChange};
 pub use command_handlers::command_replies::{CLOSED_RUN_STOP_MESSAGE, TERMINAL_CLEANUP_MESSAGE};
 pub use command_handlers::flow_close::{TransactionalRpcHold, transactional_rpc_hold};
+pub use cross_flow::sub_flow_start_step_type_rejection;
 pub use hard_delete_admission::{HardDeleteAdmissionError, validate_hard_delete_command};
 pub use history::{
     ChildFlowRead, ChildFlowReadMemory, ChildFlowRun, ChildFlowRunQuery, ChildFlowRuns,

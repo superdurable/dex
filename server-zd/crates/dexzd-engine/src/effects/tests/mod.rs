@@ -24,6 +24,7 @@ mod history_upload_throughput_tests;
 mod keyword_index_tests;
 mod outbox_and_purge_tests;
 mod rebuild_tests;
+mod sub_flow_start_rejection_tests;
 mod task_queue_race_tests;
 mod task_queue_tests;
 mod timer_tests;

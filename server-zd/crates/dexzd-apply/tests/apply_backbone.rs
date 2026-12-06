@@ -40,11 +40,11 @@ use dexzd_protocol::dexzd::v1::{
     HardDeleteObjectsDeletedCommand, HistoryRecord, HistoryRowMetadata, RetentionTimerId,
     RetryBackoffTimerId, RunPurgeCommand, RunRecord, RunSettings, RunStorageUsage,
     StepAttemptFailedCommand, StepAttemptFailureKind, StepAttemptHeartbeatCommand,
-    StepAttemptStartedCommand, StepExecutionPhase, StepExecutionRecord, StepInvocationKey,
-    StepInvocationPhase, StepMethod, StepMethodCompletedCommand, StoredValue, TimeTravelCommand,
-    TimerId, TimersFiredCommand, ValueBirthRecord, ValueGarbageRecord, command_reply,
-    flow_command::Command, step_attempt_heartbeat_command, step_method_completed_command,
-    stored_value, timer_id,
+    StepAttemptInvalidResponseReason, StepAttemptStartedCommand, StepExecutionPhase,
+    StepExecutionRecord, StepInvocationKey, StepInvocationPhase, StepMethod,
+    StepMethodCompletedCommand, StoredValue, TimeTravelCommand, TimerId, TimersFiredCommand,
+    ValueBirthRecord, ValueGarbageRecord, command_reply, flow_command::Command,
+    step_attempt_heartbeat_command, step_method_completed_command, stored_value, timer_id,
 };
 use prost::Message;
 
@@ -885,6 +885,7 @@ struct StepFailureTextCase {
     raw_detail: &'static str,
     application_text: &'static str,
     expected_error_type: dexzd_protocol::dex::FlowErrorType,
+    invalid_response_reason: StepAttemptInvalidResponseReason,
 }
 
 impl StepFailureTextCase {
@@ -898,6 +899,7 @@ impl StepFailureTextCase {
             raw_detail,
             application_text,
             expected_error_type: dexzd_protocol::dex::FlowErrorType::WorkerApiFail,
+            invalid_response_reason: StepAttemptInvalidResponseReason::Unspecified,
         }
     }
 
@@ -911,19 +913,20 @@ impl StepFailureTextCase {
             raw_detail,
             application_text,
             expected_error_type: dexzd_protocol::dex::FlowErrorType::Internal,
+            invalid_response_reason: StepAttemptInvalidResponseReason::Unspecified,
         }
     }
 
-    const fn invalid_user_flow_code(
-        kind: StepAttemptFailureKind,
+    const fn invalid_sub_flow_start(
         raw_detail: &'static str,
         application_text: &'static str,
     ) -> Self {
         Self {
-            kind,
+            kind: StepAttemptFailureKind::InvalidResponse,
             raw_detail,
             application_text,
             expected_error_type: dexzd_protocol::dex::FlowErrorType::InvalidUserFlowCode,
+            invalid_response_reason: StepAttemptInvalidResponseReason::InvalidSubFlowStart,
         }
     }
 
@@ -943,6 +946,7 @@ impl StepFailureTextCase {
                 self.raw_detail.to_owned()
             },
             is_non_retryable: true,
+            invalid_response_reason: self.invalid_response_reason as i32,
             ..StepAttemptFailedCommand::default()
         }
     }
@@ -1053,24 +1057,30 @@ const STEP_FAILURE_TEXT_CASES: &[StepFailureTextCase] = &[
         "server: unavailable",
         "server: unavailable",
     ),
-    // Issue #1009: a rejected SubFlow start is the application's invalid request.
-    StepFailureTextCase::invalid_user_flow_code(
+    // A command without a reason, such as one older engines wrote, keeps its class.
+    StepFailureTextCase::internal(
         StepAttemptFailureKind::InvalidResponse,
         "waiting_condition.sub_flow_conditions[1].step_options.execute.ChannelMap[0]: SubFlow \
          condition at index 1: Execute state load ChannelMap instance is empty",
         "SubFlow condition at index 1: Execute state load ChannelMap instance is empty",
     ),
-    StepFailureTextCase::invalid_user_flow_code(
-        StepAttemptFailureKind::InvalidResponse,
+    // Issue #1009: the reason, not the detail text, selects INVALID_USER_FLOW_CODE.
+    StepFailureTextCase::invalid_sub_flow_start(
         "waiting_condition.sub_flow_conditions[0].options.flow_config_override.worker_target: \
          worker_target is empty",
         "worker_target is empty",
     ),
-    // A path that only shares the prefix is not a SubFlow condition.
-    StepFailureTextCase::internal(
-        StepAttemptFailureKind::InvalidResponse,
-        "waiting_condition.sub_flow_conditions_extra: not a SubFlow condition",
-        "not a SubFlow condition",
+    StepFailureTextCase::invalid_sub_flow_start(
+        "Step type \"Charge-Step\" contains \"-\" and cannot start SubFlows: the child Flow ID \
+         joins the parent Flow ID, Step execution ID, and SubFlow index with \"-\", so a dash \
+         makes it ambiguous. Rename the Step type.",
+        "Step type \"Charge-Step\" contains \"-\" and cannot start SubFlows: the child Flow ID \
+         joins the parent Flow ID, Step execution ID, and SubFlow index with \"-\", so a dash \
+         makes it ambiguous. Rename the Step type.",
+    ),
+    StepFailureTextCase::invalid_sub_flow_start(
+        "worker_target = empty, in a reworded diagnostic",
+        "worker_target = empty, in a reworded diagnostic",
     ),
     // Apply's own rejections carry no field path, even when the Worker's reference has ": ".
     StepFailureTextCase::internal(
@@ -1126,7 +1136,7 @@ fn exhausted_step_failure_closes_the_flow_with_the_application_text() {
             let close = harness.run_record().close.expect("the Flow closes");
             let label = format!("{method:?} {:?}", case.raw_detail);
             assert_eq!(close.error_message, case.application_text, "{label}");
-            // Issue #960 pins the Go Server's error type for each failure.
+            // Pin the Flow close and history failure categories.
             assert_eq!(close.error_type, case.expected_error_type as i32, "{label}");
             let history_failure = method_failures(&failed)
                 .pop()

@@ -21,6 +21,7 @@ use crate::command_handlers::run_cursor::RunCursor;
 use crate::state_access::{FlowTransaction, RunRows};
 
 pub(crate) use inbox::{StoredSubFlowResult, apply_inbox_message, store_sub_flow_result};
+pub use outbox::sub_flow_start_step_type_rejection;
 pub(crate) use outbox::{
     apply_outbox_ack, child_start_request_id, closed_run_flow_result, on_outbox_retention_fired,
     pending_child_start_parents, report_child_closed, restarted_child_condition, start_child_flows,

@@ -38,15 +38,16 @@ use dexzd_keyspace::{
 use dexzd_protocol::dex::{
     ActionPermissionMapping, ActionPermissionMappings, AttributeWrite, ChannelMessage,
     ChannelMessageDeletion, CloseDecision, CloseDecisionType, DeleteChannelMessageRequest,
-    EncodedObject, ExecuteMethodFailurePolicy, FlowHistoryEvent, FlowResetStepMethod,
-    FlowResetType, FlowStartOptions, FlowStatus, FlowTimeoutHandlerOptions, FlowTimeoutPolicy,
-    GetHistoryEventsResponse, HistoryEventIdRange, IndexConfig, InternalTimerStatus,
-    InvokeExecuteMethodResponse, InvokeRpcRequest, InvokeWaitForMethodResponse,
-    InvokeWorkerRpcResponse, LoadBlobRequestEntry, PublishToChannelRequest, ResetFlowRequest,
-    RetryPolicy, SetAttributesRequest, SkipTimerRequest, StartFlowRequest, StepDecision,
-    StepMethodEventContext, StepMovement, StepOptions, StopFlowRequest, StopType, SubFlowCondition,
-    TimerCondition, Value, WaitForMethodFailurePolicy, WaitingCondition, WaitingConditionType,
-    WorkerErrorResponse, WorkerTarget, flow_history_event, value,
+    EncodedObject, ExecuteMethodFailurePolicy, FlowErrorType, FlowHistoryEvent,
+    FlowResetStepMethod, FlowResetType, FlowStartOptions, FlowStatus, FlowTimeoutHandlerOptions,
+    FlowTimeoutPolicy, GetHistoryEventsResponse, HistoryEventIdRange, IndexConfig,
+    InternalTimerStatus, InvokeExecuteMethodResponse, InvokeRpcRequest,
+    InvokeWaitForMethodResponse, InvokeWorkerRpcResponse, LoadBlobRequestEntry,
+    PublishToChannelRequest, ResetFlowRequest, RetryPolicy, SetAttributesRequest, SkipTimerRequest,
+    StartFlowRequest, StepDecision, StepMethodEventContext, StepMovement, StepOptions,
+    StopFlowRequest, StopType, SubFlowCondition, TimerCondition, Value, WaitForMethodFailurePolicy,
+    WaitingCondition, WaitingConditionType, WorkerErrorResponse, WorkerTarget, flow_history_event,
+    value,
 };
 use dexzd_protocol::dexzd::v1::{
     AttemptRecord, AttributeRecord, AttributesSetCommand, ChannelMessageDeleteCommand,
@@ -54,11 +55,11 @@ use dexzd_protocol::dexzd::v1::{
     FlowDirectoryRecord, FlowStartCommand, FlowStopCommand, HardDeleteObjectRecord,
     HardDeleteObjectReference, HistoryRecord, RetryBackoffTimerId, RpcCommittedCommand,
     RunPurgeCommand, RunRecord, RunSettings, SearchDocumentRecord, SetSearchProjectionModeCommand,
-    StepAttemptFailedCommand, StepAttemptStartedCommand, StepExecutionPhase, StepExecutionRecord,
-    StepInvocationKey, StepInvocationPhase, StepMethod, StepMethodCompletedCommand,
-    TimeTravelCommand, TimerId, TimerRecord, TimerSkipCommand, TimersFiredCommand, ValueRecord,
-    WaitConditionTimerId, command_reply, flow_command::Command, step_method_completed_command,
-    stored_value, timer_id,
+    StepAttemptFailedCommand, StepAttemptFailureKind, StepAttemptInvalidResponseReason,
+    StepAttemptStartedCommand, StepExecutionPhase, StepExecutionRecord, StepInvocationKey,
+    StepInvocationPhase, StepMethod, StepMethodCompletedCommand, TimeTravelCommand, TimerId,
+    TimerRecord, TimerSkipCommand, TimersFiredCommand, ValueRecord, WaitConditionTimerId,
+    command_reply, flow_command::Command, step_method_completed_command, stored_value, timer_id,
 };
 use prost::Message;
 
@@ -5459,4 +5460,55 @@ fn assert_channel_publish_is_limited(harness: &mut Harness) {
         "{:?}",
         error.message
     );
+}
+
+/// Issue #1009: a rebuild reapplies a recorded failure with the class its reason selected.
+#[test]
+fn a_rebuilt_closed_point_keeps_the_recorded_invalid_response_classification() {
+    let cases = [
+        (
+            StepAttemptInvalidResponseReason::InvalidSubFlowStart,
+            FlowErrorType::InvalidUserFlowCode,
+        ),
+        (
+            StepAttemptInvalidResponseReason::Unspecified,
+            FlowErrorType::Internal,
+        ),
+    ];
+    for (reason, expected_type) in cases {
+        let mut harness = Harness::new();
+        harness.start(start_request());
+        harness.start_attempt("ChargeStep-1", StepMethod::WaitFor, 1);
+        harness.apply(Command::StepAttemptFailed(StepAttemptFailedCommand {
+            invocation: Some(key("ChargeStep-1", StepMethod::WaitFor)),
+            attempt: 1,
+            kind: StepAttemptFailureKind::InvalidResponse as i32,
+            server_detail: "waiting_condition.sub_flow_conditions[0].options.\
+                            flow_config_override.worker_target: worker_target is empty"
+                .to_owned(),
+            is_non_retryable: true,
+            invalid_response_reason: reason as i32,
+            ..StepAttemptFailedCommand::default()
+        }));
+        let close = harness
+            .run_record()
+            .close
+            .expect("the failure closes the Flow");
+        assert_eq!(close.error_type, expected_type as i32, "{reason:?}");
+        let close_time = harness
+            .history_record(harness.last_seq())
+            .expect("the close is recorded")
+            .timestamp_micros;
+
+        harness.travel_to(ResetFlowRequest {
+            run_attempt: 1,
+            ..reset_to_time(close_time)
+        });
+
+        let record = harness.run_record();
+        assert_eq!(record.status, FlowStatus::Failed as i32, "{reason:?}");
+        let rebuilt_close = record.close.expect("the rebuilt point is closed");
+        assert_eq!(rebuilt_close.error_type, expected_type as i32, "{reason:?}");
+        assert_eq!(rebuilt_close.error_message, "worker_target is empty");
+    }
 }

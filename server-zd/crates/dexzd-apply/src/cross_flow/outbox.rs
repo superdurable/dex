@@ -10,8 +10,8 @@ use dexzd_keyspace::row_keys::{outbox_key, prefix_range, run_item_index_key};
 use dexzd_keyspace::{ColumnFamily, IndexKind, RunId};
 use dexzd_protocol::dex::{
     ActiveStepSearchMode, ExecuteMethodFailurePolicy, FlowConfig, FlowResult, FlowTimeoutPolicy,
-    StepCompletionOutput, StepDurability, SubFlowCondition, SubFlowOptions, SubFlowReusePolicy,
-    WorkerTarget,
+    InvokeWaitForMethodResponse, StepCompletionOutput, StepDurability, SubFlowCondition,
+    SubFlowOptions, SubFlowReusePolicy, WorkerTarget,
 };
 use dexzd_protocol::dexzd::v1::{
     ChildFlowCompletedMessage, ChildFlowStartMessage, ChildFlowTerminateMessage, CrossFlowEndpoint,
@@ -321,9 +321,6 @@ fn effective_flow_config(
 /// Returns why `step` may not start the SubFlows its WaitFor result registers, or `None`.
 ///
 /// A Step type containing `-` cannot start SubFlows.
-///
-/// The reason carries the `waiting_condition.sub_flow_conditions` field path, like an engine
-/// validation detail, so the failed Flow reports a SubFlow start rejection.
 pub(crate) fn sub_flow_step_type_error(
     scope: &CommandScope<'_>,
     step: &StepExecutionRecord,
@@ -336,17 +333,27 @@ pub(crate) fn sub_flow_step_type_error(
     let step_method_completed_command::Response::WaitFor(wait_response) = response else {
         return None;
     };
+    sub_flow_start_step_type_rejection(&step.step_type, wait_response)
+}
+
+/// Returns why a Step of `step_type` may not start the SubFlows that `wait_response` registers,
+/// or `None` when it starts none or its type has no `-`.
+///
+/// The engine rejects such a result before proposing it; apply keeps its check for older logs.
+pub fn sub_flow_start_step_type_rejection(
+    step_type: &str,
+    wait_response: &InvokeWaitForMethodResponse,
+) -> Option<String> {
     let starts_sub_flows = wait_response
         .waiting_condition
         .as_ref()
         .is_some_and(|condition| !condition.sub_flow_conditions.is_empty());
-    starts_sub_flows.then(|| {
+    (starts_sub_flows && step_type.contains('-')).then(|| {
         format!(
-            "waiting_condition.sub_flow_conditions: Step type {:?} contains \"-\" and cannot \
-             start SubFlows: the child Flow ID joins the \
+            "Step type {:?} contains \"-\" and cannot start SubFlows: the child Flow ID joins the \
              parent Flow ID, Step execution ID, and SubFlow index with \"-\", so a dash makes it \
              ambiguous. Rename the Step type.",
-            step.step_type
+            step_type
         )
     })
 }
