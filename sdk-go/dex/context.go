@@ -159,9 +159,12 @@ func (info *RecoveryErrorInfo) hasCanonicalErrorType(canonicalErrorType string) 
 //
 // # Concurrent use
 //
-// A Context is safe for concurrent use by goroutines that the handler starts. They may read and
-// write Attributes and AttributeMaps, publish to and delete from Channels and ChannelMaps, set
-// Step execution locals, record events, and fork Joins at the same time.
+// A Context that a Worker passes to a WaitFor, Execute, Flow timeout, or RPC handler is safe for
+// concurrent use by goroutines that the handler starts. They may call, at the same time, every
+// method that the handler may call: read and write Attributes and AttributeMaps, publish to and
+// delete from Channels and ChannelMaps, and record events. The same holds for
+// SetStepExecutionLocal, which only WaitFor may call, and for [Join.Fork], which only Execute may
+// call. A Context from [NewStandaloneContext] has its own rules; see its documentation.
 //
 // The messages that one goroutine publishes to a Channel, and the events it records, keep that
 // goroutine's order. For one Attribute, AttributeMap instance, or local key, the goroutine's last
@@ -171,8 +174,9 @@ func (info *RecoveryErrorInfo) hasCanonicalErrorType(canonicalErrorType string) 
 // AllInstanceKeys return a point-in-time view that a concurrent call can change right after it
 // returns. A handler that stages writes from one goroutine keeps its exact call order.
 //
-// Wait for every goroutine before the handler returns. A write, publish, delete, local, or event
-// staged after the handler returns fails with an error and is not committed.
+// Wait for every goroutine before the handler returns. Once the Worker finishes the invocation, a
+// call that stages a write, publish, delete, local, or event fails with an error and is not
+// committed.
 //
 //	var waitGroup sync.WaitGroup
 //	errs := make([]error, 2)

@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"net/url"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1089,14 +1090,21 @@ func (invocation *invocationContext) requireActiveLocked(
 }
 
 func (invocation *invocationContext) finish() error {
-	// Deactivate first so no finalizer registers after the snapshot; finalizers only write Streams.
-	invocation.stagingMu.Lock()
-	invocation.active = false
-	finalizers := invocation.outputFinalizers
-	invocation.stagingMu.Unlock()
 	var finalErr error
-	for _, finalizer := range finalizers {
-		finalErr = errors.Join(finalErr, finalizer.finalize())
+	// Finalizers run unlocked while the invocation is active; deactivate only once none remain.
+	for finalizedCount := 0; ; {
+		invocation.stagingMu.Lock()
+		pending := slices.Clone(invocation.outputFinalizers[finalizedCount:])
+		if len(pending) == 0 {
+			invocation.active = false
+			invocation.stagingMu.Unlock()
+			break
+		}
+		finalizedCount = len(invocation.outputFinalizers)
+		invocation.stagingMu.Unlock()
+		for _, finalizer := range pending {
+			finalErr = errors.Join(finalErr, finalizer.finalize())
+		}
 	}
 	if invocation.outputEmitter == nil {
 		return finalErr

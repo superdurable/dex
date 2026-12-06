@@ -156,7 +156,8 @@ type ChannelDef interface {
 
 // Publish stages one message from the current Step or RPC invocation.
 // It returns an error when ctx is invalid or value cannot be encoded.
-// Goroutines of one handler may call it concurrently; see Context for the order of concurrent publications.
+// Goroutines of one handler may call it concurrently; see [Context] for the order of concurrent publications.
+// Changed in 1.45.18: concurrent calls from one handler are safe.
 func (c Channel[T]) Publish(ctx Context, value T) error {
 	invocation, ok := ctx.(channelInvocation)
 	if !ok {
@@ -167,7 +168,8 @@ func (c Channel[T]) Publish(ctx Context, value T) error {
 
 // Delete stages one pending-message deletion from a Step, timeout handler, or RPC.
 // Step deletions are best-effort. Use transactional RPCs when a missing ID must abort all writes.
-// Goroutines of one handler may call it concurrently; see Context for the order of concurrent calls.
+// Goroutines of one handler may call it concurrently; see [Context] for the order of concurrent calls.
+// Changed in 1.45.18: concurrent calls from one handler are safe.
 func (c Channel[T]) Delete(ctx Context, messageID string) error {
 	invocation, ok := ctx.(channelInvocation)
 	if !ok {
@@ -326,7 +328,8 @@ func DefineChannelMapWithOptions[T any](name string, options ...ChannelOption) C
 
 // Publish stages one typed message for instance from the current invocation.
 // It returns an error when ctx is invalid or value cannot be encoded.
-// Goroutines of one handler may call it concurrently; see Context for the order of concurrent publications.
+// Goroutines of one handler may call it concurrently; see [Context] for the order of concurrent publications.
+// Changed in 1.45.18: concurrent calls from one handler are safe.
 func (c ChannelMap[T]) Publish(ctx Context, instance string, value T) error {
 	invocation, ok := ctx.(channelInvocation)
 	if !ok {
@@ -337,7 +340,8 @@ func (c ChannelMap[T]) Publish(ctx Context, instance string, value T) error {
 
 // Delete stages one pending-message deletion from a ChannelMap instance.
 // Step deletions are best-effort. Use transactional RPCs when a missing ID must abort all writes.
-// Goroutines of one handler may call it concurrently; see Context for the order of concurrent calls.
+// Goroutines of one handler may call it concurrently; see [Context] for the order of concurrent calls.
+// Changed in 1.45.18: concurrent calls from one handler are safe.
 func (c ChannelMap[T]) Delete(ctx Context, instance string, messageID string) error {
 	invocation, ok := ctx.(channelInvocation)
 	if !ok {
