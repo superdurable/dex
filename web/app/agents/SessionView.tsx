@@ -67,7 +67,7 @@ export function SessionView({
   flowType: string;
   flowId: string;
   schema: AgentSessionSchema;
-  reloadKey: number;
+  reloadKey: number | bigint;
   workQueuePermissions: readonly string[];
   /** Sets Working as from the controls it blocks, so a phone, which hides the run list, can still act. */
   onChooseWorkingAs?: (permission: string) => void;

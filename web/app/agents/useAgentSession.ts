@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { hydrateBlobs } from '@/lib/blobs';
+import { UnsafeHistoryEventIdError } from '@/lib/historyEventId';
 import { readResponseJSON } from '@/lib/http';
 import { positiveRunAttempt } from '@/lib/timeTravel';
 import type { ActiveStepExecution, FlowState, FlowSummary, KeyValue } from '@/lib/types';
@@ -57,7 +58,7 @@ export function sessionReadSequence(): number {
  * Encrypted values decrypt in this browser through the codec endpoint, and the session reads again when the endpoint
  * changes. Values it cannot decrypt show locked.
  */
-export function useAgentSession(flowId: string, reloadKey: number) {
+export function useAgentSession(flowId: string, reloadKey: number | bigint) {
   const { store } = usePayloadCodec();
   const [slot, setSlot] = useState<HeldSessionSlot>(() => ({ flowId, store, held: nothingHeld() }));
   const [includeChunks, setIncludeChunks] = useState(false);
@@ -135,7 +136,8 @@ async function loadAgentSession(
       previousHistory,
     );
   } catch (error) {
-    if (signal.aborted) throw error;
+    // An unreadable event ID fails the whole read, so the last good history and its cursor stay.
+    if (signal.aborted || error instanceof UnsafeHistoryEventIdError) throw error;
     recentHistory = undefined;
   }
 

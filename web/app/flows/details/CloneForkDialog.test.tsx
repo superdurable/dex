@@ -12,13 +12,14 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PreferencesProvider } from '@/app/providers';
+import { historyPageOf } from '@/lib/historyEventId';
 import type { FlowHistoryEvent, FlowSummary } from '@/lib/types';
 import { sessionTaskQueue } from '../../agents/sessionFork';
 import { CloneForkDialog } from './CloneForkDialog';
 import { FlowStatePanel } from './FlowStatePanel';
 
 const event: FlowHistoryEvent = {
-  eventId: 42,
+  eventId: 42n,
   eventTime: '2026-08-15T12:00:00Z',
   type: 'StepExecuteCompleted',
   payload: { context: { stepExecutionId: 'ChargeOrder-2' } },
@@ -180,7 +181,7 @@ describe('Clone fork from the selected event', () => {
 
     await waitFor(() => expect(onCloneForked).toHaveBeenCalledWith({ flowId: 'order-1-copy', runId: 'copy-run' }));
     expect(onClose).toHaveBeenCalled();
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/flows/clone-fork');
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/flows/clone-fork?historyEventIdFormat=string');
     expect(requestBody(fetchMock)).toEqual({
       sourceFlowId: 'order-1',
       sourceRunId: 'run-1',
@@ -193,6 +194,21 @@ describe('Clone fork from the selected event', () => {
       reason: 'try a fix',
       runAttempt: 1,
     });
+  });
+
+  it('sends an event ID above 2^53 read from a history page unchanged', async () => {
+    const fetchMock = stubCloneFork();
+    const [largeEvent] = historyPageOf(JSON.parse(
+      '{"events":[{"eventId":"9007199254740993","eventTime":null,"type":"StepExecuteCompleted","payload":{}}]}',
+    )).events;
+    renderDialog({ initialEvent: largeEvent });
+
+    expect((screen.getByLabelText('Target') as HTMLInputElement).value).toBe('9007199254740993');
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'try a fix' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Clone fork' }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(requestBody(fetchMock)).toMatchObject({ pointType: 6, eventId: '9007199254740993' });
   });
 
   it('sends a changed task queue and the chosen policies', async () => {

@@ -41,9 +41,9 @@ describe('live Flow state failures', () => {
       closeTime: '2026-08-10T00:05:00Z',
     };
     const events: FlowHistoryEvent[] = [
-      { eventId: 1, eventTime: null, type: 'FlowClosed', payload: { results: ['ancestor-result'] } },
-      { eventId: 2, eventTime: null, type: 'TimeTravelFork', payload: {} },
-      { eventId: 3, eventTime: null, type: 'FlowClosed', payload: { results: ['newest-result'] } },
+      { eventId: 1n, eventTime: null, type: 'FlowClosed', payload: { results: ['ancestor-result'] } },
+      { eventId: 2n, eventTime: null, type: 'TimeTravelFork', payload: {} },
+      { eventId: 3n, eventTime: null, type: 'FlowClosed', payload: { results: ['newest-result'] } },
     ];
     render(<FlowOverview summary={summary} events={events} state={null} />);
     expect(screen.getByRole('heading', { name: 'Close result' })).toBeTruthy();
@@ -64,7 +64,7 @@ describe('live Flow state failures', () => {
       closeTime: null,
     };
     const events: FlowHistoryEvent[] = [{
-      eventId: 1,
+      eventId: 1n,
       eventTime: null,
       type: 'FlowClosed',
       payload: { results: ['ancestor-result'] },
@@ -347,7 +347,7 @@ describe('redesigned Overview', () => {
 
   it('leaves the start-time Flow configuration out of Start input, since Configuration shows current values', () => {
     const started: FlowHistoryEvent = {
-      eventId: 1,
+      eventId: 1n,
       eventTime: '2026-08-10T00:00:00Z',
       type: 'FlowStartedOrContinued',
       payload: {
@@ -471,7 +471,7 @@ describe('decoded Channel values and close failures', () => {
     return renderToStaticMarkup(
       <FlowOverview
         summary={{ ...summary, flowStatus, flowStatusCode: flowStatus === 'Failed' ? 3 : 2 }}
-        events={[{ eventId: 9, eventTime: null, type: 'FlowClosed', payload }]}
+        events={[{ eventId: 9n, eventTime: null, type: 'FlowClosed', payload }]}
         state={null}
       />,
     );

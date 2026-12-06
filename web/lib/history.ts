@@ -7,6 +7,15 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 import {
+  compareHistoryEventIds,
+  HISTORY_EVENT_ID_FORMAT_DECIMAL_TEXT,
+  HISTORY_EVENT_ID_FORMAT_PARAM,
+  historyPageOf,
+  maxHistoryEventId,
+  positiveHistoryEventIdOf,
+  type HistoryEventId,
+} from './historyEventId';
+import {
   isEventIdInRange,
   reportedRetainedHistoryOf,
   type EventIdRange,
@@ -51,7 +60,7 @@ export function persistHistoryPageSize(size: HistoryPageSize) {
 const LATEST_EVENT_ID_HINT_TIMEOUT_MS = 5000;
 
 export interface HistoryPageRequest {
-  startInternalEventId: number;
+  startInternalEventId: HistoryEventId;
   estimatePageSize: number;
   nextPageToken: string;
 }
@@ -65,7 +74,7 @@ export interface HistoryWindow {
   hasOlder: boolean;
   hasNewer: boolean;
   /** The event ID after the newest loaded event. */
-  nextInternalEventId: number;
+  nextInternalEventId: HistoryEventId;
   /** The newest retained-history boundary that a page response reported. */
   reportedRetainedHistory?: ReportedRetainedHistory;
 }
@@ -77,10 +86,13 @@ export function createHistoryPageLoader(flowId: string, runId: string, runAttemp
       runId,
       startInternalEventId: String(startInternalEventId),
       estimatePageSize: String(estimatePageSize),
+      [HISTORY_EVENT_ID_FORMAT_PARAM]: HISTORY_EVENT_ID_FORMAT_DECIMAL_TEXT,
     });
     if (nextPageToken) params.set('nextPageToken', nextPageToken);
     if (runAttempt > 0) params.set(RUN_ATTEMPT_SEARCH_PARAM, String(runAttempt));
-    return readResponseJSON<HistoryPage>(await fetch(webURL(`/api/flows/history?${params}`), { cache: 'no-store' }));
+    return historyPageOf(
+      await readResponseJSON<unknown>(await fetch(webURL(`/api/flows/history?${params}`), { cache: 'no-store' })),
+    );
   };
 }
 
@@ -89,7 +101,7 @@ export function createHistoryPageLoader(flowId: string, runId: string, runAttemp
  *
  * Returns the run's newest event ID, or 0 when the Server does not report it.
  */
-export async function loadLatestEventIdHint(flowId: string, runId: string): Promise<number> {
+export async function loadLatestEventIdHint(flowId: string, runId: string): Promise<HistoryEventId> {
   const params = new URLSearchParams({ flowId, runId, nextInternalEventId: '1' });
   // A Server that long-polls this wait must not delay the history.
   const signal = typeof AbortSignal.timeout === 'function'
@@ -101,17 +113,16 @@ export async function loadLatestEventIdHint(flowId: string, runId: string): Prom
     );
   } catch (hintError) {
     console.warn('Unable to locate the newest history event; reading history from the start.', hintError);
-    return 0;
+    return 0n;
   }
 }
 
 /** Returns the newest event ID a history wait response reports, or 0 when it reports none. */
-export function latestEventIdOfWait(response: unknown): number {
+export function latestEventIdOfWait(response: unknown): HistoryEventId {
   const value = response && typeof response === 'object'
     ? (response as Record<string, unknown>).availableInternalEventId
     : undefined;
-  const eventId = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
-  return typeof eventId === 'number' && Number.isSafeInteger(eventId) && eventId > 0 ? eventId : 0;
+  return positiveHistoryEventIdOf(value) ?? 0n;
 }
 
 /** Reads FlowStart and the oldest retained event after it. */
@@ -119,7 +130,7 @@ export async function loadOldestRetainedEvents(loadPage: HistoryPageLoader): Pro
   events: FlowHistoryEvent[];
   reportedRetainedHistory?: ReportedRetainedHistory;
 }> {
-  const page = await loadPage(historyPageRequest(1, 2));
+  const page = await loadPage(historyPageRequest(1n, 2));
   return {
     events: sortedUniqueEvents(page.events).slice(0, 2),
     reportedRetainedHistory: reportedRetainedHistoryOf(page),
@@ -129,21 +140,21 @@ export async function loadOldestRetainedEvents(loadPage: HistoryPageLoader): Pro
 /** Loads the newest window with one page read when the hint is current; otherwise reads forward. */
 export async function loadNewestHistoryWindow(
   loadPage: HistoryPageLoader,
-  latestEventIdHint: number,
+  latestEventIdHint: HistoryEventId,
   limit = HISTORY_WINDOW_EVENT_LIMIT,
 ): Promise<HistoryWindow> {
-  if (latestEventIdHint <= 0) {
-    return readToNewestWindow(loadPage, await loadPage(historyPageRequest(1, limit)), limit);
+  if (latestEventIdHint <= 0n) {
+    return readToNewestWindow(loadPage, await loadPage(historyPageRequest(1n, limit)), limit);
   }
-  const start = Math.max(1, latestEventIdHint - limit + 1);
+  const start = maxHistoryEventId(1n, latestEventIdHint - BigInt(limit) + 1n);
   const page = await loadPage(historyPageRequest(start, limit));
-  if (page.events.length > 0 || start === 1) return readToNewestWindow(loadPage, page, limit);
+  if (page.events.length > 0 || start === 1n) return readToNewestWindow(loadPage, page, limit);
   // An earlier run attempt's lineage ends before the run's newest event.
   const lastEventId = await findLastEventIdBefore(loadPage, start, limit);
-  if (lastEventId === 0) return readToNewestWindow(loadPage, page, limit);
+  if (lastEventId === 0n) return readToNewestWindow(loadPage, page, limit);
   return readToNewestWindow(
     loadPage,
-    await loadPage(historyPageRequest(Math.max(1, lastEventId - limit + 1), limit)),
+    await loadPage(historyPageRequest(maxHistoryEventId(1n, lastEventId - BigInt(limit) + 1n), limit)),
     limit,
   );
 }
@@ -151,19 +162,19 @@ export async function loadNewestHistoryWindow(
 /** Loads up to `limit` events starting at an event ID. */
 export async function loadHistoryWindowFrom(
   loadPage: HistoryPageLoader,
-  startEventId: number,
+  startEventId: HistoryEventId,
   limit = HISTORY_WINDOW_EVENT_LIMIT,
 ): Promise<HistoryWindow> {
-  const start = Math.max(1, startEventId);
+  const start = maxHistoryEventId(1n, startEventId);
   const page = await loadPage(historyPageRequest(start, limit));
   const sorted = sortedUniqueEvents(page.events);
   const events = sorted.slice(0, limit);
   return {
     events,
-    hasOlder: events.length > 0 ? events[0].eventId > 1 : start > 1,
+    hasOlder: events.length > 0 ? events[0].eventId > 1n : start > 1n,
     hasNewer: Boolean(page.nextPageToken) || sorted.length > limit,
     nextInternalEventId: events.length < sorted.length
-      ? events[events.length - 1].eventId + 1
+      ? events[events.length - 1].eventId + 1n
       : page.nextInternalEventId,
     reportedRetainedHistory: reportedRetainedHistoryOf(page),
   };
@@ -172,11 +183,11 @@ export async function loadHistoryWindowFrom(
 /** Reloads a page by its first and last event IDs, for Back; the oldest page may hold one extra event. */
 export async function loadHistoryWindowBetween(
   loadPage: HistoryPageLoader,
-  firstEventId: number,
-  lastEventId: number,
+  firstEventId: HistoryEventId,
+  lastEventId: HistoryEventId,
   limit = HISTORY_WINDOW_EVENT_LIMIT,
 ): Promise<HistoryWindow> {
-  const read = await readAscendingEvents(loadPage, Math.max(1, firstEventId), limit + 1, lastEventId + 1);
+  const read = await readAscendingEvents(loadPage, maxHistoryEventId(1n, firstEventId), limit + 1, lastEventId + 1n);
   const inBounds = read.events.filter((event) => event.eventId <= lastEventId);
   const events = inBounds.length > 0 ? inBounds : read.events;
   return boundedHistoryWindow(read, events);
@@ -185,10 +196,10 @@ export async function loadHistoryWindowBetween(
 /** Loads a window that holds an event near its middle, for a jump to that event. */
 export async function loadHistoryWindowAround(
   loadPage: HistoryPageLoader,
-  eventId: number,
+  eventId: HistoryEventId,
   limit = HISTORY_WINDOW_EVENT_LIMIT,
 ): Promise<HistoryWindow> {
-  return loadHistoryWindowFrom(loadPage, Math.max(1, eventId - Math.floor(limit / 2)), limit);
+  return loadHistoryWindowFrom(loadPage, maxHistoryEventId(1n, eventId - BigInt(Math.floor(limit / 2))), limit);
 }
 
 /**
@@ -198,31 +209,36 @@ export async function loadHistoryWindowAround(
  */
 export async function loadOlderHistoryWindow(
   loadPage: HistoryPageLoader,
-  beforeEventId: number,
+  beforeEventId: HistoryEventId,
   prunedEventIdRange: EventIdRange | undefined,
   limit = HISTORY_WINDOW_EVENT_LIMIT,
 ): Promise<HistoryWindow> {
-  let start = Math.max(1, beforeEventId - limit);
-  if (isEventIdInRange(prunedEventIdRange, start)) start = 1;
+  let start = maxHistoryEventId(1n, beforeEventId - BigInt(limit));
+  if (isEventIdInRange(prunedEventIdRange, start)) start = 1n;
   let older = await readEventsBefore(loadPage, start, beforeEventId, limit);
-  if (older.events.length === 0 && start > 1) {
+  if (older.events.length === 0 && start > 1n) {
     // Time travel leaves event IDs that the lineage skips.
     const lastEventId = await findLastEventIdBefore(loadPage, start, limit);
-    if (lastEventId > 0) {
+    if (lastEventId > 0n) {
       const reportedRetainedHistory = older.reportedRetainedHistory;
-      older = await readEventsBefore(loadPage, Math.max(1, lastEventId - limit + 1), lastEventId + 1, limit);
+      older = await readEventsBefore(
+        loadPage,
+        maxHistoryEventId(1n, lastEventId - BigInt(limit) + 1n),
+        lastEventId + 1n,
+        limit,
+      );
       older.reportedRetainedHistory ??= reportedRetainedHistory;
     }
   }
-  if (older.events.length === 0 || (older.events.length === 1 && older.events[0].eventId === 1)) {
-    return loadHistoryWindowFrom(loadPage, 1, limit);
+  if (older.events.length === 0 || (older.events.length === 1 && older.events[0].eventId === 1n)) {
+    return loadHistoryWindowFrom(loadPage, 1n, limit);
   }
   const olderEvents = older.events.slice(-limit);
   return {
     events: olderEvents,
-    hasOlder: olderEvents[0].eventId > 1,
+    hasOlder: olderEvents[0].eventId > 1n,
     hasNewer: true,
-    nextInternalEventId: olderEvents[olderEvents.length - 1].eventId + 1,
+    nextInternalEventId: olderEvents[olderEvents.length - 1].eventId + 1n,
     reportedRetainedHistory: older.reportedRetainedHistory,
   };
 }
@@ -234,10 +250,10 @@ export async function loadOlderHistoryWindow(
  */
 export async function loadOldestHistoryWindow(
   loadPage: HistoryPageLoader,
-  beforeEventId: number,
+  beforeEventId: HistoryEventId,
   limit = HISTORY_WINDOW_EVENT_LIMIT,
 ): Promise<HistoryWindow> {
-  const read = await readAscendingEvents(loadPage, 1, limit + 1, beforeEventId);
+  const read = await readAscendingEvents(loadPage, 1n, limit + 1, beforeEventId);
   const beforeStop = read.events.filter((event) => event.eventId < beforeEventId);
   return boundedHistoryWindow(read, beforeStop.length <= 1 ? read.events : beforeStop);
 }
@@ -247,7 +263,7 @@ interface AscendingEventsRead {
   events: FlowHistoryEvent[];
   /** Whether the lineage holds events after the read ones. */
   hasMore: boolean;
-  nextInternalEventId: number;
+  nextInternalEventId: HistoryEventId;
   reportedRetainedHistory?: ReportedRetainedHistory;
 }
 
@@ -258,16 +274,16 @@ interface AscendingEventsRead {
  */
 async function readAscendingEvents(
   loadPage: HistoryPageLoader,
-  startEventId: number,
+  startEventId: HistoryEventId,
   count: number,
-  untilEventId: number,
+  untilEventId: HistoryEventId,
 ): Promise<AscendingEventsRead> {
   const seenPageTokens = new Set<string>();
   let page = await loadPage(historyPageRequest(startEventId, count));
   let loaded = sortedUniqueEvents(page.events);
   let reportedRetainedHistory = reportedRetainedHistoryOf(page);
   // A Server may end a page early, so short pages continue with their token.
-  while (page.nextPageToken && loaded.length < count && (loaded.at(-1)?.eventId ?? 0) < untilEventId) {
+  while (page.nextPageToken && loaded.length < count && (loaded.at(-1)?.eventId ?? 0n) < untilEventId) {
     if (seenPageTokens.has(page.nextPageToken)) {
       throw new Error('History pagination returned a repeated page token');
     }
@@ -281,7 +297,7 @@ async function readAscendingEvents(
   return {
     events,
     hasMore: isTrimmed || Boolean(page.nextPageToken),
-    nextInternalEventId: isTrimmed ? events[events.length - 1].eventId + 1 : page.nextInternalEventId,
+    nextInternalEventId: isTrimmed ? events[events.length - 1].eventId + 1n : page.nextInternalEventId,
     reportedRetainedHistory,
   };
 }
@@ -291,9 +307,9 @@ function boundedHistoryWindow(read: AscendingEventsRead, events: FlowHistoryEven
   const isClipped = events.length < read.events.length;
   return {
     events,
-    hasOlder: events.length > 0 && events[0].eventId > 1,
+    hasOlder: events.length > 0 && events[0].eventId > 1n,
     hasNewer: isClipped || read.hasMore,
-    nextInternalEventId: isClipped ? events[events.length - 1].eventId + 1 : read.nextInternalEventId,
+    nextInternalEventId: isClipped ? events[events.length - 1].eventId + 1n : read.nextInternalEventId,
     reportedRetainedHistory: read.reportedRetainedHistory,
   };
 }
@@ -307,7 +323,7 @@ export function withFlowStartOnOldestRetainedPage(
   const firstEventId = page.events[0]?.eventId;
   if (
     !page.hasOlder
-    || flowStart?.eventId !== 1
+    || flowStart?.eventId !== 1n
     || oldestRetainedEvent === undefined
     || firstEventId !== oldestRetainedEvent.eventId
   ) return page;
@@ -320,7 +336,7 @@ export interface TimelinePagePosition {
   pageNumber: number | null;
   pageCount: number;
   /** The newest event ID of the oldest page. */
-  oldestPageLastEventId: number;
+  oldestPageLastEventId: HistoryEventId;
 }
 
 /**
@@ -352,11 +368,11 @@ export function timelinePagePositionOf(
 
 /** Returns the event ID range of each page that Older page reaches, newest first. */
 function nextPageRangesFromNewest(
-  newestEventIds: number[],
+  newestEventIds: HistoryEventId[],
   prunedEventIdRange: EventIdRange | undefined,
   limit: number,
 ): EventIdRange[] {
-  const hasRetainedEventIdIn = (low: number, high: number) => (
+  const hasRetainedEventIdIn = (low: HistoryEventId, high: HistoryEventId) => (
     low <= high
     && !(prunedEventIdRange !== undefined
       && prunedEventIdRange.firstEventId <= low
@@ -366,24 +382,27 @@ function nextPageRangesFromNewest(
   let firstEventId = newestEventIds[0];
   let lastEventId = newestEventIds[newestEventIds.length - 1];
   for (;;) {
-    if (firstEventId > 1 && !hasRetainedEventIdIn(2, firstEventId - 1)) firstEventId = 1;
+    if (firstEventId > 1n && !hasRetainedEventIdIn(2n, firstEventId - 1n)) firstEventId = 1n;
     pageRanges.push({ firstEventId, lastEventId });
-    if (firstEventId === 1) return pageRanges;
-    lastEventId = firstEventId - 1;
-    const start = Math.max(1, firstEventId - limit);
-    firstEventId = isEventIdInRange(prunedEventIdRange, start) ? 1 : start;
+    if (firstEventId === 1n) return pageRanges;
+    lastEventId = firstEventId - 1n;
+    const start = maxHistoryEventId(1n, firstEventId - BigInt(limit));
+    firstEventId = isEventIdInRange(prunedEventIdRange, start) ? 1n : start;
   }
 }
 
 /** Whether ascending event IDs skip only the pruned range. */
-function hasContiguousRetainedEventIds(eventIds: number[], prunedEventIdRange: EventIdRange | undefined): boolean {
+function hasContiguousRetainedEventIds(
+  eventIds: HistoryEventId[],
+  prunedEventIdRange: EventIdRange | undefined,
+): boolean {
   return eventIds.every((eventId, index) => {
     if (index === 0) return true;
     const previousEventId = eventIds[index - 1];
-    return eventId === previousEventId + 1
+    return eventId === previousEventId + 1n
       || (prunedEventIdRange !== undefined
-        && previousEventId + 1 === prunedEventIdRange.firstEventId
-        && eventId === prunedEventIdRange.lastEventId + 1);
+        && previousEventId + 1n === prunedEventIdRange.firstEventId
+        && eventId === prunedEventIdRange.lastEventId + 1n);
   });
 }
 
@@ -391,10 +410,10 @@ function hasContiguousRetainedEventIds(eventIds: number[], prunedEventIdRange: E
 export async function appendToNewestHistoryWindow(
   loadPage: HistoryPageLoader,
   newestWindow: HistoryWindow,
-  latestEventIdHint: number,
+  latestEventIdHint: HistoryEventId,
   limit = HISTORY_WINDOW_EVENT_LIMIT,
 ): Promise<HistoryWindow> {
-  if (latestEventIdHint >= newestWindow.nextInternalEventId + limit) {
+  if (latestEventIdHint >= newestWindow.nextInternalEventId + BigInt(limit)) {
     return loadNewestHistoryWindow(loadPage, latestEventIdHint, limit);
   }
   const page = await loadPage(historyPageRequest(newestWindow.nextInternalEventId, limit));
@@ -402,9 +421,9 @@ export async function appendToNewestHistoryWindow(
   const events = sortedUniqueEvents([...newestWindow.events, ...page.events]).slice(-limit);
   return {
     events,
-    hasOlder: events.length > 0 && events[0].eventId > 1,
+    hasOlder: events.length > 0 && events[0].eventId > 1n,
     hasNewer: false,
-    nextInternalEventId: Math.max(newestWindow.nextInternalEventId, page.nextInternalEventId),
+    nextInternalEventId: maxHistoryEventId(newestWindow.nextInternalEventId, page.nextInternalEventId),
     reportedRetainedHistory: reportedRetainedHistoryOf(page) ?? newestWindow.reportedRetainedHistory,
   };
 }
@@ -419,7 +438,7 @@ export function withFlowStart(
 }
 
 function historyPageRequest(
-  startInternalEventId: number,
+  startInternalEventId: HistoryEventId,
   estimatePageSize: number,
   nextPageToken = '',
 ): HistoryPageRequest {
@@ -447,7 +466,7 @@ async function readToNewestWindow(
   }
   return {
     events,
-    hasOlder: events.length > 0 && events[0].eventId > 1,
+    hasOlder: events.length > 0 && events[0].eventId > 1n,
     hasNewer: false,
     nextInternalEventId: page.nextInternalEventId,
     reportedRetainedHistory,
@@ -457,8 +476,8 @@ async function readToNewestWindow(
 /** Reads events in [startEventId, beforeEventId), following page tokens until a read reaches the end. */
 async function readEventsBefore(
   loadPage: HistoryPageLoader,
-  startEventId: number,
-  beforeEventId: number,
+  startEventId: HistoryEventId,
+  beforeEventId: HistoryEventId,
   limit: number,
 ): Promise<{ events: FlowHistoryEvent[]; reportedRetainedHistory?: ReportedRetainedHistory }> {
   const seenPageTokens = new Set<string>();
@@ -484,24 +503,24 @@ async function readEventsBefore(
  */
 async function findLastEventIdBefore(
   loadPage: HistoryPageLoader,
-  upperEventId: number,
+  upperEventId: HistoryEventId,
   initialDistance: number,
-): Promise<number> {
-  const firstEventIdFrom = async (startEventId: number) => (
+): Promise<HistoryEventId> {
+  const firstEventIdFrom = async (startEventId: HistoryEventId) => (
     (await loadPage(historyPageRequest(startEventId, 1))).events[0]?.eventId
   );
   // Invariant: no lineage event lies in [high, upperEventId).
   let high = upperEventId;
-  let low = 0;
-  for (let distance = Math.max(1, initialDistance); low === 0; distance *= 2) {
-    if (high <= 1) return 0;
-    const start = Math.max(1, high - distance);
+  let low = 0n;
+  for (let distance = BigInt(Math.max(1, initialDistance)); low === 0n; distance *= 2n) {
+    if (high <= 1n) return 0n;
+    const start = maxHistoryEventId(1n, high - distance);
     const eventId = await firstEventIdFrom(start);
     if (eventId !== undefined && eventId < high) low = eventId;
     else high = start;
   }
-  while (high - low > 1) {
-    const middle = Math.floor((low + high) / 2);
+  while (high - low > 1n) {
+    const middle = (low + high) / 2n;
     const eventId = await firstEventIdFrom(middle);
     if (eventId !== undefined && eventId < high) low = eventId;
     else high = middle;
@@ -511,5 +530,5 @@ async function findLastEventIdBefore(
 
 function sortedUniqueEvents(events: FlowHistoryEvent[]): FlowHistoryEvent[] {
   return [...new Map(events.map((event) => [event.eventId, event])).values()]
-    .sort((left, right) => left.eventId - right.eventId);
+    .sort((left, right) => compareHistoryEventIds(left.eventId, right.eventId));
 }

@@ -26,7 +26,7 @@ const completedNode: StepGraphNode = {
   label: 'ChargeCard',
   kind: 'step',
   status: 'Completed',
-  execute: { eventId: 3, eventTime: null, type: 'StepExecuteCompleted', payload: {} },
+  execute: { eventId: 3n, eventTime: null, type: 'StepExecuteCompleted', payload: {} },
 };
 
 describe('Execution graph Step node', () => {
@@ -50,7 +50,7 @@ describe('Execution graph Step node', () => {
     const node: StepGraphNode = {
       ...completedNode,
       waitFor: {
-        eventId: 2,
+        eventId: 2n,
         eventTime: null,
         type: 'StepWaitForCompleted',
         payload: {
@@ -74,7 +74,7 @@ function waitingOnChannels(names: string[]): StepGraphNode {
   return {
     ...completedNode,
     waitFor: {
-      eventId: 2,
+      eventId: 2n,
       eventTime: null,
       type: 'StepWaitForCompleted',
       payload: {
@@ -153,7 +153,7 @@ describe('Folded Graph newest-part framing', () => {
 function nodeWithDecision(stepDecision: unknown): StepGraphNode {
   return {
     ...completedNode,
-    execute: { eventId: 3, eventTime: null, type: 'StepExecuteCompleted', payload: { output: { stepDecision } } },
+    execute: { eventId: 3n, eventTime: null, type: 'StepExecuteCompleted', payload: { output: { stepDecision } } },
   };
 }
 
@@ -274,7 +274,7 @@ describe('Execution graph Execute decision', () => {
     expect(graphNodeDimensions(withChannels).height).toBeGreaterThan(baseHeight);
     const withWaitFor: StepGraphNode = {
       ...withChannels,
-      waitFor: { eventId: 2, eventTime: null, type: 'StepWaitForCompleted', payload: {} },
+      waitFor: { eventId: 2n, eventTime: null, type: 'StepWaitForCompleted', payload: {} },
     };
     expect(graphNodeDimensions(withWaitFor).height).toBe(graphNodeDimensions({ ...completedNode, waitFor: withWaitFor.waitFor }).height);
   });
@@ -285,7 +285,7 @@ describe('Execution graph Execute decision', () => {
       label: 'AwaitApproval',
       kind: 'step',
       status: 'Waiting',
-      waitFor: { eventId: 2, eventTime: null, type: 'StepWaitForCompleted', payload: {} },
+      waitFor: { eventId: 2n, eventTime: null, type: 'StepWaitForCompleted', payload: {} },
       active: { phase: 'Waiting' } as StepGraphNode['active'],
     };
     render(<StepNodeLabel node={node} onSelect={vi.fn()} />);
@@ -299,7 +299,7 @@ describe('Execution graph Execute decision', () => {
       ...completedNode,
       status: 'Failed',
       execute: {
-        eventId: 3,
+        eventId: 3n,
         eventTime: null,
         type: 'StepExecuteFailed',
         payload: { output: { stepDecision: { nextSteps: [{ stepType: 'Recover' }] } } },
@@ -317,7 +317,7 @@ describe('Execution graph Execute decision', () => {
       label: 'ChargeCard',
       kind: 'step',
       status: 'Active',
-      waitFor: { eventId: 2, eventTime: null, type: 'StepWaitForCompleted', payload: {} },
+      waitFor: { eventId: 2n, eventTime: null, type: 'StepWaitForCompleted', payload: {} },
       active: { phase: 'Active' } as StepGraphNode['active'],
     };
     render(<StepNodeLabel node={node} onSelect={vi.fn()} />);
@@ -330,7 +330,7 @@ describe('Execution graph Execute decision', () => {
     const node: StepGraphNode = {
       ...nodeWithDecision({ closeDecision: { closeDecisionType: 2 } }),
       status: 'Pending',
-      pendingExecute: { eventId: 4, eventTime: null, type: 'StepExecutePending', payload: {} },
+      pendingExecute: { eventId: 4n, eventTime: null, type: 'StepExecutePending', payload: {} },
     };
     render(<StepNodeLabel node={node} onSelect={vi.fn()} />);
     const execute = screen.getByRole('button', { name: 'Execute Pending' });
@@ -348,9 +348,9 @@ describe('Execution graph method selection', () => {
   it('marks the method that recorded the selected event', () => {
     const node: StepGraphNode = {
       ...completedNode,
-      waitFor: { eventId: 2, eventTime: null, type: 'StepWaitForCompleted', payload: {} },
+      waitFor: { eventId: 2n, eventTime: null, type: 'StepWaitForCompleted', payload: {} },
     };
-    const { rerender } = render(<StepNodeLabel node={node} onSelect={vi.fn()} selectedEventId={2} />);
+    const { rerender } = render(<StepNodeLabel node={node} onSelect={vi.fn()} selectedEventId={2n} />);
     const waitFor = screen.getByRole('button', { name: /^WaitFor/ });
     const execute = screen.getByRole('button', { name: 'Execute Completed' });
     expect(waitFor.className).toContain('is-selected');
@@ -358,7 +358,7 @@ describe('Execution graph method selection', () => {
     expect(execute.getAttribute('aria-pressed')).toBe('false');
 
     // Selecting from elsewhere, such as Timeline, moves the selected state.
-    rerender(<StepNodeLabel node={node} onSelect={vi.fn()} selectedEventId={3} />);
+    rerender(<StepNodeLabel node={node} onSelect={vi.fn()} selectedEventId={3n} />);
     expect(screen.getByRole('button', { name: 'Execute Completed' }).className).toContain('is-selected');
     expect(screen.getByRole('button', { name: /^WaitFor/ }).getAttribute('aria-pressed')).toBe('false');
   });
@@ -372,7 +372,7 @@ describe('selected event panel', () => {
       setItem: (key: string, value: string) => { values.set(key, value); },
       removeItem: (key: string) => { values.delete(key); },
     });
-    const event = { eventId: 7, eventTime: '2026-10-24T17:00:01Z', type: 'StepExecuteCompleted' as const, payload: {} };
+    const event = { eventId: 7n, eventTime: '2026-10-24T17:00:01Z', type: 'StepExecuteCompleted' as const, payload: {} };
     render(
       <MemoryRouter>
         <PreferencesProvider>
@@ -395,7 +395,7 @@ describe('selected event panel header', () => {
       setItem: (key: string, value: string) => { values.set(key, value); },
       removeItem: (key: string) => { values.delete(key); },
     });
-    const event = { eventId: 9, eventTime: '2026-10-24T17:02:05Z', type: 'StepExecuteCompleted' as const, payload: {} };
+    const event = { eventId: 9n, eventTime: '2026-10-24T17:02:05Z', type: 'StepExecuteCompleted' as const, payload: {} };
     render(
       <MemoryRouter>
         <PreferencesProvider>

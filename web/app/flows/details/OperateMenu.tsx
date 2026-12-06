@@ -8,6 +8,7 @@
 
 import { useId } from 'react';
 import { ChevronDown, History, Split, Square, type LucideIcon } from 'lucide-react';
+import type { HistoryEventId } from '@/lib/historyEventId';
 import { usePopover } from '../../components/frame/usePopover';
 
 interface OperateAction {
@@ -39,7 +40,7 @@ export function OperateMenu({
   /** Set on a failed run: time travel prefilled at the failed event. */
   onTimeTravelFromFailure?: () => void;
   /** The failed event's ID, named on the main button. */
-  failedEventId?: number;
+  failedEventId?: HistoryEventId;
 }) {
   const { isOpen, setIsOpen, rootRef } = usePopover<HTMLDivElement>();
   const menuId = useId();

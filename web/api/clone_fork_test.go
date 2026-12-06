@@ -122,6 +122,157 @@ func TestTimeTravelRejectsAnEventIDPointWithoutAnEventID(t *testing.T) {
 	}
 }
 
+// historyEventIDsTestClient serves one history page whose event ID exceeds 2^53.
+type historyEventIDsTestClient struct {
+	runHistoryOperationsTestClient
+	historyRequests []*dexpb.GetHistoryEventsRequest
+}
+
+func (c *historyEventIDsTestClient) GetHistoryEvents(
+	_ context.Context,
+	request *dexpb.GetHistoryEventsRequest,
+	_ ...grpc.CallOption,
+) (*dexpb.GetHistoryEventsResponse, error) {
+	c.historyRequests = append(c.historyRequests, request)
+	return &dexpb.GetHistoryEventsResponse{
+		Events: []*dexpb.FlowHistoryEvent{{
+			EventId: 9007199254740993,
+			Payload: &dexpb.FlowHistoryEvent_StepExecuteCompleted{StepExecuteCompleted: &dexpb.StepExecuteCompletedEvent{
+				Context: &dexpb.StepMethodEventContext{StepExecutionId: "ReviewStep-1", FromEventId: 9007199254740991},
+			}},
+		}},
+		NextInternalEventId: 9007199254740994,
+		PrunedEventIdRange:  &dexpb.HistoryEventIDRange{StartEventId: 2, EndEventId: 9007199254740992},
+	}, nil
+}
+
+// numericCloneForkFlowResponse is the Clone fork response as a client that reads int64 numbers decodes it.
+type numericCloneForkFlowResponse struct {
+	FlowID           string `json:"flowId"`
+	RunID            string `json:"runId"`
+	SourceRunID      string `json:"sourceRunId"`
+	SourceRunAttempt int32  `json:"sourceRunAttempt"`
+	SourceEventID    int64  `json:"sourceEventId"`
+}
+
+func serveHistoryEventIDsTestPage(t *testing.T, client *historyEventIDsTestClient, query string) *httptest.ResponseRecorder {
+	t.Helper()
+	mux := http.NewServeMux()
+	RegisterHandlers(mux, client)
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet,
+		"/api/flows/history?flowId=order-1&runId=run-1&startInternalEventId=9007199254740993"+query, nil))
+	return response
+}
+
+func TestHistoryEventIDsStayJSONNumbersUnlessTheRequestSelectsDecimalText(t *testing.T) {
+	client := &historyEventIDsTestClient{}
+	for _, query := range []string{"", "&historyEventIdFormat=number"} {
+		response := serveHistoryEventIDsTestPage(t, client, query)
+		if response.Code != http.StatusOK {
+			t.Fatalf("history%s status = %d body=%q", query, response.Code, response.Body.String())
+		}
+		for _, want := range []string{
+			`"eventId":9007199254740993`,
+			`"nextInternalEventId":9007199254740994`,
+			`"startEventId":2`,
+			`"endEventId":9007199254740992`,
+		} {
+			if !strings.Contains(response.Body.String(), want) {
+				t.Fatalf("history%s body lacks %s: %s", query, want, response.Body.String())
+			}
+		}
+		// Existing Go clients decode the default response into int64 fields.
+		var page struct {
+			Events []struct {
+				EventID int64 `json:"eventId"`
+			} `json:"events"`
+			NextInternalEventID int64 `json:"nextInternalEventId"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		if page.Events[0].EventID != 9007199254740993 || page.NextInternalEventID != 9007199254740994 {
+			t.Fatalf("decoded history%s = %+v", query, page)
+		}
+	}
+
+	cloneForkResponse := performRunHistoryOperation(&client.runHistoryOperationsTestClient, "/api/flows/clone-fork",
+		`{"sourceFlowId":"order-1","flowId":"order-1-fork","pointType":6,"eventId":12,"reason":"branch"}`)
+	if !strings.Contains(cloneForkResponse.Body.String(), `"sourceEventId":12`) {
+		t.Fatalf("clone fork body = %s", cloneForkResponse.Body.String())
+	}
+}
+
+func TestHistoryEventIDFormatRejectsAnUnknownOrEmptyValueWithoutCallingTheServer(t *testing.T) {
+	for _, format := range []string{"text", ""} {
+		historyClient := &historyEventIDsTestClient{}
+		response := serveHistoryEventIDsTestPage(t, historyClient, "&historyEventIdFormat="+format)
+		if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "historyEventIdFormat") {
+			t.Fatalf("history format %q status = %d body=%q", format, response.Code, response.Body.String())
+		}
+		if len(historyClient.historyRequests) != 0 {
+			t.Fatalf("history format %q reached the server: %+v", format, historyClient.historyRequests)
+		}
+		cloneForkClient := &runHistoryOperationsTestClient{}
+		cloneForkResponse := performRunHistoryOperation(cloneForkClient,
+			"/api/flows/clone-fork?historyEventIdFormat="+format,
+			`{"sourceFlowId":"order-1","flowId":"order-1-fork","pointType":1,"reason":"branch"}`)
+		if cloneForkResponse.Code != http.StatusBadRequest || len(cloneForkClient.cloneForkRequests) != 0 {
+			t.Fatalf("clone fork format %q status = %d body=%q requests=%+v",
+				format, cloneForkResponse.Code, cloneForkResponse.Body.String(), cloneForkClient.cloneForkRequests)
+		}
+	}
+}
+
+func TestHistoryEventIDAboveTwoToThe53RoundTripsIntoTimeTravelAndCloneFork(t *testing.T) {
+	client := &historyEventIDsTestClient{}
+	historyResponse := serveHistoryEventIDsTestPage(t, client, "&historyEventIdFormat=string")
+	if historyResponse.Code != http.StatusOK {
+		t.Fatalf("history status = %d body=%q", historyResponse.Code, historyResponse.Body.String())
+	}
+	if got := client.historyRequests[0].GetStartInternalEventId(); got != 9007199254740993 {
+		t.Fatalf("startInternalEventId = %d", got)
+	}
+	body := historyResponse.Body.String()
+	for _, want := range []string{
+		`"eventId":"9007199254740993"`,
+		`"nextInternalEventId":"9007199254740994"`,
+		`"startEventId":"2"`,
+		`"endEventId":"9007199254740992"`,
+		`"fromEventId":"9007199254740991"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("history body lacks %s: %s", want, body)
+		}
+	}
+
+	// The browser sends back the event ID text it read.
+	var page struct {
+		Events []struct {
+			EventID json.RawMessage `json:"eventId"`
+		} `json:"events"`
+	}
+	if err := json.Unmarshal(historyResponse.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	eventIDJSON := string(page.Events[0].EventID)
+	timeTravelResponse := performRunHistoryOperation(&client.runHistoryOperationsTestClient, "/api/flows/time-travel",
+		`{"flowId":"order-1","runId":"run-1","timeTravelType":6,"eventId":`+eventIDJSON+`,"reason":"replay"}`)
+	if timeTravelResponse.Code != http.StatusOK || client.resetRequests[0].GetEventId() != 9007199254740993 {
+		t.Fatalf("time travel status = %d requests = %+v", timeTravelResponse.Code, client.resetRequests)
+	}
+	cloneForkResponse := performRunHistoryOperation(&client.runHistoryOperationsTestClient,
+		"/api/flows/clone-fork?historyEventIdFormat=string",
+		`{"sourceFlowId":"order-1","flowId":"order-1-fork","pointType":6,"eventId":`+eventIDJSON+`,"reason":"branch"}`)
+	if cloneForkResponse.Code != http.StatusOK || client.cloneForkRequests[0].GetEventId() != 9007199254740993 {
+		t.Fatalf("clone fork status = %d requests = %+v", cloneForkResponse.Code, client.cloneForkRequests)
+	}
+	if !strings.Contains(cloneForkResponse.Body.String(), `"sourceEventId":"12"`) {
+		t.Fatalf("clone fork body = %s", cloneForkResponse.Body.String())
+	}
+}
+
 func TestCloneForkSendsTheEventPointAndOptions(t *testing.T) {
 	client := &runHistoryOperationsTestClient{}
 	response := performRunHistoryOperation(client, "/api/flows/clone-fork", `{
@@ -146,11 +297,11 @@ func TestCloneForkSendsTheEventPointAndOptions(t *testing.T) {
 	if !workerTarget.GetIsPullMode() || workerTarget.GetTaskQueue() != "fork-queue" {
 		t.Fatalf("worker target override = %+v", workerTarget)
 	}
-	var result cloneForkFlowResponse
+	var result numericCloneForkFlowResponse
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	if result != (cloneForkFlowResponse{
+	if result != (numericCloneForkFlowResponse{
 		FlowID: "order-1-fork", RunID: "new-run", SourceRunID: "run-1", SourceRunAttempt: 1, SourceEventID: 12,
 	}) {
 		t.Fatalf("clone fork result = %+v", result)

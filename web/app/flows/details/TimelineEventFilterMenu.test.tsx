@@ -39,7 +39,7 @@ afterEach(() => {
 
 function step(eventId: number, type: FlowHistoryEvent['type'], stepType: string): FlowHistoryEvent {
   return {
-    eventId,
+    eventId: BigInt(eventId),
     eventTime: `2026-11-17T10:00:0${eventId}Z`,
     type,
     payload: { context: { stepType, stepExecutionId: `${stepType}-${eventId}` } },
@@ -47,11 +47,11 @@ function step(eventId: number, type: FlowHistoryEvent['type'], stepType: string)
 }
 
 function rpc(eventId: number, rpcName: string): FlowHistoryEvent {
-  return { eventId, eventTime: `2026-11-17T10:00:0${eventId}Z`, type: 'RpcExecutionCompleted', payload: { rpcName } };
+  return { eventId: BigInt(eventId), eventTime: `2026-11-17T10:00:0${eventId}Z`, type: 'RpcExecutionCompleted', payload: { rpcName } };
 }
 
 const pageEvents: FlowHistoryEvent[] = [
-  { eventId: 1, eventTime: '2026-11-17T10:00:01Z', type: 'FlowStartedOrContinued', payload: {} },
+  { eventId: 1n, eventTime: '2026-11-17T10:00:01Z', type: 'FlowStartedOrContinued', payload: {} },
   step(2, 'StepWaitForCompleted', 'Charge'),
   step(3, 'StepExecuteCompleted', 'Charge'),
   rpc(4, 'getStatus'),
@@ -71,7 +71,7 @@ function Harness({
   events?: FlowHistoryEvent[];
 }) {
   const [selected, setSelected] = useState<FlowHistoryEvent | null>(
-    events.find((event) => event.eventId === initialEventId) ?? null,
+    events.find((event) => Number(event.eventId) === initialEventId) ?? null,
   );
   return <HorizontalTimeline events={events} flowType={flowType} onSelectEvent={setSelected} selectedEvent={selected} />;
 }
@@ -286,7 +286,7 @@ describe('Timeline event filter on a long page', () => {
       [timelineLabelModeStorageKey]: 'tidy',
     }));
     const page = realisticPage(200, () => false).map((event) => (
-      event.eventId === 150 ? { ...rpc(150, 'reconcileEverythingNow'), eventTime: event.eventTime } : event
+      event.eventId === 150n ?{ ...rpc(150, 'reconcileEverythingNow'), eventTime: event.eventTime } : event
     ));
     render(<Harness events={page} />);
     const slotWidth = () => screen.getByRole('listbox', { name: 'Timeline events, oldest on the left' }).style.getPropertyValue('--htl-slot-width');

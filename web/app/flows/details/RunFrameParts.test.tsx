@@ -46,7 +46,7 @@ describe('Operate', () => {
 });
 
 function event(eventId: number, type: FlowHistoryEvent['type'], payload: Record<string, unknown> = {}): FlowHistoryEvent {
-  return { eventId, eventTime: null, type, payload };
+  return { eventId: BigInt(eventId), eventTime: null, type, payload };
 }
 
 describe('run failure line', () => {
@@ -55,11 +55,11 @@ describe('run failure line', () => {
       event(5, 'StepExecuteCompleted'),
       event(6, 'StepExecuteFailed'),
       event(7, 'FlowClosed', { errorMessage: ' card declined ' }),
-    ])).toEqual({ message: 'card declined', eventId: 6 });
+    ])).toEqual({ message: 'card declined', eventId: 6n });
   });
 
   it('points at FlowClosed when no Step failed, and says nothing without an error', () => {
-    expect(runFailureOf([event(3, 'FlowClosed', { errorMessage: 'timed out' })])).toEqual({ message: 'timed out', eventId: 3 });
+    expect(runFailureOf([event(3, 'FlowClosed', { errorMessage: 'timed out' })])).toEqual({ message: 'timed out', eventId: 3n });
     expect(runFailureOf([event(3, 'FlowClosed', {})])).toBeNull();
     expect(runFailureOf([event(3, 'StepExecuteFailed')])).toBeNull();
   });
@@ -79,7 +79,7 @@ describe('run state line', () => {
       event(9, 'StepWaitForCompleted', { context: { stepType: 'AwaitNextWindow' } }),
       event(4, 'StepExecuteCompleted', { context: { stepType: 'SyncBatch' } }),
     ];
-    expect(runStateOf(events, true)).toEqual({ isOpen: true, title: 'Waiting for conditions', stepType: 'AwaitNextWindow', eventId: 9 });
+    expect(runStateOf(events, true)).toEqual({ isOpen: true, title: 'Waiting for conditions', stepType: 'AwaitNextWindow', eventId: 9n });
     expect(runStateOf([], false)).toBeNull();
   });
 
@@ -106,7 +106,7 @@ describe('run state line', () => {
 
   it('says in a few words what the run does now, for the end of the Timeline lane', () => {
     const firesAtMs = Date.parse('2026-01-03T06:00:00Z');
-    const waiting = { isOpen: true, title: 'Waiting for conditions', stepType: 'AwaitNextWindow', eventId: 9, timer: { conditionId: 'next-sync-window', firesAtMs } };
+    const waiting = { isOpen: true, title: 'Waiting for conditions', stepType: 'AwaitNextWindow', eventId: 9n, timer: { conditionId: 'next-sync-window', firesAtMs } };
     expect(runStateShortLabel(waiting, Date.parse('2026-01-01T00:00:00Z'))).toBe('Now · waiting · fires in 2d 6h');
     expect(runStateShortLabel(waiting, firesAtMs + 1)).toBe('Now · waiting · timer due');
     expect(runStateShortLabel({ ...waiting, timer: undefined, title: 'Execute running' }, 0)).toBe('Now · execute running');

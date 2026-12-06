@@ -32,8 +32,8 @@ function stubHistoryFetch(eventCount: number) {
   return server;
 }
 
-function pageBounds(events: Array<{ eventId: number }> | undefined): [number, number] | undefined {
-  return events && [events[0].eventId, events[events.length - 1].eventId];
+function pageBounds(events: Array<{ eventId: bigint }> | undefined): [number, number] | undefined {
+  return events && [Number(events[0].eventId), Number(events[events.length - 1].eventId)];
 }
 
 describe('useRunHistory', () => {
@@ -43,11 +43,11 @@ describe('useRunHistory', () => {
     await act(() => result.current.loadNewest(0));
     expect(pageBounds(result.current.timelineWindow?.events)).toEqual([2501, 3500]);
 
-    await act(() => result.current.showOldest(501));
+    await act(() => result.current.showOldest(501n));
     expect(pageBounds(result.current.timelineWindow?.events)).toEqual([1, 500]);
 
     await act(async () => {
-      expect((await result.current.jumpToEvent(2000, null)).kind).toBe('loaded');
+      expect((await result.current.jumpToEvent(2000n, null)).kind).toBe('loaded');
     });
     expect(pageBounds(result.current.timelineWindow?.events)).toEqual([1500, 2499]);
 

@@ -9,6 +9,7 @@
 // Test support: an in-memory history reader with server-zd paging semantics.
 
 import type { HistoryPageLoader, HistoryPageRequest } from './history';
+import { historyEventIdJSONReplacer, maxHistoryEventId, type HistoryEventId } from './historyEventId';
 import type { FlowHistoryEvent, HistoryPage } from './types';
 
 export interface HistoryTestServer {
@@ -18,7 +19,7 @@ export interface HistoryTestServer {
   loadPage: HistoryPageLoader;
   /** Extra response fields, such as a retained-history boundary. */
   responseFields: Record<string, unknown>;
-  latestEventId: () => number;
+  latestEventId: () => HistoryEventId;
 }
 
 export function historyTestServer(events: FlowHistoryEvent[]): HistoryTestServer {
@@ -26,7 +27,7 @@ export function historyTestServer(events: FlowHistoryEvent[]): HistoryTestServer
     events,
     requests: [],
     responseFields: {},
-    latestEventId: () => server.events.at(-1)?.eventId ?? 0,
+    latestEventId: () => server.events.at(-1)?.eventId ?? 0n,
     loadPage: async (request) => {
       server.requests.push(request);
       return readHistoryPage(server, request);
@@ -35,21 +36,26 @@ export function historyTestServer(events: FlowHistoryEvent[]): HistoryTestServer
   return server;
 }
 
-/** Answers a Dex Web history request URL the way `/api/flows/history` does. */
-export function historyTestServerResponse(server: HistoryTestServer, url: URL): HistoryPage {
+/** Answers a Dex Web history request URL with the JSON body `/api/flows/history` sends. */
+export function historyTestServerResponse(server: HistoryTestServer, url: URL): unknown {
   const request: HistoryPageRequest = {
-    startInternalEventId: Number(url.searchParams.get('startInternalEventId') ?? '0'),
+    startInternalEventId: BigInt(url.searchParams.get('startInternalEventId') ?? '0'),
     estimatePageSize: Number(url.searchParams.get('estimatePageSize') ?? '100'),
     nextPageToken: url.searchParams.get('nextPageToken') ?? '',
   };
   server.requests.push(request);
-  return readHistoryPage(server, request);
+  return historyPageResponseJSON(readHistoryPage(server, request));
+}
+
+/** Returns a page as the Web API sends it: int64 event IDs as decimal text. */
+export function historyPageResponseJSON(page: HistoryPage): unknown {
+  return JSON.parse(JSON.stringify(page, historyEventIdJSONReplacer));
 }
 
 /** Builds FlowStart plus Step executions whose WaitFor and Execute events follow each other. */
 export function sequentialStepHistory(eventCount: number, startTime = Date.parse('2026-10-24T17:00:00Z')): FlowHistoryEvent[] {
   const events: FlowHistoryEvent[] = [{
-    eventId: 1,
+    eventId: 1n,
     eventTime: new Date(startTime).toISOString(),
     type: 'FlowStartedOrContinued',
     payload: { initialStart: { startStepType: 'Step' } },
@@ -82,7 +88,7 @@ export function stepEvent(
   startTime = Date.parse('2026-10-24T17:00:00Z'),
 ): FlowHistoryEvent {
   return {
-    eventId,
+    eventId: BigInt(eventId),
     eventTime: new Date(startTime + eventId * 1000).toISOString(),
     type,
     payload: { context },
@@ -91,8 +97,8 @@ export function stepEvent(
 }
 
 function readHistoryPage(server: HistoryTestServer, request: HistoryPageRequest): HistoryPage {
-  let firstEventId = Math.max(1, request.startInternalEventId);
-  if (request.nextPageToken) firstEventId = Math.max(firstEventId, Number(request.nextPageToken) + 1);
+  let firstEventId = maxHistoryEventId(1n, request.startInternalEventId);
+  if (request.nextPageToken) firstEventId = maxHistoryEventId(firstEventId, BigInt(request.nextPageToken) + 1n);
   const size = request.estimatePageSize > 0 ? request.estimatePageSize : 100;
   const start = firstIndexAtOrAfter(server.events, firstEventId);
   const events = server.events.slice(start, start + size);
@@ -101,11 +107,11 @@ function readHistoryPage(server: HistoryTestServer, request: HistoryPageRequest)
     ...server.responseFields,
     events,
     nextPageToken: hasMore ? String(events[events.length - 1].eventId) : '',
-    nextInternalEventId: events.length > 0 ? events[events.length - 1].eventId + 1 : firstEventId,
+    nextInternalEventId: events.length > 0 ? events[events.length - 1].eventId + 1n : firstEventId,
   } as HistoryPage;
 }
 
-function firstIndexAtOrAfter(events: FlowHistoryEvent[], eventId: number): number {
+function firstIndexAtOrAfter(events: FlowHistoryEvent[], eventId: HistoryEventId): number {
   let low = 0;
   let high = events.length;
   while (low < high) {

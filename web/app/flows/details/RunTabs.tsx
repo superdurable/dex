@@ -8,6 +8,7 @@
 
 import type { CSSProperties } from 'react';
 import { LogIn, LogOut, Pause, PencilRuler, Rows3, Workflow, type LucideIcon } from 'lucide-react';
+import type { HistoryEventId } from '@/lib/historyEventId';
 
 /** One tab of a run page. */
 export interface RunView<T extends string> {
@@ -120,10 +121,10 @@ export function RunInputOutputButtons({
   selectedEventId,
   onShowEvent,
 }: {
-  startEventId: number | null;
-  closeEventId: number | null;
-  selectedEventId: number | null;
-  onShowEvent: (eventId: number) => void;
+  startEventId: HistoryEventId | null;
+  closeEventId: HistoryEventId | null;
+  selectedEventId: HistoryEventId | null;
+  onShowEvent: (eventId: HistoryEventId) => void;
 }) {
   if (startEventId === null && closeEventId === null) return null;
   return (

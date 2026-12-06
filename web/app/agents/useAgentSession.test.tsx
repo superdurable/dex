@@ -140,6 +140,52 @@ describe('useAgentSession codec switches', () => {
   });
 });
 
+describe('useAgentSession history from an older Dex Web server', () => {
+  it('shows the upgrade error for an event ID above 2^53 and keeps the last good history and cursor', async () => {
+    const server = { sendsUnsafeNumber: false };
+    const historyStarts: string[] = [];
+    const flowStart = '{"eventId":"1","eventTime":null,"type":"FlowStartedOrContinued","payload":{}}';
+    vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL) => {
+      const path = String(url);
+      const json = (body: string) => new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (path.includes('/api/flows/summary')) {
+        return json('{"flowId":"session-1","runId":"run-1","flowType":"DemoAgent","flowStatus":"Running","flowStatusCode":1}');
+      }
+      if (path.includes('/api/flows/state')) return json('{"attributes":[],"activeStepExecutions":[],"flowConfig":{}}');
+      if (path.includes('/api/flows/wait')) return json('{"eventAvailable":true,"availableInternalEventId":"1"}');
+      const start = new URL(path, 'http://dex.test').searchParams.get('startInternalEventId') ?? '';
+      historyStarts.push(start);
+      if (start === '2' && server.sendsUnsafeNumber) {
+        return json('{"events":[{"eventId":9007199254740993,"eventTime":null,"type":"StepExecuteCompleted","payload":{}}],'
+          + '"nextPageToken":"","nextInternalEventId":9007199254740994}');
+      }
+      return json(start === '2'
+        ? '{"events":[],"nextPageToken":"","nextInternalEventId":"2"}'
+        : `{"events":[${flowStart}],"nextPageToken":"","nextInternalEventId":"2"}`);
+    }));
+    codecState.store = new PayloadDecodeStore(null);
+    const { result, rerender } = renderHook(({ reloadKey }) => useAgentSession('session-1', reloadKey), {
+      initialProps: { reloadKey: 0 },
+    });
+    await waitFor(() => expect(result.current.held.value?.hasHistory).toBe(true));
+
+    server.sendsUnsafeNumber = true;
+    historyStarts.length = 0;
+    rerender({ reloadKey: 1 });
+    await waitFor(() => expect(result.current.held.liveness).toBe('stale'));
+    expect(result.current.held.reason).toMatch(/above 2\^53.*Upgrade the Dex Web server/);
+    expect(result.current.held.value?.hasHistory).toBe(true);
+    expect(result.current.held.value?.view.missing).not.toContain(
+      'Flow history could not be read, so past calls show message text only',
+    );
+
+    server.sendsUnsafeNumber = false;
+    rerender({ reloadKey: 2 });
+    await waitFor(() => expect(result.current.held.liveness).toBe('ok'));
+    expect(historyStarts).toEqual(['2', '2']);
+  });
+});
+
 describe('agent inbox reads across codec switches', () => {
   it('drops a slow decode of the old codec store and shows the row locked', async () => {
     stubDexWeb();

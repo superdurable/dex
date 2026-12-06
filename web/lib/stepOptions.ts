@@ -6,6 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+import { compareHistoryEventIds, type HistoryEventId } from './historyEventId';
 import type { FlowHistoryEvent } from './types';
 
 type Data = Record<string, unknown>;
@@ -14,13 +15,13 @@ export function findSourceStepOptions(
   event: FlowHistoryEvent,
   history: FlowHistoryEvent[],
 ): Data {
-  return doFindSourceStepOptions(event, history, new Set<number>());
+  return doFindSourceStepOptions(event, history, new Set<HistoryEventId>());
 }
 
 function doFindSourceStepOptions(
   event: FlowHistoryEvent,
   history: FlowHistoryEvent[],
-  visitedEventIDs: Set<number>,
+  visitedEventIDs: Set<HistoryEventId>,
 ): Data {
   if (visitedEventIDs.has(event.eventId)) return {};
   visitedEventIDs.add(event.eventId);
@@ -44,7 +45,7 @@ function doFindSourceStepOptions(
   const sourceEvents = history
     .filter((candidate) => candidate.eventId < event.eventId)
     .filter((candidate) => isSourceEvent(candidate, fromStepExecutionID))
-    .sort((left, right) => right.eventId - left.eventId);
+    .sort(newestEventFirst);
   for (const sourceEvent of sourceEvents) {
     const movement = selectStepMovement(
       sourceMovements(sourceEvent),
@@ -73,7 +74,7 @@ function findTimeoutHandlerStepOptions(
   const startEvent = history
     .filter((candidate) => candidate.type === 'FlowStartedOrContinued')
     .filter((candidate) => candidate.eventId < event.eventId)
-    .sort((left, right) => right.eventId - left.eventId)
+    .sort(newestEventFirst)
     .find((candidate) => hasData(asData(candidate.payload.timeoutHandlerOptions)));
   const options = asData(startEvent?.payload.timeoutHandlerOptions);
   if (!hasData(options)) return {};
@@ -96,12 +97,16 @@ function findInitialStepOptions(
   const startEvent = history
     .filter((candidate) => candidate.type === 'FlowStartedOrContinued')
     .filter((candidate) => candidate.eventId < event.eventId)
-    .sort((left, right) => right.eventId - left.eventId)
+    .sort(newestEventFirst)
     .find((candidate) => {
       const initial = asData(candidate.payload.initialStart);
       return initial.startStepType === stepType;
     });
   return asData(asData(startEvent?.payload.initialStart).stepOptions);
+}
+
+function newestEventFirst(left: FlowHistoryEvent, right: FlowHistoryEvent): number {
+  return compareHistoryEventIds(right.eventId, left.eventId);
 }
 
 function isSourceEvent(event: FlowHistoryEvent, fromStepExecutionID: string): boolean {

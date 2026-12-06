@@ -14,7 +14,7 @@ import type { FlowHistoryEvent } from '@/lib/types';
 import { previousRunLink, Timeline } from './Timeline';
 
 const started: FlowHistoryEvent = {
-  eventId: 1,
+  eventId: 1n,
   eventTime: '2026-10-24T17:00:00Z',
   type: 'FlowStartedOrContinued',
   payload: {},
@@ -22,7 +22,7 @@ const started: FlowHistoryEvent = {
 };
 
 const zdFork: FlowHistoryEvent = {
-  eventId: 5,
+  eventId: 5n,
   eventTime: '2026-10-24T17:00:05Z',
   type: 'TimeTravelFork',
   payload: { previousRunId: 'run-1', previousRunAttempt: 1, targetRunAttempt: 1, targetEventId: '2' },
@@ -71,10 +71,10 @@ describe('Timeline run attempts', () => {
         <PreferencesProvider>
           <Timeline
             flowId="order-1"
-            events={[started, { ...zdFork, eventId: 4001, runAttempt: 1 }]}
+            events={[started, { ...zdFork, eventId: 4001n, runAttempt: 1 }]}
             selectedEvent={null}
             onSelectEvent={() => {}}
-            prunedEventIdRange={{ firstEventId: 2, lastEventId: 4000 }}
+            prunedEventIdRange={{ firstEventId: 2n, lastEventId: 4000n }}
           />
         </PreferencesProvider>
       </MemoryRouter>,
@@ -88,7 +88,7 @@ describe('Timeline run attempts', () => {
 
 describe('Timeline row density', () => {
   const execute = (eventId: number, eventTime: string, context: Record<string, unknown>): FlowHistoryEvent => ({
-    eventId,
+    eventId: BigInt(eventId),
     eventTime,
     type: 'StepExecuteCompleted',
     payload: { context: { stepExecutionId: `Charge-${eventId}`, stepType: 'Charge', ...context } },

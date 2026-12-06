@@ -22,7 +22,7 @@ import { channelCountRange, StepMethodContextSection } from './StepMethodSection
 
 function executeEvent(durability: number): FlowHistoryEvent {
   return {
-    eventId: 12,
+    eventId: 12n,
     eventTime: '2026-08-05T23:44:31.704507592Z',
     type: 'StepExecuteCompleted',
     payload: {
@@ -84,7 +84,7 @@ function expectStrongLabelsInOrder(markup: string, labels: string[]): void {
 describe('selected step event details', () => {
   it('labels a Flow result that a stop request added without a Step', () => {
     const closed: FlowHistoryEvent = {
-      eventId: 20,
+      eventId: 20n,
       eventTime: '2026-11-15T12:00:00Z',
       type: 'FlowClosed',
       payload: {
@@ -106,7 +106,7 @@ describe('selected step event details', () => {
 
   it('links a Time Travel fork to its previous run', () => {
     const fork: FlowHistoryEvent = {
-      eventId: 9,
+      eventId: 9n,
       eventTime: '2026-08-05T23:44:30Z',
       type: 'TimeTravelFork',
       payload: { previousRunId: 'previous-run-id' },
@@ -123,7 +123,7 @@ describe('selected step event details', () => {
 
   it('links a server-zd Time Travel fork to the previous run attempt of the same run', () => {
     const fork: FlowHistoryEvent = {
-      eventId: 9,
+      eventId: 9n,
       eventTime: '2026-08-05T23:44:30Z',
       type: 'TimeTravelFork',
       runAttempt: 2,
@@ -140,7 +140,7 @@ describe('selected step event details', () => {
 
   it('shows external Channel message deletions instead of published values', () => {
     const deletion: FlowHistoryEvent = {
-      eventId: 11,
+      eventId: 11n,
       eventTime: '2026-08-05T23:44:32Z',
       type: 'ChannelExternalDelete',
       payload: { messages: [{ channelName: 'notes', messageId: '0198-message' }] },
@@ -420,7 +420,7 @@ describe('selected step event details', () => {
   it('derives Execute failure and locking options from the source step decision', () => {
     const event = executeEvent(1);
     const source: FlowHistoryEvent = {
-      eventId: 8,
+      eventId: 8n,
       eventTime: '2026-08-05T23:44:30Z',
       type: 'StepExecuteCompleted',
       payload: {
@@ -457,7 +457,7 @@ describe('selected step event details', () => {
   it('derives initial WaitFor options from the flow start event', () => {
     const event: FlowHistoryEvent = {
       ...executeEvent(2),
-      eventId: 10,
+      eventId: 10n,
       type: 'StepWaitForCompleted',
       payload: {
         ...executeEvent(2).payload,
@@ -468,7 +468,7 @@ describe('selected step event details', () => {
       },
     };
     const start: FlowHistoryEvent = {
-      eventId: 1,
+      eventId: 1n,
       eventTime: '2026-08-05T23:44:29Z',
       type: 'FlowStartedOrContinued',
       payload: {
@@ -497,7 +497,7 @@ describe('selected step event details', () => {
       fromStepExecutionId: '__rpc/charge',
     };
     const rpc: FlowHistoryEvent = {
-      eventId: 7,
+      eventId: 7n,
       eventTime: '2026-08-05T23:44:30Z',
       type: 'RpcExecutionCompleted',
       payload: {
@@ -611,17 +611,17 @@ describe('RPC event details', () => {
     [{ isPullMode: true }, 'default'],
     [{ isPullMode: true, taskQueue: 'env-1' }, 'env-1'],
   ])('shows the Flow task queue of a pull RPC for %j', (workerTarget, expected) => {
-    const start: FlowHistoryEvent = { eventId: 1, eventTime: null, type: 'FlowStartedOrContinued', payload: { flowConfig: { workerTarget } } };
-    const rpc: FlowHistoryEvent = { eventId: 2, eventTime: null, type: 'RpcExecutionCompleted', payload: { rpcName: 'getStatus', servedByAppWorkerId: 'worker-a' } };
+    const start: FlowHistoryEvent = { eventId: 1n, eventTime: null, type: 'FlowStartedOrContinued', payload: { flowConfig: { workerTarget } } };
+    const rpc: FlowHistoryEvent = { eventId: 2n, eventTime: null, type: 'RpcExecutionCompleted', payload: { rpcName: 'getStatus', servedByAppWorkerId: 'worker-a' } };
     expect(renderDetails(rpc, [start, rpc])).toMatch(new RegExp(`<dt>Task queue</dt><dd[^>]*>${expected}</dd>`));
   });
   it('omits the RPC task queue when the start event is not loaded', () => {
-    const rpc: FlowHistoryEvent = { eventId: 2, eventTime: null, type: 'RpcExecutionCompleted', payload: { rpcName: 'getStatus', servedByAppWorkerId: 'worker-a' } };
+    const rpc: FlowHistoryEvent = { eventId: 2n, eventTime: null, type: 'RpcExecutionCompleted', payload: { rpcName: 'getStatus', servedByAppWorkerId: 'worker-a' } };
     expect(renderDetails(rpc)).not.toContain('>Task queue<');
   });
   it('renders external SetAttributes without exposing its system RPC', () => {
     const event: FlowHistoryEvent = {
-      eventId: 9,
+      eventId: 9n,
       eventTime: '2026-08-05T23:44:30Z',
       type: 'RpcExecutionCompleted',
       payload: {
@@ -646,7 +646,7 @@ describe('RPC event details', () => {
 
   it('previews Attribute values on compact rows and groups map instances', () => {
     const attributesEvent: FlowHistoryEvent = {
-      eventId: 10,
+      eventId: 10n,
       eventTime: '2026-08-05T23:44:31Z',
       type: 'RpcExecutionCompleted',
       payload: {
@@ -660,7 +660,7 @@ describe('RPC event details', () => {
       },
     };
     const channelEvent: FlowHistoryEvent = {
-      eventId: 11,
+      eventId: 11n,
       eventTime: '2026-08-05T23:44:32Z',
       type: 'ChannelExternalPublish',
       payload: {
@@ -692,7 +692,7 @@ describe('RPC event details', () => {
 describe('pending step method details', () => {
   it('renders an Execute left pending by a forced close', () => {
     const event: FlowHistoryEvent = {
-      eventId: 14,
+      eventId: 14n,
       eventTime: '2026-08-05T23:44:35Z',
       type: 'StepExecutePending',
       payload: {
@@ -720,7 +720,7 @@ describe('pending step method details', () => {
 describe('flow start event details', () => {
   it('renders the configured flow timeout', () => {
     const event: FlowHistoryEvent = {
-      eventId: 1,
+      eventId: 1n,
       eventTime: '2026-08-05T23:44:29Z',
       type: 'FlowStartedOrContinued',
       payload: {
@@ -738,7 +738,7 @@ describe('flow start event details', () => {
 
   it('renders the configured flow timeout policy', () => {
     const event: FlowHistoryEvent = {
-      eventId: 1,
+      eventId: 1n,
       eventTime: '2026-08-05T23:44:29Z',
       type: 'FlowStartedOrContinued',
       payload: {
@@ -758,7 +758,7 @@ describe('flow start event details', () => {
 
   it('renders Flow timeout closure details', () => {
     const event: FlowHistoryEvent = {
-      eventId: 23,
+      eventId: 23n,
       eventTime: '2026-08-19T03:17:17.115138Z',
       type: 'FlowClosed',
       payload: {

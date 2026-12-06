@@ -406,6 +406,11 @@ func (h *handler) getHistoryEvents(response http.ResponseWriter, request *http.R
 		WriteError(response, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
+	eventIDFormat, err := historyEventIDFormatOf(request)
+	if err != nil {
+		WriteError(response, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
 	pageSize, err := parseNonNegativeInt64(request, "estimatePageSize", 100)
 	if err != nil || pageSize > int64(^uint32(0)>>1) {
 		if err == nil {
@@ -436,7 +441,7 @@ func (h *handler) getHistoryEvents(response http.ResponseWriter, request *http.R
 		writeGRPCError(response, err, "GetHistoryEvents")
 		return
 	}
-	page, err := mapHistoryPage(result)
+	page, err := mapHistoryPage(result, eventIDFormat)
 	if err != nil {
 		WriteError(response, http.StatusBadGateway, err.Error(), nil)
 		return
@@ -582,6 +587,11 @@ func (h *handler) timeTravelFlow(response http.ResponseWriter, request *http.Req
 }
 
 func (h *handler) cloneForkFlow(response http.ResponseWriter, request *http.Request) {
+	eventIDFormat, err := historyEventIDFormatOf(request)
+	if err != nil {
+		WriteError(response, http.StatusBadRequest, err.Error(), nil)
+		return
+	}
 	var body cloneForkFlowRequest
 	if err := decodeJSON(response, request, &body); err != nil {
 		WriteError(response, http.StatusBadRequest, err.Error(), nil)
@@ -626,7 +636,7 @@ func (h *handler) cloneForkFlow(response http.ResponseWriter, request *http.Requ
 		RunID:            result.GetRunId(),
 		SourceRunID:      result.GetSourceRunId(),
 		SourceRunAttempt: result.GetSourceRunAttempt(),
-		SourceEventID:    result.GetSourceEventId(),
+		SourceEventID:    historyEventIDOutput{eventID: result.GetSourceEventId(), format: eventIDFormat},
 	})
 }
 

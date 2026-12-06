@@ -19,7 +19,7 @@ import { FlowStatePanel } from './FlowStatePanel';
 afterEach(cleanup);
 
 const syncBatch: FlowHistoryEvent = {
-  eventId: 3097,
+  eventId: 3097n,
   eventTime: '2026-11-12T22:53:55Z',
   type: 'StepExecuteCompleted',
   payload: {
@@ -42,7 +42,7 @@ const related: TimelineRelatedEvent[] = [{
   direction: 'older',
   location: 'loaded',
   stepExecutionId: 'SyncBatch-3095',
-  eventId: 3096,
+  eventId: 3096n,
   description: 'SyncBatch-3095 · decision',
   elapsedDurationMs: 44,
 }, {
@@ -52,7 +52,7 @@ const related: TimelineRelatedEvent[] = [{
   direction: 'newer',
   location: 'loaded',
   stepExecutionId: 'Merge-1',
-  eventId: 3098,
+  eventId: 3098n,
   description: 'Merge-1 · started',
   elapsedDurationMs: null,
 }, {
@@ -62,7 +62,7 @@ const related: TimelineRelatedEvent[] = [{
   direction: 'newer',
   location: 'other-page',
   stepExecutionId: 'Notify-1',
-  eventId: 3099,
+  eventId: 3099n,
   description: 'Notify-1 · started',
   elapsedDurationMs: null,
 }];
@@ -94,7 +94,7 @@ describe('selected event panel', () => {
       'ToMerge-1 · started · #3098·Notify-1 · started · #3099 (newer page)',
     ]);
     fireEvent.click(screen.getByRole('button', { name: 'SyncBatch-3095 · decision · #3096 · 44ms before' }));
-    expect(onSelectRelatedEvent).toHaveBeenCalledWith(3096);
+    expect(onSelectRelatedEvent).toHaveBeenCalledWith(3096n);
   });
 
   it('leads with Input and Output, then shows Context in groups', () => {

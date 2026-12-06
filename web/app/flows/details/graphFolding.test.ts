@@ -63,10 +63,10 @@ function stepNode(
     stepType,
     fromStepExecutionId,
     execute: status === 'Completed' || status === 'Failed'
-      ? { eventId, eventTime, type: status === 'Failed' ? 'StepExecuteFailed' : 'StepExecuteCompleted', payload: { ...context, ...output } }
+      ? { eventId: BigInt(eventId), eventTime, type: status === 'Failed' ? 'StepExecuteFailed' : 'StepExecuteCompleted', payload: { ...context, ...output } }
       : undefined,
     waitFor: status === 'Waiting'
-      ? { eventId, eventTime, type: 'StepWaitForCompleted', payload: context }
+      ? { eventId: BigInt(eventId), eventTime, type: 'StepWaitForCompleted', payload: context }
       : undefined,
   };
 }
@@ -255,7 +255,7 @@ function cronStepEvent(
 ): FlowHistoryEvent {
   const stepType = stepExecutionId.replace(/-\d+$/, '');
   return {
-    eventId,
+    eventId: BigInt(eventId),
     eventTime: new Date(Date.parse('2026-11-17T00:00:00Z') + eventId * 1000).toISOString(),
     type,
     payload: {
@@ -267,11 +267,11 @@ function cronStepEvent(
 
 /** A Cron schedule run: each wait decides GoToMany(run, next wait), whose first events race. */
 function cronScheduleHistory(roundCount: number, siblingOrderOf: (round: number) => CronSiblingOrder): FlowHistoryEvent[] {
-  const events: FlowHistoryEvent[] = [{ eventId: 1, eventTime: null, type: 'FlowStartedOrContinued', payload: {} }];
+  const events: FlowHistoryEvent[] = [{ eventId: 1n, eventTime: null, type: 'FlowStartedOrContinued', payload: {} }];
   const add = (...args: Parameters<typeof cronStepEvent> extends [number, ...infer Rest] ? Rest : never) => {
     const event = cronStepEvent(events.length + 1, ...args);
     events.push(event);
-    return event.eventId;
+    return Number(event.eventId);
   };
   const startDecision = add('StepExecuteCompleted', 'startCronSchedule-1', '__start__', 1, ['waitForCronSchedule']);
   add('StepWaitForCompleted', 'waitForCronSchedule-1', 'startCronSchedule-1', startDecision);
@@ -367,7 +367,7 @@ describe('Spawn order', () => {
     const history = cronScheduleHistory(2, (round) => (round === 1 ? 'run-after-next-decision' : 'wait-first'));
     const firstDecision = history.find((event) => event.type === 'StepExecuteCompleted'
       && (event.payload.context as Record<string, unknown>).stepExecutionId === 'waitForCronSchedule-1');
-    const window = history.filter((event) => event.eventId > (firstDecision?.eventId ?? 0));
+    const window = history.filter((event) => event.eventId > (firstDecision?.eventId ?? 0n));
     const graph = buildStepGraph(window, [], '', { hasEarlierEvents: true });
     expect(stepsInExecutionOrder(graph.nodes, window).map((node) => node.id)).toEqual([
       'waitForCronSchedule-2', 'runCronSchedule-1', 'runCronSchedule-2', 'waitForCronSchedule-3',
@@ -394,7 +394,7 @@ describe('Spawn order', () => {
 
   it('orders the Steps an RPC started by the RPC decision', () => {
     const rpc: FlowHistoryEvent = {
-      eventId: 2,
+      eventId: 2n,
       eventTime: null,
       type: 'RpcExecutionCompleted',
       payload: { rpcName: 'startJobs', stepDecision: { nextSteps: [{ stepType: 'Fetch' }, { stepType: 'Notify' }] } },
@@ -423,7 +423,7 @@ describe('Spawn order', () => {
     // Drop the first wait's decision, so the Steps it started fall back to their first events.
     const firstDecision = history.find((event) => event.type === 'StepExecuteCompleted'
       && (event.payload.context as Record<string, unknown>).stepExecutionId === 'waitForCronSchedule-1');
-    const window = history.filter((event) => event.eventId > (firstDecision?.eventId ?? 0));
+    const window = history.filter((event) => event.eventId > (firstDecision?.eventId ?? 0n));
     const graph = buildStepGraph(window, [], '', { hasEarlierEvents: true });
     expect(stepsInExecutionOrder(graph.nodes).map((node) => node.id)).toEqual([
       'waitForCronSchedule-2', 'runCronSchedule-1',
@@ -656,7 +656,7 @@ function decidedChainGraph(steps: DecidedStep[]): Graph {
     const eventId = index + 2;
     const isFailed = stepDecision === 'failed';
     events.push({
-      eventId,
+      eventId: BigInt(eventId),
       eventTime: new Date(Date.parse('2026-11-17T00:00:00Z') + eventId * 1000).toISOString(),
       type: isFailed ? 'StepExecuteFailed' : 'StepExecuteCompleted',
       payload: {

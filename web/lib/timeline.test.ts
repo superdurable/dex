@@ -31,7 +31,7 @@ function event(
   startedTime: string | null = null,
 ): FlowHistoryEvent {
   return {
-    eventId,
+    eventId: BigInt(eventId),
     eventTime,
     type,
     payload: stepExecutionId ? { context: { stepExecutionId, startedTime } } : {},
@@ -41,8 +41,8 @@ function event(
 describe('timeline', () => {
   it('shows newest events first without mutating history order', () => {
     const history = [event(1, 'FlowStartedOrContinued'), event(8, 'FlowClosed'), event(4, 'ChannelExternalPublish')];
-    expect(newestTimelineEvents(history).map((entry) => entry.eventId)).toEqual([8, 4, 1]);
-    expect(history.map((entry) => entry.eventId)).toEqual([1, 8, 4]);
+    expect(newestTimelineEvents(history).map((entry) => entry.eventId)).toEqual([8n, 4n, 1n]);
+    expect(history.map((entry) => entry.eventId)).toEqual([1n, 8n, 4n]);
   });
 
 
@@ -54,8 +54,8 @@ describe('timeline', () => {
       event(20, 'StepExecuteFailed', 'A-1'),
     ]);
     expect(links).toEqual([
-      { stepExecutionId: 'A-1', waitForEventId: 10, executeEventId: 20, conditionWaitDurationMs: null, lane: 0 },
-      { stepExecutionId: 'B-1', waitForEventId: 30, executeEventId: 40, conditionWaitDurationMs: null, lane: 0 },
+      { stepExecutionId: 'A-1', waitForEventId: 10n, executeEventId: 20n, conditionWaitDurationMs: null, lane: 0 },
+      { stepExecutionId: 'B-1', waitForEventId: 30n, executeEventId: 40n, conditionWaitDurationMs: null, lane: 0 },
     ]);
   });
 
@@ -94,8 +94,8 @@ describe('timeline', () => {
     ]);
     expect(links).toEqual([{
       stepExecutionId: 'A-1',
-      waitForEventId: 10,
-      executeEventId: 14,
+      waitForEventId: 10n,
+      executeEventId: 14n,
       conditionWaitDurationMs: 7250,
       lane: 0,
     }]);
@@ -127,8 +127,8 @@ describe('timeline', () => {
       {
         kind: 'lineage',
         stepExecutionId: 'A-1',
-        fromEventId: 1,
-        toEventId: 10,
+        fromEventId: 1n,
+        toEventId: 10n,
         label: 'Flow start to A-1 first event',
         elapsedDurationMs: null,
         lane: 0,
@@ -136,8 +136,8 @@ describe('timeline', () => {
       {
         kind: 'condition-wait',
         stepExecutionId: 'A-1',
-        fromEventId: 10,
-        toEventId: 20,
+        fromEventId: 10n,
+        toEventId: 20n,
         label: 'A-1: Waiting for conditions to Execute',
         elapsedDurationMs: null,
         lane: 0,
@@ -165,13 +165,13 @@ describe('timeline', () => {
     const execute = event(9, 'StepExecuteFailed', 'terminal-failure-1');
 
     expect(buildSelectedTimelineLinks([start, source, waitFor, execute], undefined)).toEqual([]);
-    expect(buildSelectedTimelineLinks([start, source, waitFor, execute], 1)).toEqual([]);
-    expect(buildSelectedTimelineLinks([start, source, waitFor, execute], 8)).toEqual([
+    expect(buildSelectedTimelineLinks([start, source, waitFor, execute], 1n)).toEqual([]);
+    expect(buildSelectedTimelineLinks([start, source, waitFor, execute], 8n)).toEqual([
       {
         kind: 'lineage',
         stepExecutionId: 'terminal-failure-1',
-        fromEventId: 7,
-        toEventId: 8,
+        fromEventId: 7n,
+        toEventId: 8n,
         label: 'source-1 decision to terminal-failure-1 first event',
         elapsedDurationMs: null,
         lane: 0,
@@ -179,18 +179,18 @@ describe('timeline', () => {
       {
         kind: 'condition-wait',
         stepExecutionId: 'terminal-failure-1',
-        fromEventId: 8,
-        toEventId: 9,
+        fromEventId: 8n,
+        toEventId: 9n,
         label: 'terminal-failure-1: Waiting for conditions to Execute',
         elapsedDurationMs: null,
         lane: 0,
       },
     ]);
-    expect(buildSelectedTimelineLinks([start, source, waitFor, execute], 9)).toEqual([{
+    expect(buildSelectedTimelineLinks([start, source, waitFor, execute], 9n)).toEqual([{
       kind: 'condition-wait',
       stepExecutionId: 'terminal-failure-1',
-      fromEventId: 8,
-      toEventId: 9,
+      fromEventId: 8n,
+      toEventId: 9n,
       label: 'terminal-failure-1: Waiting for conditions to Execute',
       elapsedDurationMs: null,
       lane: 0,
@@ -216,8 +216,8 @@ describe('timeline', () => {
     expect(buildTimelineLinks([source, target])).toEqual([{
       kind: 'lineage',
       stepExecutionId: 'charge-1',
-      fromEventId: 10,
-      toEventId: 20,
+      fromEventId: 10n,
+      toEventId: 20n,
       label: 'authorize-1 decision to charge-1 first event',
       elapsedDurationMs: null,
       lane: 0,
@@ -226,7 +226,7 @@ describe('timeline', () => {
 
   it('links RPC sources', () => {
     const rpc: FlowHistoryEvent = {
-      eventId: 5,
+      eventId: 5n,
       eventTime: null,
       type: 'RpcExecutionCompleted',
       payload: { rpcName: 'approve' },
@@ -244,8 +244,8 @@ describe('timeline', () => {
         {
           kind: 'lineage',
           stepExecutionId: 'approval-1',
-          fromEventId: 5,
-          toEventId: 8,
+          fromEventId: 5n,
+          toEventId: 8n,
           label: 'RPC approve to approval-1 first event',
           elapsedDurationMs: null,
           lane: 0,
@@ -277,12 +277,12 @@ describe('selected event relations across pages', () => {
 
   it('draws a loaded condition-wait link and lists it as loaded', () => {
     const waitFor = stepEvent(10, 'StepWaitForCompleted', review);
-    const execute = { ...executeAfterWaitFor({}), eventId: 11 };
+    const execute = { ...executeAfterWaitFor({}), eventId: 11n };
     const relations = buildSelectedTimelineRelations([waitFor, execute], execute, newestPage);
 
-    expect(relations.links.map((link) => [link.kind, link.fromEventId, link.toEventId])).toEqual([['condition-wait', 10, 11]]);
+    expect(relations.links.map((link) => [link.kind, link.fromEventId, link.toEventId])).toEqual([['condition-wait', 10n, 11n]]);
     expect(relations.stubs).toEqual([]);
-    expect(relations.related.map((entry) => [entry.relation, entry.location, entry.eventId])).toEqual([['wait-for', 'loaded', 10]]);
+    expect(relations.related.map((entry) => [entry.relation, entry.location, entry.eventId])).toEqual([['wait-for', 'loaded', 10n]]);
   });
 
   it('labels a WaitFor on another page by its reported event ID and wait time', () => {
@@ -313,7 +313,7 @@ describe('selected event relations across pages', () => {
     const execute = executeAfterWaitFor({ waitForCompletedEventId: 900 });
     const relations = buildSelectedTimelineRelations([execute], execute, {
       ...newestPage,
-      prunedEventIdRange: { firstEventId: 2, lastEventId: 1000 },
+      prunedEventIdRange: { firstEventId: 2n, lastEventId: 1000n },
     });
 
     expect(relations.stubs[0].location).toBe('pruned');
@@ -322,12 +322,12 @@ describe('selected event relations across pages', () => {
   });
 
   it('marks a missing older event on the oldest retained page as pruned', () => {
-    const flowStart: FlowHistoryEvent = { eventId: 1, eventTime: null, type: 'FlowStartedOrContinued', payload: {}, runAttempt: 1 };
+    const flowStart: FlowHistoryEvent = { eventId: 1n, eventTime: null, type: 'FlowStartedOrContinued', payload: {}, runAttempt: 1 };
     const execute = executeAfterWaitFor({});
     const relations = buildSelectedTimelineRelations([flowStart, execute], execute, {
       hasOlder: false,
       hasNewer: true,
-      prunedEventIdRange: { firstEventId: 2, lastEventId: 1233 },
+      prunedEventIdRange: { firstEventId: 2n, lastEventId: 1233n },
     });
 
     expect(relations.stubs.map((stub) => [stub.relation, stub.location])).toEqual([['wait-for', 'pruned']]);
@@ -338,7 +338,7 @@ describe('selected event relations across pages', () => {
     const relations = buildSelectedTimelineRelations([waitFor], waitFor, { hasOlder: true, hasNewer: true });
 
     expect(relations.related.map((entry) => [entry.relation, entry.location, entry.eventId])).toEqual([
-      ['source', 'other-page', 1],
+      ['source', 'other-page', 1n],
       ['execute', 'unknown', undefined],
     ]);
   });
@@ -379,7 +379,7 @@ describe('selected event relations across pages', () => {
 
   it('prefers the reported deciding event over the in-page source search', () => {
     const rpc = (eventId: number): FlowHistoryEvent => ({
-      eventId,
+      eventId: BigInt(eventId),
       eventTime: null,
       type: 'RpcExecutionCompleted',
       payload: { rpcName: 'approve' },
@@ -391,11 +391,11 @@ describe('selected event relations across pages', () => {
     });
     const reported = { ...started, payload: { context: { ...(started.payload.context as object), fromEventId: '5' } } };
 
-    expect(buildTimelineLinks([rpc(5), rpc(8), started]).map((link) => link.fromEventId)).toEqual([8]);
-    expect(buildTimelineLinks([rpc(5), rpc(8), reported]).map((link) => link.fromEventId)).toEqual([5]);
+    expect(buildTimelineLinks([rpc(5), rpc(8), started]).map((link) => link.fromEventId)).toEqual([8n]);
+    expect(buildTimelineLinks([rpc(5), rpc(8), reported]).map((link) => link.fromEventId)).toEqual([5n]);
     const offPage = buildSelectedTimelineRelations([rpc(8), reported], reported, newestPage);
     expect(offPage.links).toEqual([]);
-    expect(offPage.related.map((entry) => [entry.relation, entry.location, entry.eventId])).toEqual([['source', 'other-page', 5]]);
+    expect(offPage.related.map((entry) => [entry.relation, entry.location, entry.eventId])).toEqual([['source', 'other-page', 5n]]);
   });
 });
 
@@ -413,7 +413,7 @@ describe('Timeline row times', () => {
 
   it('shows the absolute time whenever the minute changes from the timed row above', () => {
     const row = (eventId: number, eventTime: string | null): FlowHistoryEvent => ({
-      eventId,
+      eventId: BigInt(eventId),
       eventTime,
       type: 'StepExecuteCompleted',
       payload: {},
@@ -438,7 +438,7 @@ describe('related event labels', () => {
     direction: 'newer' as const,
     stepExecutionId: 'ResumeTurn-1',
     description: 'ResumeTurn-1 · Execute',
-    eventId: 9,
+    eventId: 9n,
     location: 'loaded' as const,
     elapsedDurationMs: 44,
   };
@@ -446,7 +446,7 @@ describe('related event labels', () => {
   it('puts the elapsed time on the item it belongs to, worded by direction', () => {
     expect(timelineRelatedEventGroup(execute)).toBe('To');
     expect(timelineRelatedEventLabel(execute)).toBe('ResumeTurn-1 · Execute · #9 · after 44ms');
-    const waitFor = { ...execute, relation: 'wait-for' as const, direction: 'older' as const, description: 'ResumeTurn-1 · WaitFor completed', eventId: 8 };
+    const waitFor = { ...execute, relation: 'wait-for' as const, direction: 'older' as const, description: 'ResumeTurn-1 · WaitFor completed', eventId: 8n };
     expect(timelineRelatedEventGroup(waitFor)).toBe('From');
     expect(timelineRelatedEventLabel(waitFor)).toBe('ResumeTurn-1 · WaitFor completed · #8 · 44ms before');
     expect(timelineRelatedEventStubLabel({ ...waitFor, location: 'other-page' }))

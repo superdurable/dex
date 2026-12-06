@@ -139,7 +139,7 @@ function renderGraph(events: FlowHistoryEvent[], selectedEvent: FlowHistoryEvent
 describe('Execution graph viewport', () => {
   it('frames the selection once and never undoes a control action when new events arrive', async () => {
     const events = sequentialStepHistory(41);
-    const selected = events.find((event) => event.eventId === 40)!;
+    const selected = events.find((event) => event.eventId === 40n)!;
     const { rerender } = render(renderGraph(events, selected));
     await waitFor(() => expect(flow.state.setCenterCalls).toHaveLength(1));
     expect(flow.state.setViewportCalls).toHaveLength(1);
@@ -171,7 +171,7 @@ describe('Execution graph viewport', () => {
 /** Rounds of Check then a Step type used only in Round k; each Round differs, so none merge into a range. */
 function growingRoundsHistory(roundCount: number): FlowHistoryEvent[] {
   const events: FlowHistoryEvent[] = [{
-    eventId: 1, eventTime: null, type: 'FlowStartedOrContinued', payload: {}, runAttempt: 1,
+    eventId: 1n, eventTime: null, type: 'FlowStartedOrContinued', payload: {}, runAttempt: 1,
   }];
   let previous = '__start__';
   const addStep = (stepType: string, index: number) => {

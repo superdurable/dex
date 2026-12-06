@@ -11,7 +11,7 @@ import type { FlowHistoryEvent } from '@/lib/types';
 import { executeDecisionSummary } from './executeDecisionSummary';
 
 function executeCompleted(stepDecision: unknown): FlowHistoryEvent {
-  return { eventId: 3, eventTime: null, type: 'StepExecuteCompleted', payload: { output: { stepDecision } } };
+  return { eventId: 3n, eventTime: null, type: 'StepExecuteCompleted', payload: { output: { stepDecision } } };
 }
 
 function jsonValue(value: unknown): unknown {
@@ -128,9 +128,9 @@ describe('executeDecisionSummary', () => {
     expect(executeDecisionSummary(executeCompleted({
       closeDecision: { closeDecisionType: 'CLOSE_DECISION_TYPE_UNSPECIFIED' },
     }))).toBeUndefined();
-    expect(executeDecisionSummary({ eventId: 3, eventTime: null, type: 'StepExecuteCompleted', payload: {} })).toBeUndefined();
+    expect(executeDecisionSummary({ eventId: 3n, eventTime: null, type: 'StepExecuteCompleted', payload: {} })).toBeUndefined();
     expect(executeDecisionSummary({
-      eventId: 3,
+      eventId: 3n,
       eventTime: null,
       type: 'StepExecuteFailed',
       payload: { output: { stepDecision: { nextSteps: [{ stepType: 'Retry' }] } } },

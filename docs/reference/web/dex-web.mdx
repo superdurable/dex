@@ -958,6 +958,15 @@ selects the current attempt. Each event and **GET /api/flows/summary** report
 /api/flows/time-travel** accepts an optional **runAttempt** and returns the new
 one.
 
+Since 1.45.23, **GET /api/flows/history** and **POST /api/flows/clone-fork**
+accept the query parameter **historyEventIdFormat**. **number**, the default,
+writes event IDs as JSON numbers. **string** writes them as decimal text, so a
+JavaScript client keeps IDs above 2^53 exact. It covers **eventId**,
+**nextInternalEventId**, the bounds of **prunedEventIdRange**, and
+**sourceEventId**. Other values, including an empty one, return HTTP 400. Dex Web asks for **string**.
+The **eventId** of a time travel or clone fork request may be a JSON number or
+decimal text.
+
 Since 1.45.7, the time travel dialog adds **Event ID** to its points and a
 **SubFlow reset policy** choice. The policy decides what happens to a SubFlow
 that a restored Step still waits on; see

@@ -51,6 +51,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { buildStepGraph, stepGraphSelection } from '@/lib/graph';
+import type { HistoryEventId } from '@/lib/historyEventId';
 import type { FlowHistoryEvent, FlowState, StepGraphNode } from '@/lib/types';
 import {
   foldStepGraph,
@@ -402,7 +403,7 @@ export function StepNodeLabel({
   node: StepGraphNode;
   onSelect: (event: FlowHistoryEvent) => void;
   /** The selected event; the method that recorded it shows as selected. */
-  selectedEventId?: number | null;
+  selectedEventId?: HistoryEventId | null;
   /** Consecutive executions of this Step type the node stands for; above 1 it shows a ×N badge. */
   repeatCount?: number;
   /** The folded run the node stands for; its Show button carries this key. */
@@ -1084,7 +1085,7 @@ export function ExecutionGraph({
   // A ×N node clicked in the Graph stays folded, so it does not move under the pointer.
   const selectedEventId = selectedEvent?.eventId ?? null;
   // Marks the next selection as made in the Graph; the effect below consumes it once.
-  const graphSelection = useRef<{ flowId: string; eventId: number } | null>(null);
+  const graphSelection = useRef<{ flowId: string; eventId: HistoryEventId } | null>(null);
   const selectEventInGraph = (event: FlowHistoryEvent | null) => {
     graphSelection.current = event ? { flowId, eventId: event.eventId } : null;
     onSelectEvent(event);
@@ -1303,7 +1304,7 @@ export function ExecutionGraph({
   };
 
   // Frames the selected Step on first show, and later only when a newly selected Step is out of view.
-  const framedEventId = useRef<number | null>(null);
+  const framedEventId = useRef<HistoryEventId | null>(null);
   useEffect(() => {
     if (!flowInstance || !selectedEvent || !hasAppliedInitialViewport.current) return undefined;
     if (framedEventId.current === selectedEvent.eventId) return undefined;

@@ -22,6 +22,7 @@ import {
   withFlowStartOnOldestRetainedPage,
   type HistoryWindow,
 } from '@/lib/history';
+import { MAX_HISTORY_EVENT_ID, type HistoryEventId } from '@/lib/historyEventId';
 import {
   isEventIdInRange,
   prunedEventIdRangeOf,
@@ -36,9 +37,9 @@ const TIMELINE_BACK_STACK_LIMIT = 20;
 
 /** A Timeline position that Back reloads. A null start follows the newest window. */
 interface TimelineLocation {
-  pageStartEventId: number | null;
-  pageLastEventId: number | null;
-  selectedEventId: number | null;
+  pageStartEventId: HistoryEventId | null;
+  pageLastEventId: HistoryEventId | null;
+  selectedEventId: HistoryEventId | null;
 }
 
 /** What Back restored, or that a later navigation superseded it and nothing changed. */
@@ -70,23 +71,23 @@ export interface RunHistory {
   timelineHasNewer: boolean;
   isLoadingTimelinePage: boolean;
   canGoBack: boolean;
-  highlightedEventId: number | null;
+  highlightedEventId: HistoryEventId | null;
   flowStartEvent: FlowHistoryEvent | null;
   prunedEventIdRange?: EventIdRange;
   clear: () => void;
   loadNewest: (runAttempt: number) => Promise<void>;
-  appendNewest: (latestEventIdHint: number) => Promise<void>;
+  appendNewest: (latestEventIdHint: HistoryEventId) => Promise<void>;
   showOlder: () => Promise<void>;
   /** Loads the oldest retained page, ending before `beforeEventId` when given, or else before the current page. */
-  showOldest: (beforeEventId?: number) => Promise<void>;
+  showOldest: (beforeEventId?: HistoryEventId) => Promise<void>;
   /** Loads the next newer page; reaching the newest event returns to the newest page, which Live extends. */
   showNewer: () => Promise<void>;
   showNewest: () => void;
   /** Loads the page that holds an event when needed. */
-  jumpToEvent: (eventId: number, selectedEvent: FlowHistoryEvent | null) => Promise<TimelineJumpResult>;
+  jumpToEvent: (eventId: HistoryEventId, selectedEvent: FlowHistoryEvent | null) => Promise<TimelineJumpResult>;
   /** Restores the page and the event selected before the last jump. */
   back: () => Promise<TimelineBackResult>;
-  highlightEvent: (eventId: number | null) => void;
+  highlightEvent: (eventId: HistoryEventId | null) => void;
 }
 
 /** Keeps the run history bounded: one newest window for Live and one Timeline page. */
@@ -97,7 +98,7 @@ export function useRunHistory(flowId: string, runId: string, pageSize: number = 
   const [oldestRetainedEvents, setOldestRetainedEvents] = useState<FlowHistoryEvent[]>([]);
   const [reportedRetainedHistory, setReportedRetainedHistory] = useState<ReportedRetainedHistory>();
   const [backStack, setBackStack] = useState<TimelineLocation[]>([]);
-  const [highlightedEventId, setHighlightedEventId] = useState<number | null>(null);
+  const [highlightedEventId, setHighlightedEventId] = useState<HistoryEventId | null>(null);
   const [pendingPageLoadCount, setPendingPageLoadCount] = useState(0);
   // Each clear invalidates loads that started earlier.
   const generation = useRef(0);
@@ -126,12 +127,12 @@ export function useRunHistory(flowId: string, runId: string, pageSize: number = 
     () => (timelinePage ? withFlowStartOnOldestRetainedPage(timelinePage, oldestRetainedEvents) : newestTimelinePage),
     [newestTimelinePage, oldestRetainedEvents, timelinePage],
   );
-  const timelineLastEventId = timelinePage?.events.at(-1)?.eventId ?? 0;
+  const timelineLastEventId = timelinePage?.events.at(-1)?.eventId ?? 0n;
   const hasContiguousEventIds = useMemo(
     () => hasContiguousRetainedHistory(oldestRetainedEvents, prunedEventIdRange, newest?.events ?? []),
     [newest, oldestRetainedEvents, prunedEventIdRange],
   );
-  const newestLastEventId = newest?.events.at(-1)?.eventId ?? 0;
+  const newestLastEventId = newest?.events.at(-1)?.eventId ?? 0n;
   const timelineHasNewer = timelinePage !== null
     && (timelinePage.hasNewer || newestLastEventId > timelineLastEventId);
 
@@ -152,7 +153,7 @@ export function useRunHistory(flowId: string, runId: string, pageSize: number = 
   // Any window that starts at FlowStart also shows the current pruned gap.
   const acceptWindow = useCallback((historyWindow: HistoryWindow) => {
     if (historyWindow.reportedRetainedHistory) setReportedRetainedHistory(historyWindow.reportedRetainedHistory);
-    if (historyWindow.events[0]?.eventId === 1) acceptOldestRetainedEvents(historyWindow.events);
+    if (historyWindow.events[0]?.eventId === 1n) acceptOldestRetainedEvents(historyWindow.events);
   }, [acceptOldestRetainedEvents]);
 
   const replaceNewest = useCallback((historyWindow: HistoryWindow) => {
@@ -188,7 +189,7 @@ export function useRunHistory(flowId: string, runId: string, pageSize: number = 
     replaceNewest(newestWindow);
   }, [acceptOldestRetainedEvents, flowId, pageLoader, replaceNewest, runId]);
 
-  const appendNewest = useCallback(async (latestEventIdHint: number) => {
+  const appendNewest = useCallback(async (latestEventIdHint: HistoryEventId) => {
     const current = newestRef.current;
     if (!current) return;
     const loadGeneration = generation.current;
@@ -227,7 +228,7 @@ export function useRunHistory(flowId: string, runId: string, pageSize: number = 
     if (olderWindow) showTimelinePage(olderWindow);
   }, [displayedTimelinePage, loadTimelinePage, pageLoader, prunedEventIdRange, showTimelinePage]);
 
-  const showOldest = useCallback(async (beforeEventId?: number) => {
+  const showOldest = useCallback(async (beforeEventId?: HistoryEventId) => {
     const firstEventId = displayedTimelinePage?.events[0]?.eventId;
     if (!displayedTimelinePage?.hasOlder || firstEventId === undefined) return;
     const oldestWindow = await loadTimelinePage(() => (
@@ -244,7 +245,7 @@ export function useRunHistory(flowId: string, runId: string, pageSize: number = 
   const showNewer = useCallback(async () => {
     if (!timelineHasNewer) return;
     const newerWindow = await loadTimelinePage(() => (
-      loadHistoryWindowFrom(pageLoader(), timelineLastEventId + 1, pageSizeRef.current)
+      loadHistoryWindowFrom(pageLoader(), timelineLastEventId + 1n, pageSizeRef.current)
     ));
     if (!newerWindow || newerWindow.events.length === 0) return;
     // Live may have moved the newest page past this page's first event while the read ran.
@@ -270,7 +271,7 @@ export function useRunHistory(flowId: string, runId: string, pageSize: number = 
   }, [timelinePage]);
 
   const jumpToEvent = useCallback(async (
-    eventId: number,
+    eventId: HistoryEventId,
     selectedEvent: FlowHistoryEvent | null,
   ): Promise<TimelineJumpResult> => {
     const displayedEvent = displayedTimelinePage?.events.find((event) => event.eventId === eventId);
@@ -336,7 +337,7 @@ export function useRunHistory(flowId: string, runId: string, pageSize: number = 
       return { kind: 'restored', selectedEvent: findSelected(newestPage?.events) };
     }
     const startEventId = location.pageStartEventId;
-    const lastEventId = location.pageLastEventId ?? Number.MAX_SAFE_INTEGER;
+    const lastEventId = location.pageLastEventId ?? MAX_HISTORY_EVENT_ID;
     const previousWindow = await loadTimelinePage(() => (
       loadHistoryWindowBetween(pageLoader(), startEventId, lastEventId, pageSizeRef.current)
     ));
@@ -407,11 +408,11 @@ function hasContiguousRetainedHistory(
   newestEvents: FlowHistoryEvent[],
 ): boolean {
   const [flowStart, oldestRetainedEvent] = oldestRetainedEvents;
-  if (flowStart?.eventId !== 1) return false;
+  if (flowStart?.eventId !== 1n) return false;
   const isFirstRunAttempt = (event: FlowHistoryEvent) => positiveRunAttempt(event.runAttempt) === 1;
   if (!isFirstRunAttempt(flowStart) || !newestEvents.every(isFirstRunAttempt)) return false;
   if (oldestRetainedEvent === undefined) return true;
   if (!isFirstRunAttempt(oldestRetainedEvent) || oldestRetainedEvent.type === 'TimeTravelFork') return false;
-  if (oldestRetainedEvent.eventId === 2) return prunedEventIdRange === undefined;
-  return prunedEventIdRange?.firstEventId === 2 && prunedEventIdRange.lastEventId === oldestRetainedEvent.eventId - 1;
+  if (oldestRetainedEvent.eventId === 2n) return prunedEventIdRange === undefined;
+  return prunedEventIdRange?.firstEventId === 2n && prunedEventIdRange.lastEventId === oldestRetainedEvent.eventId - 1n;
 }

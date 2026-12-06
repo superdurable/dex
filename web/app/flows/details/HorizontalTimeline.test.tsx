@@ -70,7 +70,7 @@ afterEach(() => {
 
 function events(count: number): FlowHistoryEvent[] {
   return Array.from({ length: count }, (_, index) => ({
-    eventId: index + 1,
+    eventId: BigInt(index + 1),
     eventTime: '2026-10-24T17:00:00Z',
     type: 'StepExecuteCompleted',
     payload: { context: { stepType: 'Charge', stepExecutionId: `Charge-${index + 1}` } },
@@ -90,7 +90,7 @@ function Harness({
   flowType?: string;
 }) {
   const [selected, setSelected] = useState<FlowHistoryEvent | null>(
-    pageEvents.find((event) => event.eventId === initialEventId) ?? null,
+    pageEvents.find((event) => initialEventId !== undefined && event.eventId === BigInt(initialEventId)) ?? null,
   );
   return (
     <HorizontalTimeline
@@ -116,7 +116,7 @@ function loadedRelatedEvent(
     direction: relation === 'wait-for' || relation === 'source' ? 'older' : 'newer',
     stepExecutionId: `Charge-${eventId}`,
     description: `Charge-${eventId} · ${relation}`,
-    eventId,
+    eventId: BigInt(eventId),
     location: 'loaded',
     elapsedDurationMs: null,
   };
@@ -125,7 +125,7 @@ function loadedRelatedEvent(
 /** A Step whose first event the given event decided, so the real relations link the two. */
 function startedEvent(eventId: number, sourceEventId: number): FlowHistoryEvent {
   return {
-    eventId,
+    eventId: BigInt(eventId),
     eventTime: '2026-10-24T17:00:00Z',
     type: 'StepExecuteCompleted',
     payload: {
@@ -245,8 +245,8 @@ describe('horizontal Timeline', () => {
       links: [{
         kind: 'lineage',
         stepExecutionId: 'Charge-50',
-        fromEventId: 46,
-        toEventId: 50,
+        fromEventId: 46n,
+        toEventId: 50n,
         label: 'Charge-50',
         elapsedDurationMs: null,
         lane: 0,
@@ -258,7 +258,7 @@ describe('horizontal Timeline', () => {
         direction: 'older',
         stepExecutionId: 'Charge-50',
         description: 'Review-1 WaitFor completed',
-        eventId: 2,
+        eventId: 2n,
         location: 'other-page',
         elapsedDurationMs: null,
       }],
@@ -276,8 +276,8 @@ describe('horizontal Timeline', () => {
       links: [{
         kind: 'lineage',
         stepExecutionId: 'Charge-1000',
-        fromEventId: 5,
-        toEventId: 1000,
+        fromEventId: 5n,
+        toEventId: 1000n,
         label: 'Charge-1000',
         elapsedDurationMs: null,
         lane: 0,
@@ -300,8 +300,8 @@ describe('horizontal Timeline', () => {
       links: [{
         kind: 'condition-wait',
         stepExecutionId: 'Charge-10',
-        fromEventId: 8,
-        toEventId: 10,
+        fromEventId: 8n,
+        toEventId: 10n,
         label: 'Charge-10',
         elapsedDurationMs: null,
         lane: 0,
@@ -380,7 +380,7 @@ describe('horizontal Timeline', () => {
     }));
     // Even events are WaitFor, which the filter shows; odd events are Execute, which it hides.
     const pageEvents = events(20).map((event) => (
-      event.eventId % 2 === 0 ? { ...event, type: 'StepWaitForCompleted' as const } : event
+      event.eventId % 2n === 0n ? { ...event, type: 'StepWaitForCompleted' as const } : event
     ));
     const relations: TimelineSelectedRelations = { links: [], stubs: [], related: [loadedRelatedEvent(11, 'started')] };
     render(<Harness pageEvents={pageEvents} initialEventId={10} relations={relations} flowType="ChargeFlow" />);
@@ -461,7 +461,7 @@ describe('horizontal Timeline', () => {
     }));
     // Odd events are hidden Executes; the first and last are among them.
     const pageEvents = events(19).map((event) => (
-      event.eventId % 2 === 0 ? { ...event, type: 'StepWaitForCompleted' as const } : event
+      event.eventId % 2n === 0n ? { ...event, type: 'StepWaitForCompleted' as const } : event
     ));
     const relations: TimelineSelectedRelations = {
       links: [],
@@ -536,7 +536,7 @@ describe('horizontal Timeline', () => {
         events={pageEvents}
         selectedEvent={pageEvents[19]}
         onSelectEvent={() => {}}
-        highlightedEventId={20}
+        highlightedEventId={20n}
       />,
     );
     expect(option(20)?.className).toContain('jump-highlighted');
@@ -690,13 +690,13 @@ describe('horizontal Timeline', () => {
     const at = (second: number) => `2026-10-24T17:00:${String(second).padStart(2, '0')}Z`;
     const step = (stepType: string, id: string) => ({ context: { stepType, stepExecutionId: id } });
     const pageEvents: FlowHistoryEvent[] = [
-      { eventId: 1, eventTime: at(0), type: 'FlowStartedOrContinued', payload: {} },
-      { eventId: 2, eventTime: at(1), type: 'StepWaitForCompleted', payload: step('Review', 'Review-1') },
-      { eventId: 3, eventTime: at(2), type: 'ChannelExternalPublish', payload: { messages: [{ channelName: 'approvals' }] } },
-      { eventId: 4, eventTime: at(3), type: 'StepExecuteCompleted', payload: step('Review', 'Review-1') },
-      { eventId: 5, eventTime: at(4), type: 'StepExecuteFailed', payload: step('Charge', 'Charge-1') },
-      { eventId: 6, eventTime: at(5), type: 'RpcExecutionCompleted', payload: { rpcName: 'getOrder' } },
-      { eventId: 7, eventTime: at(6), type: 'StepWaitForCompleted', payload: step('Ship', 'Ship-1') },
+      { eventId: 1n, eventTime: at(0), type: 'FlowStartedOrContinued', payload: {} },
+      { eventId: 2n, eventTime: at(1), type: 'StepWaitForCompleted', payload: step('Review', 'Review-1') },
+      { eventId: 3n, eventTime: at(2), type: 'ChannelExternalPublish', payload: { messages: [{ channelName: 'approvals' }] } },
+      { eventId: 4n, eventTime: at(3), type: 'StepExecuteCompleted', payload: step('Review', 'Review-1') },
+      { eventId: 5n, eventTime: at(4), type: 'StepExecuteFailed', payload: step('Charge', 'Charge-1') },
+      { eventId: 6n, eventTime: at(5), type: 'RpcExecutionCompleted', payload: { rpcName: 'getOrder' } },
+      { eventId: 7n, eventTime: at(6), type: 'StepWaitForCompleted', payload: step('Ship', 'Ship-1') },
     ];
     render(<HorizontalTimeline events={pageEvents} selectedEvent={null} onSelectEvent={() => {}} />);
     const dot = (eventId: number) => option(eventId)?.querySelector('.htl-dot');
@@ -723,12 +723,12 @@ describe('horizontal Timeline', () => {
 
   it('marks a wait canceled when the Flow closes, and leaves it uncolored when newer pages exist', () => {
     const wait: FlowHistoryEvent = {
-      eventId: 1,
+      eventId: 1n,
       eventTime: '2026-10-24T17:00:00Z',
       type: 'StepWaitForCompleted',
       payload: { context: { stepType: 'Ship', stepExecutionId: 'Ship-1' } },
     };
-    const closed: FlowHistoryEvent = { eventId: 2, eventTime: '2026-10-24T17:00:01Z', type: 'FlowClosed', payload: { flowStatus: 6 } };
+    const closed: FlowHistoryEvent = { eventId: 2n, eventTime: '2026-10-24T17:00:01Z', type: 'FlowClosed', payload: { flowStatus: 6 } };
     const { rerender } = render(<HorizontalTimeline events={[wait, closed]} selectedEvent={null} onSelectEvent={() => {}} />);
     expect(option(1)?.querySelector('.htl-dot')?.className).toContain('htl-status-canceled');
     expect(option(2)?.querySelector('.htl-dot')?.className).toContain('htl-status-canceled');
@@ -808,18 +808,18 @@ describe('horizontal Timeline', () => {
     const at = (second: number) => `2026-10-24T17:00:${String(second).padStart(2, '0')}Z`;
     const step = (stepType: string, id: string, from: string) => ({ context: { stepType, stepExecutionId: id, fromStepExecutionId: from } });
     const decide = (eventId: number, id: string, from: string, decision: Record<string, unknown>): FlowHistoryEvent => ({
-      eventId,
+      eventId: BigInt(eventId),
       eventTime: at(eventId),
       type: 'StepExecuteCompleted',
       payload: { ...step('Decide', id, from), output: { stepDecision: decision } },
     });
     const pageEvents: FlowHistoryEvent[] = [
-      { eventId: 1, eventTime: at(1), type: 'StepWaitForCompleted', payload: step('Ship', 'Ship-1', 'Root-1') },
-      { eventId: 2, eventTime: at(2), type: 'StepWaitForCompleted', payload: step('Notify', 'Notify-1', 'Root-1') },
-      { eventId: 3, eventTime: at(3), type: 'StepWaitForCompleted', payload: step('Notify', 'Notify-2', 'Other-1') },
-      { eventId: 4, eventTime: at(4), type: 'StepWaitForCompleted', payload: step('Audit', 'Audit-1', 'Root-1') },
+      { eventId: 1n, eventTime: at(1), type: 'StepWaitForCompleted', payload: step('Ship', 'Ship-1', 'Root-1') },
+      { eventId: 2n, eventTime: at(2), type: 'StepWaitForCompleted', payload: step('Notify', 'Notify-1', 'Root-1') },
+      { eventId: 3n, eventTime: at(3), type: 'StepWaitForCompleted', payload: step('Notify', 'Notify-2', 'Other-1') },
+      { eventId: 4n, eventTime: at(4), type: 'StepWaitForCompleted', payload: step('Audit', 'Audit-1', 'Root-1') },
       decide(5, 'Decide-1', 'Root-1', { cancelStepTypes: ['Ship'], cancelSiblingStepTypes: ['Notify'] }),
-      { eventId: 6, eventTime: at(6), type: 'RpcExecutionCompleted', payload: { rpcName: 'cancelAudit', stepDecision: { cancelStepTypes: ['Audit'] } } },
+      { eventId: 6n, eventTime: at(6), type: 'RpcExecutionCompleted', payload: { rpcName: 'cancelAudit', stepDecision: { cancelStepTypes: ['Audit'] } } },
     ];
     const { rerender } = render(<HorizontalTimeline events={pageEvents} selectedEvent={null} onSelectEvent={() => {}} />);
     const dotClass = (eventId: number) => option(eventId)?.querySelector('.htl-dot')?.className;
@@ -831,8 +831,8 @@ describe('horizontal Timeline', () => {
     expect(dotClass(4)).toContain('htl-status-canceled');
 
     const closing: FlowHistoryEvent[] = [
-      { eventId: 1, eventTime: at(1), type: 'StepExecutePending', payload: { ...step('Charge', 'Charge-1', 'Root-1'), phase: 2 } },
-      { eventId: 2, eventTime: at(2), type: 'FlowClosed', payload: { flowStatus: 6 } },
+      { eventId: 1n, eventTime: at(1), type: 'StepExecutePending', payload: { ...step('Charge', 'Charge-1', 'Root-1'), phase: 2 } },
+      { eventId: 2n, eventTime: at(2), type: 'FlowClosed', payload: { flowStatus: 6 } },
     ];
     rerender(<HorizontalTimeline events={closing} selectedEvent={null} onSelectEvent={() => {}} />);
     expect(dotClass(1)).toContain('htl-status-canceled');
@@ -843,14 +843,14 @@ describe('horizontal Timeline', () => {
   it('centers a jump once and keeps the reader\'s view across later data refreshes', () => {
     const pageEvents = events(1000);
     const { rerender } = render(
-      <HorizontalTimeline events={pageEvents} selectedEvent={pageEvents[49]} highlightedEventId={50} onSelectEvent={() => {}} />,
+      <HorizontalTimeline events={pageEvents} selectedEvent={pageEvents[49]} highlightedEventId={50n} onSelectEvent={() => {}} />,
     );
     expect(option(50)).not.toBeNull();
     fireEvent.keyDown(screen.getByRole('slider', { name: 'Timeline overview' }), { key: 'End' });
     expect(option(1000)).not.toBeNull();
 
     const refreshed = events(1000);
-    rerender(<HorizontalTimeline events={refreshed} selectedEvent={refreshed[49]} highlightedEventId={50} onSelectEvent={() => {}} />);
+    rerender(<HorizontalTimeline events={refreshed} selectedEvent={refreshed[49]} highlightedEventId={50n} onSelectEvent={() => {}} />);
     expect(option(1000)).not.toBeNull();
     expect(option(50)).toBeNull();
   });
@@ -1144,7 +1144,7 @@ describe('horizontal Timeline', () => {
 
   it('says what the run does now at the lane\'s newest end, and selects that event on click', () => {
     const onShowEndNoteEvent = vi.fn();
-    const endNote = { label: 'Now · waiting · fires in 2d 6h', eventId: 100, isOpen: true };
+    const endNote = { label: 'Now · waiting · fires in 2d 6h', eventId: 100n, isOpen: true };
     const { rerender } = render(
       <HorizontalTimeline endNote={endNote} events={events(100)} onSelectEvent={() => {}} onShowEndNoteEvent={onShowEndNoteEvent} selectedEvent={null} />,
     );
@@ -1152,7 +1152,7 @@ describe('horizontal Timeline', () => {
     const note = screen.getByRole('button', { name: 'Now · waiting · fires in 2d 6h' });
     expect(note.getAttribute('title')).toBe('Show event #100');
     fireEvent.click(note);
-    expect(onShowEndNoteEvent).toHaveBeenCalledWith(100);
+    expect(onShowEndNoteEvent).toHaveBeenCalledWith(100n);
 
     // A page that stops before the newest event has no "now" to point at.
     rerender(
@@ -1162,7 +1162,7 @@ describe('horizontal Timeline', () => {
   });
 
   it('offers Now, with the live dot, to go back to the newest event of an open run', () => {
-    const endNote = { label: 'Now · waiting', eventId: 1000, isOpen: true };
+    const endNote = { label: 'Now · waiting', eventId: 1000n, isOpen: true };
     render(<HorizontalTimeline endNote={endNote} events={events(1000)} onSelectEvent={() => {}} selectedEvent={null} />);
     expect(screen.queryByRole('button', { name: 'Go to the newest event' })).toBeNull();
     fireEvent.keyDown(screen.getByRole('slider', { name: 'Timeline overview' }), { key: 'Home' });
@@ -1176,7 +1176,7 @@ describe('horizontal Timeline', () => {
 
   it('draws no end note, no Now button, and reserves no end note room for a closed run', () => {
     window.localStorage.setItem(timelineLabelModeStorageKey, 'tidy');
-    const endNote = { label: 'Ended', eventId: 18, isOpen: false };
+    const endNote = { label: 'Ended', eventId: 18n, isOpen: false };
     // 18 Tidy slots of 64 px fit 1200 px only when no end note room is reserved.
     expect(18 * 64).toBeLessThanOrEqual(1200);
     expect(18 * 64 + endNoteRunWidth(endNote.label)).toBeGreaterThan(1200);
@@ -1186,7 +1186,7 @@ describe('horizontal Timeline', () => {
     expect(document.querySelector('.htl-end-note')).toBeNull();
     unmount();
 
-    render(<HorizontalTimeline endNote={{ ...endNote, eventId: 1000 }} events={events(1000)} onSelectEvent={() => {}} selectedEvent={null} />);
+    render(<HorizontalTimeline endNote={{ ...endNote, eventId: 1000n }} events={events(1000)} onSelectEvent={() => {}} selectedEvent={null} />);
     fireEvent.keyDown(screen.getByRole('slider', { name: 'Timeline overview' }), { key: 'Home' });
     expect(screen.queryByRole('button', { name: 'Go to the newest event' })).toBeNull();
     expect(document.querySelector('.htl-end-jump')).toBeNull();
@@ -1194,7 +1194,7 @@ describe('horizontal Timeline', () => {
 
   it.each(['dense', 'tidy'])('shows a page that fits from #1, leaving only the end note\'s own width at the right, in %s mode', (labelMode) => {
     window.localStorage.setItem(timelineLabelModeStorageKey, labelMode);
-    const endNote = { label: 'Now · waiting', eventId: 16, isOpen: true };
+    const endNote = { label: 'Now · waiting', eventId: 16n, isOpen: true };
     // 16 Tidy slots of 64 px fit 1200 px beside this short note, though not beside a fixed 240 px room.
     expect(16 * 64 + endNoteRunWidth(endNote.label)).toBeLessThanOrEqual(1200);
     render(<HorizontalTimeline endNote={endNote} events={events(16)} onSelectEvent={() => {}} selectedEvent={null} />);
@@ -1205,7 +1205,7 @@ describe('horizontal Timeline', () => {
 
   const labelModeEvents: FlowHistoryEvent[] = [
     ...events(3),
-    { eventId: 4, eventTime: '2026-10-24T17:00:00Z', type: 'StepWaitForCompleted', payload: { context: { stepType: 'AwaitNextWindow', stepExecutionId: 'Await-1' } } },
+    { eventId: 4n, eventTime: '2026-10-24T17:00:00Z', type: 'StepWaitForCompleted', payload: { context: { stepType: 'AwaitNextWindow', stepExecutionId: 'Await-1' } } },
   ];
   const labelTexts = () => [...document.querySelectorAll('.htl-event .htl-label')].map((label) => label.textContent);
   const timelineStrip = () => screen.getByRole('listbox', { name: 'Timeline events, oldest on the left' });
@@ -1281,7 +1281,7 @@ describe('horizontal Timeline', () => {
     expect(intro.compareDocumentPosition(screen.getByRole('slider', { name: 'Timeline overview' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Timeline labels' }).getAttribute('aria-describedby')).toBe(intro.id);
     fireEvent.click(option(2)!);
-    expect(onSelectEvent).toHaveBeenCalledWith(expect.objectContaining({ eventId: 2 }));
+    expect(onSelectEvent).toHaveBeenCalledWith(expect.objectContaining({ eventId: 2n }));
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByRole('note', { name: 'Timeline label modes' })).toBeNull();
     expect(window.localStorage.getItem(timelineLabelModeIntroStorageKey)).toBe('true');
@@ -1321,7 +1321,7 @@ describe('horizontal Timeline', () => {
     fireEvent.keyDown(document.body, { key: 'k' });
     expect(option(10)?.getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(document.body, { key: 't' });
-    expect(onTimeTravelFromEvent).toHaveBeenCalledWith(expect.objectContaining({ eventId: 10 }));
+    expect(onTimeTravelFromEvent).toHaveBeenCalledWith(expect.objectContaining({ eventId: 10n }));
     // Typing in a field keeps its letters.
     fireEvent.keyDown(screen.getByRole('textbox', { name: 'Notes' }), { key: 'j' });
     expect(option(10)?.getAttribute('aria-selected')).toBe('true');
@@ -1471,7 +1471,7 @@ describe('horizontal Timeline layout', () => {
 
     it('keeps "Checkpoint" whole in a long Tidy page and keeps the slot while scrolling', () => {
       window.localStorage.setItem(timelineLabelModeStorageKey, 'tidy');
-      const pageEvents = events(1000).map((event) => (event.eventId % 10 === 0
+      const pageEvents = events(1000).map((event) => (event.eventId % 10n === 0n
         ? { ...event, payload: { context: { stepType: 'Checkpoint', stepExecutionId: `Checkpoint-${event.eventId}` } } }
         : { ...event, payload: { context: { stepType: 'SyncBatch', stepExecutionId: `SyncBatch-${event.eventId}` } } }));
       render(<Harness pageEvents={pageEvents} />);

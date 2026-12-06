@@ -82,7 +82,7 @@ export function SelectedRunPanel({
   flowStatusCode?: number;
   footer?: ReactNode;
   /** Bumped by the view's shared clock, so the fields and the canvas move together. */
-  reloadKey?: number;
+  reloadKey?: number | bigint;
   /**
    * Admin already knows the case, so Run puts the decision first. A participant needs the
    * evidence before the decision, so the Queue reads the other way.

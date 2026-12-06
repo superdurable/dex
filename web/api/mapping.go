@@ -117,10 +117,10 @@ func mapStreamMessage(message *dexpb.StreamMessage) streamMessage {
 	}
 }
 
-func mapHistoryPage(response *dexpb.GetHistoryEventsResponse) (historyPage, error) {
+func mapHistoryPage(response *dexpb.GetHistoryEventsResponse, format historyEventIDFormat) (historyPage, error) {
 	events := make([]historyEvent, 0, len(response.GetEvents()))
 	for _, event := range response.GetEvents() {
-		mapped, err := mapHistoryEvent(event)
+		mapped, err := mapHistoryEvent(event, format)
 		if err != nil {
 			return historyPage{}, err
 		}
@@ -129,19 +129,19 @@ func mapHistoryPage(response *dexpb.GetHistoryEventsResponse) (historyPage, erro
 	var prunedEventIDRange *historyEventIDRange
 	if pruned := response.GetPrunedEventIdRange(); pruned != nil {
 		prunedEventIDRange = &historyEventIDRange{
-			StartEventID: pruned.GetStartEventId(),
-			EndEventID:   pruned.GetEndEventId(),
+			StartEventID: historyEventIDOutput{eventID: pruned.GetStartEventId(), format: format},
+			EndEventID:   historyEventIDOutput{eventID: pruned.GetEndEventId(), format: format},
 		}
 	}
 	return historyPage{
 		Events:              events,
 		NextPageToken:       base64.StdEncoding.EncodeToString(response.GetNextPageToken()),
-		NextInternalEventID: response.GetNextInternalEventId(),
+		NextInternalEventID: historyEventIDOutput{eventID: response.GetNextInternalEventId(), format: format},
 		PrunedEventIDRange:  prunedEventIDRange,
 	}, nil
 }
 
-func mapHistoryEvent(event *dexpb.FlowHistoryEvent) (historyEvent, error) {
+func mapHistoryEvent(event *dexpb.FlowHistoryEvent, format historyEventIDFormat) (historyEvent, error) {
 	var (
 		eventType string
 		payload   proto.Message
@@ -179,7 +179,7 @@ func mapHistoryEvent(event *dexpb.FlowHistoryEvent) (historyEvent, error) {
 		return historyEvent{}, fmt.Errorf("map history event %d: %w", event.GetEventId(), err)
 	}
 	return historyEvent{
-		EventID:    event.GetEventId(),
+		EventID:    historyEventIDOutput{eventID: event.GetEventId(), format: format},
 		EventTime:  timestamp(event.GetEventTime()),
 		Type:       eventType,
 		Payload:    mappedPayload,

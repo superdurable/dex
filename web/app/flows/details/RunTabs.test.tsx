@@ -75,14 +75,14 @@ describe('Live status', () => {
 describe('Input and Result', () => {
   it('shows the start and close events, and marks the one selected', () => {
     const onShowEvent = vi.fn();
-    render(<RunInputOutputButtons closeEventId={14} onShowEvent={onShowEvent} selectedEventId={14} startEventId={1} />);
+    render(<RunInputOutputButtons closeEventId={14n} onShowEvent={onShowEvent} selectedEventId={14n} startEventId={1n} />);
     fireEvent.click(screen.getByRole('button', { name: 'Input' }));
-    expect(onShowEvent).toHaveBeenLastCalledWith(1);
+    expect(onShowEvent).toHaveBeenLastCalledWith(1n);
     expect(screen.getByRole('button', { name: 'Result' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('offers only Input while the run is open', () => {
-    render(<RunInputOutputButtons closeEventId={null} onShowEvent={vi.fn()} selectedEventId={null} startEventId={1} />);
+    render(<RunInputOutputButtons closeEventId={null} onShowEvent={vi.fn()} selectedEventId={null} startEventId={1n} />);
     expect(screen.queryByRole('button', { name: 'Result' })).toBeNull();
   });
 });

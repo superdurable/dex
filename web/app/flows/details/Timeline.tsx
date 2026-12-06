@@ -11,6 +11,7 @@ import type { CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import type { FlowHistoryEvent } from '@/lib/types';
 import { formatDate } from '@/lib/format';
+import type { HistoryEventId } from '@/lib/historyEventId';
 import type { EventIdRange } from '@/lib/historyRelations';
 import { durabilityLabel, flowErrorTypeLabel } from '@/lib/semantic';
 import { positiveRunAttempt, runAttemptSearch } from '@/lib/timeTravel';
@@ -36,8 +37,8 @@ interface StepLinkPath {
   label: string;
   lane: number;
   path: string;
-  fromEventId: number;
-  toEventId: number;
+  fromEventId: HistoryEventId;
+  toEventId: HistoryEventId;
   duration: string;
   durationX: number;
   durationY: number;
@@ -135,12 +136,12 @@ export function Timeline({
   relations?: TimelineSelectedRelations;
   paging?: TimelinePaging;
   prunedEventIdRange?: EventIdRange;
-  highlightedEventId?: number | null;
-  onJumpToEvent?: (eventId: number) => void;
+  highlightedEventId?: HistoryEventId | null;
+  onJumpToEvent?: (eventId: HistoryEventId) => void;
 }) {
   const { timezone } = usePreferences();
   const timelineRef = useRef<HTMLDivElement>(null);
-  const eventCards = useRef(new Map<number, HTMLDivElement>());
+  const eventCards = useRef(new Map<HistoryEventId, HTMLDivElement>());
   const stubElements = useRef(new Map<string, HTMLElement>());
   const orderedEvents = useMemo(() => newestTimelineEvents(events), [events]);
   const absoluteTimeRows = useMemo(() => rowsShowingAbsoluteTime(orderedEvents), [orderedEvents]);
@@ -250,7 +251,7 @@ export function Timeline({
     else stubElements.current.delete(id);
   }, []);
 
-  const registerEventCard = useCallback((eventId: number, node: HTMLDivElement | null) => {
+  const registerEventCard = useCallback((eventId: HistoryEventId, node: HTMLDivElement | null) => {
     if (node) eventCards.current.set(eventId, node);
     else eventCards.current.delete(eventId);
   }, []);
@@ -274,7 +275,7 @@ export function Timeline({
   const activeStepLinkID = interactionStepLinkID ?? pinnedStepLink?.id ?? selectedStepLink?.id ?? null;
   const activeStepLink = stepLinkLayout.paths.find((link) => link.id === activeStepLinkID);
   const firstEventId = orderedEvents[orderedEvents.length - 1].eventId;
-  const showsPrunedBanner = prunedEventIdRange !== undefined && firstEventId === 1;
+  const showsPrunedBanner = prunedEventIdRange !== undefined && firstEventId === 1n;
   const newerStubs = stubs.filter((stub) => stub.direction === 'newer');
   const olderStubs = stubs.filter((stub) => stub.direction === 'older');
   return (
@@ -448,7 +449,7 @@ const TimelineRow = memo(function TimelineRow({
   highlighted: boolean;
   showRunAttempt: boolean;
   onSelect: (event: FlowHistoryEvent) => void;
-  registerEventCard: (eventId: number, node: HTMLDivElement | null) => void;
+  registerEventCard: (eventId: HistoryEventId, node: HTMLDivElement | null) => void;
 }) {
   const eventMs = event.eventTime ? Date.parse(event.eventTime) : 0;
   const relative = startMs && eventMs ? Math.max(0, Math.round((eventMs - startMs) / 1000)) : null;
@@ -457,7 +458,7 @@ const TimelineRow = memo(function TimelineRow({
   return (
     <article
       className={`timeline-row${stepMethodClass(event)}${selected ? ' selected' : ''}${linked ? ' link-highlighted' : ''}${counterpart ? ' link-counterpart' : ''}${highlighted ? ' jump-highlighted' : ''}`}
-      data-event-id={event.eventId}
+      data-event-id={String(event.eventId)}
       onClick={() => onSelect(event)}
     >
       <div className="timeline-time" title={absoluteTime}>
@@ -504,7 +505,7 @@ function TimelineEdgeStubs({
   edge: 'newer' | 'older';
   isJumpDisabled: boolean;
   stubs: TimelineRelatedEvent[];
-  onJumpToEvent?: (eventId: number) => void;
+  onJumpToEvent?: (eventId: HistoryEventId) => void;
   registerStub: (id: string, node: HTMLElement | null) => void;
 }) {
   if (!stubs.length) return null;

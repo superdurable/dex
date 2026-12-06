@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Braces, History, Split } from 'lucide-react';
 import { formatDate } from '@/lib/format';
+import type { HistoryEventId } from '@/lib/historyEventId';
 import { eventTimeTravelTarget } from '@/lib/timeTravel';
 import {
   formatTimelineOffset,
@@ -74,8 +75,8 @@ export function FlowStatePanel({
   history: FlowHistoryEvent[];
   parentFlowId: string;
   relatedEvents?: TimelineRelatedEvent[];
-  onSelectRelatedEvent?: (eventId: number) => void;
-  onJumpToEvent?: (eventId: number) => void;
+  onSelectRelatedEvent?: (eventId: HistoryEventId) => void;
+  onJumpToEvent?: (eventId: HistoryEventId) => void;
   /** True while a Timeline page loads, so a second jump cannot race it. */
   isJumpDisabled?: boolean;
 }) {
@@ -176,8 +177,8 @@ function RelatedEvents({
 }: {
   relatedEvents: TimelineRelatedEvent[];
   isJumpDisabled: boolean;
-  onSelectRelatedEvent?: (eventId: number) => void;
-  onJumpToEvent?: (eventId: number) => void;
+  onSelectRelatedEvent?: (eventId: HistoryEventId) => void;
+  onJumpToEvent?: (eventId: HistoryEventId) => void;
 }) {
   const groups = (['From', 'To'] as const)
     .map((group) => ({ group, entries: relatedEvents.filter((related) => timelineRelatedEventGroup(related) === group) }))
@@ -212,8 +213,8 @@ function RelatedEventAction({
 }: {
   related: TimelineRelatedEvent;
   isJumpDisabled: boolean;
-  onSelectRelatedEvent?: (eventId: number) => void;
-  onJumpToEvent?: (eventId: number) => void;
+  onSelectRelatedEvent?: (eventId: HistoryEventId) => void;
+  onJumpToEvent?: (eventId: HistoryEventId) => void;
 }) {
   const eventId = related.eventId;
   const label = timelineRelatedEventLabel(related);

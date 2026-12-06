@@ -20,6 +20,7 @@ import {
 } from 'react';
 import { countLabel } from '@/lib/countLabel';
 import { formatDate, isSameCalendarDay, type TimezonePreference } from '@/lib/format';
+import { compareHistoryEventIds, type HistoryEventId } from '@/lib/historyEventId';
 import type { EventIdRange } from '@/lib/historyRelations';
 import {
   buildSelectedTimelineRelations,
@@ -287,7 +288,7 @@ interface EventState {
 }
 
 interface OpenWait {
-  eventId: number;
+  eventId: HistoryEventId;
   stepType: string;
   fromStepExecutionId: string;
 }
@@ -296,8 +297,8 @@ const normalState: EventState = { status: 'normal', spoken: '' };
 const canceledState: EventState = { status: 'canceled', spoken: 'canceled' };
 
 /** A wait lasts until its Execute starts; cancel decisions, Flow close, and close-time Pending records cancel. */
-function eventStates(chronological: FlowHistoryEvent[], hasNewer: boolean): Map<number, EventState> {
-  const states = new Map<number, EventState>();
+function eventStates(chronological: FlowHistoryEvent[], hasNewer: boolean): Map<HistoryEventId, EventState> {
+  const states = new Map<HistoryEventId, EventState>();
   const openWaits = new Map<string, OpenWait>();
   const cancelOpenWaits = (isTarget: (wait: OpenWait) => boolean) => {
     for (const [stepExecutionId, wait] of openWaits) {
@@ -366,7 +367,7 @@ export interface SubjectRun {
 export interface TimelineEndNote {
   /** A few words beside the newest event, such as "waiting · fires in 2d 6h". */
   label: string;
-  eventId: number;
+  eventId: HistoryEventId;
   isOpen: boolean;
 }
 
@@ -428,7 +429,7 @@ function EventKindLegend() {
 export interface TimelineSelectionLink {
   direction: 'incoming' | 'outgoing';
   kind: TimelineLink['kind'];
-  linkedEventId: number;
+  linkedEventId: HistoryEventId;
 }
 
 /**
@@ -437,10 +438,10 @@ export interface TimelineSelectionLink {
  */
 export function timelineSelectionLinks(
   relations: TimelineSelectedRelations,
-  selectedEventId: number | null,
+  selectedEventId: HistoryEventId | null,
 ): TimelineSelectionLink[] {
   if (selectedEventId === null) return [];
-  const linksByEventId = new Map<number, TimelineSelectionLink>();
+  const linksByEventId = new Map<HistoryEventId, TimelineSelectionLink>();
   for (const related of relations.related) {
     if (related.eventId === undefined || related.location !== 'loaded' || related.eventId === selectedEventId) continue;
     linksByEventId.set(related.eventId, {
@@ -640,12 +641,12 @@ export function HorizontalTimeline({
   relations?: TimelineSelectedRelations;
   paging?: TimelinePaging;
   prunedEventIdRange?: EventIdRange;
-  highlightedEventId?: number | null;
+  highlightedEventId?: HistoryEventId | null;
   /** The selection is the newest event by default, so Live moving it must not move the view. */
   isFollowingLatest?: boolean;
   /** What the run is doing now, shown at the lane's newest end on the newest page. */
   endNote?: TimelineEndNote | null;
-  onShowEndNoteEvent?: (eventId: number) => void;
+  onShowEndNoteEvent?: (eventId: HistoryEventId) => void;
   /** Opens time travel at an event; T calls it for the selected event. */
   onTimeTravelFromEvent?: (event: FlowHistoryEvent) => void;
   /** The run's Flow type; the event filter is saved per Flow type. */
@@ -686,7 +687,7 @@ export function HorizontalTimeline({
   const labelRunWidth = shownEndNote
     ? Math.max(horizontalTimelineLayout.labelRunWidth[labelMode], endNoteRunWidth(shownEndNote.label))
     : horizontalTimelineLayout.labelRunWidth[labelMode];
-  const pageEvents = useMemo(() => [...events].sort((left, right) => left.eventId - right.eventId), [events]);
+  const pageEvents = useMemo(() => [...events].sort((left, right) => compareHistoryEventIds(left.eventId, right.eventId)), [events]);
   const states = useMemo(() => eventStates(pageEvents, paging?.hasNewer ?? false), [pageEvents, paging?.hasNewer]);
   const compiledEventFilter = useMemo(() => compileTimelineEventFilter(eventFilter), [eventFilter]);
   const pageShownFlags = useMemo(
@@ -734,7 +735,7 @@ export function HorizontalTimeline({
     pageShownFlags[laneToPage[laneIndex]] || event.eventId === selectedEventId || event.eventId === highlightedEventId
   )), [highlightedEventId, laneEvents, laneToPage, pageShownFlags, selectedEventId]);
   /** Lane event IDs at the last commit, so a filter change fades in only added events. */
-  const previousLaneEventIds = useRef<ReadonlySet<number>>(new Set());
+  const previousLaneEventIds = useRef<ReadonlySet<HistoryEventId>>(new Set());
   useEffect(() => {
     previousLaneEventIds.current = new Set(laneEvents.map((event) => event.eventId));
   }, [laneEvents]);
@@ -840,7 +841,7 @@ export function HorizontalTimeline({
     return () => observer.disconnect();
   }, []);
 
-  const centeredHighlightId = useRef<number | null>(null);
+  const centeredHighlightId = useRef<HistoryEventId | null>(null);
   // A new page, or Live adding events, keeps the newest end in view unless the reader moved away from it.
   useEffect(() => {
     const targetIndex = highlightedEventId === null ? undefined : indexByEventId.get(highlightedEventId);
@@ -1170,7 +1171,7 @@ export function HorizontalTimeline({
 
   return (
     <div className="timeline-wrap htl">
-      {prunedEventIdRange !== undefined && pageEvents[0]?.eventId === 1 && (
+      {prunedEventIdRange !== undefined && pageEvents[0]?.eventId === 1n && (
         <div className="warning-banner timeline-pruned-banner" role="note">
           {prunedEventIdRange.firstEventId === prunedEventIdRange.lastEventId
             ? `Event #${prunedEventIdRange.firstEventId} was`
@@ -1437,7 +1438,7 @@ export function HorizontalTimeline({
               ].filter(Boolean).join(', ')}
               aria-selected={isSelected}
               className={classes}
-              data-event-id={event.eventId}
+              data-event-id={String(event.eventId)}
               id={`htl-event-${event.eventId}`}
               // A mode switch remounts the labels, so they fade in at their new places.
               key={`${labelMode}-${event.eventId}`}
@@ -1466,7 +1467,9 @@ export function HorizontalTimeline({
             const isSelected = index === selectedIndex;
             const isNextToSelection = selectedIndex >= 0 && Math.abs(index - selectedIndex) === 1;
             // A filtered lane skips event IDs, so it names every tenth lane slot instead.
-            const isOnInterval = (isLaneFiltered ? index : event.eventId) % axisEventInterval === 0;
+            const isOnInterval = isLaneFiltered
+              ? index % axisEventInterval === 0
+              : event.eventId % BigInt(axisEventInterval) === 0n;
             if (!isSelected && (!isOnInterval || isNextToSelection)) return [];
             return [(
               <span
@@ -1489,8 +1492,8 @@ export function HorizontalTimeline({
                 isLinkFlowReduced ? '' : 'is-flowing',
                 line.isLinkedFilteredOut ? 'is-filtered-out' : '',
               ].filter(Boolean).join(' ')}
-              data-from-event-id={line.fromEventId}
-              data-to-event-id={line.toEventId}
+              data-from-event-id={String(line.fromEventId)}
+              data-to-event-id={String(line.toEventId)}
               key={`${line.link.direction}-${line.link.linkedEventId}`}
             >
               <path className="htl-arc-line" d={linkLinePath(line.source, line.target, line.depth)} />
@@ -1556,7 +1559,7 @@ function TimelineEndNoteButton({
 }: {
   endNote: TimelineEndNote;
   left: number;
-  onShowEvent?: (eventId: number) => void;
+  onShowEvent?: (eventId: HistoryEventId) => void;
 }) {
   return (
     <button

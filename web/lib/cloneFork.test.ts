@@ -12,13 +12,13 @@ import { cloneForkSourceOf, suggestedCloneForkFlowId } from './cloneFork';
 describe('cloneForkSourceOf', () => {
   it('reads the source point, including an int64 event ID written as a string', () => {
     expect(cloneForkSourceOf({
-      eventId: 1,
+      eventId: 1n,
       eventTime: null,
       type: 'FlowStartedOrContinued',
       payload: { cloneForkSource: { flowId: 'order-1', runId: 'run-1', runAttempt: 2, eventId: '12' } },
     })).toEqual({ flowId: 'order-1', runId: 'run-1', runAttempt: 2, eventId: '12' });
     expect(cloneForkSourceOf({
-      eventId: 1,
+      eventId: 1n,
       eventTime: null,
       type: 'FlowStartedOrContinued',
       payload: { cloneForkSource: { flowId: 'order-1', eventId: '9007199254740993' } },
@@ -27,9 +27,9 @@ describe('cloneForkSourceOf', () => {
 
   it('returns null for a run that did not start from a clone fork', () => {
     expect(cloneForkSourceOf(null)).toBeNull();
-    expect(cloneForkSourceOf({ eventId: 1, eventTime: null, type: 'FlowStartedOrContinued', payload: {} })).toBeNull();
+    expect(cloneForkSourceOf({ eventId: 1n, eventTime: null, type: 'FlowStartedOrContinued', payload: {} })).toBeNull();
     expect(cloneForkSourceOf({
-      eventId: 2, eventTime: null, type: 'StepExecuteCompleted', payload: { cloneForkSource: { flowId: 'order-1' } },
+      eventId: 2n, eventTime: null, type: 'StepExecuteCompleted', payload: { cloneForkSource: { flowId: 'order-1' } },
     })).toBeNull();
   });
 });
