@@ -6,7 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
@@ -16,6 +16,9 @@ use syn::{Block, Expr, Local, Pat, Stmt, Token, Type, UnOp};
 pub(crate) struct ExpressionCalls<'source> {
     pub(crate) calls: Vec<&'source Expr>,
     pub(crate) locals: BTreeMap<String, &'source Expr>,
+    bound_names: BTreeSet<String>,
+    /// Names bound as `mut` or bound more than once, whose value an initializer cannot prove.
+    unstable_locals: BTreeSet<String>,
     tail: Option<&'source Expr>,
     returns: Vec<(&'source Expr, String)>,
     predicates: Vec<String>,
@@ -40,6 +43,8 @@ impl<'source> ExpressionCalls<'source> {
         Self {
             calls: Vec::new(),
             locals: BTreeMap::new(),
+            bound_names: BTreeSet::new(),
+            unstable_locals: BTreeSet::new(),
             tail: None,
             returns: Vec::new(),
             predicates: Vec::new(),
@@ -68,11 +73,23 @@ impl<'source> ExpressionCalls<'source> {
     }
 
     pub(crate) fn resolve(&self, expression: &'source Expr) -> &'source Expr {
+        self.resolve_locals(expression, false)
+    }
+
+    /// Follows only immutable locals bound once, so the initializer is the value.
+    pub(crate) fn resolve_stable(&self, expression: &'source Expr) -> &'source Expr {
+        self.resolve_locals(expression, true)
+    }
+
+    fn resolve_locals(&self, expression: &'source Expr, stable_only: bool) -> &'source Expr {
         let mut resolved = peel(expression);
         for _ in 0..16 {
             let Some(name) = expression_path(resolved) else {
                 break;
             };
+            if stable_only && self.unstable_locals.contains(&name) {
+                break;
+            }
             let Some(value) = self.locals.get(&name) else {
                 break;
             };
@@ -155,6 +172,20 @@ impl<'source> Visit<'source> for ExpressionCalls<'source> {
     fn visit_expr_closure(&mut self, closure: &'source syn::ExprClosure) {
         let mut nested = Self::from_expression(&closure.body);
         self.calls.append(&mut nested.calls);
+    }
+
+    fn visit_expr_async(&mut self, block: &'source syn::ExprAsync) {
+        let mut nested = Self::empty();
+        nested.visit_block(&block.block);
+        self.calls.append(&mut nested.calls);
+    }
+
+    fn visit_pat_ident(&mut self, binding: &'source syn::PatIdent) {
+        let name = binding.ident.to_string();
+        if binding.mutability.is_some() || !self.bound_names.insert(name.clone()) {
+            self.unstable_locals.insert(name);
+        }
+        visit::visit_pat_ident(self, binding);
     }
 
     fn visit_local(&mut self, local: &'source Local) {

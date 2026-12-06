@@ -10,6 +10,7 @@ package flowviz
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -145,16 +146,20 @@ func TestRustAnalyzerEveryHiddenDecisionIsBlocking(t *testing.T) {
 		"every return hidden":   {"if ready {\n            return Ok(complete());\n        }\n        complete_result()", 2, false},
 		"recognized local kept": {"let decision = " + recognized + ";\n        Ok(decision)", 0, true},
 		"loop tail":             {"loop {\n            if ready {\n                return Ok(" + recognized + ");\n            }\n        }", 0, true},
+		"loop value break":      {"loop {\n            if ready {\n                return Ok(" + recognized + ");\n            }\n            break Ok(complete());\n        }", 1, true},
+		"labeled value break":   {"'outer: loop {\n            for _ in 0..1 {\n                if ready {\n                    break 'outer Ok(complete());\n                }\n                break;\n            }\n            return Ok(" + recognized + ");\n        }", 1, true},
+		"break in macro":        {"loop {\n            if ready {\n                return Ok(" + recognized + ");\n            }\n            select! { () => break Ok(complete()) }\n        }", 1, true},
+		"async block return":    {"let _future = async { return 7; };\n        Ok(" + recognized + ")", 0, true},
+		"mut reassignment":      {"let mut decision = " + recognized + ";\n        if ready {\n            decision = complete();\n        }\n        Ok(decision)", 1, false},
+		"shadowed local":        {"let decision = complete();\n        let decision = " + recognized + ";\n        Ok(decision)", 1, false},
+		"error and panic":       {"if ready {\n            panic!(\"abort\")\n        } else {\n            Err(HandlerError::new(\"not ready\"))\n        }", 0, false},
+		"panic tail":            {"panic!(\"abort\")", 0, false},
+		"early error with try":  {"check_ready(ready)?;\n        Ok(" + recognized + ")", 0, true},
+		"try in result":         {"if ready {\n            return Ok(" + recognized + ");\n        }\n        Ok(complete_result()?)", 1, true},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
-			modified := strings.Replace(string(contents),
-				"fn execute(&self, _context: &mut Context, _input: ()) -> HandlerResult<StepDecision> {\n        Ok(complete())",
-				"fn execute(&self, _context: &mut Context, ready: bool) -> HandlerResult<StepDecision> {\n        "+testCase.execute, 1)
-			require.NotEqual(t, string(contents), modified)
-			modified += "\nfn complete_result() -> HandlerResult<StepDecision> {\n    Ok(StepDecision::graceful_complete(()))\n}\n"
-			graph, err := analyzeRust(t.Context(), source, []byte(modified), "", "")
-			require.NoError(t, err)
+			graph := analyzeRustHiddenExecute(t, source, contents, testCase.execute, "")
 			hiddenCount := 0
 			for _, diagnostic := range graph.Diagnostics {
 				if diagnostic.Code == "hidden_dex_decision" {
@@ -173,6 +178,89 @@ func TestRustAnalyzerEveryHiddenDecisionIsBlocking(t *testing.T) {
 			require.Equal(t, testCase.hasRecognized, hasRecognized)
 		})
 	}
+}
+
+func TestRustAnalyzerHiddenDecisionUsesEachReturnPosition(t *testing.T) {
+	requireRustAnalyzerCargo(t)
+	source := filepath.Join("testdata", "rust", "shapes", "hidden_handlers.rs")
+	contents, err := os.ReadFile(source)
+	require.NoError(t, err)
+	execute := "let decision = complete();\n        if ready {\n            return Ok(decision);\n        }\n        Ok(decision)"
+	graph := analyzeRustHiddenExecute(t, source, contents, execute, "")
+	modified := rustHiddenExecuteSource(t, contents, execute, "")
+	returnLine, returnColumn := sourcePosition(t, modified, "return Ok(decision);", "decision);")
+	tailLine, tailColumn := returnLine+2, strings.Index("        Ok(decision)", "decision")+1
+	hidden := make([]Diagnostic, 0)
+	for _, diagnostic := range graph.Diagnostics {
+		if diagnostic.Code == "hidden_dex_decision" {
+			hidden = append(hidden, diagnostic)
+		}
+	}
+	require.Len(t, hidden, 2, "%+v", graph.Diagnostics)
+	for index, position := range [][2]int{{returnLine, returnColumn}, {tailLine, tailColumn}} {
+		require.Equal(t, position[0], hidden[index].Span.StartLine)
+		require.Equal(t, position[1], hidden[index].Span.StartColumn)
+		unknownID := fmt.Sprintf("unknown:step:Start:%d:%d", position[0], position[1])
+		require.True(t, graphHasNode(graph, unknownID, "unknown"), "%+v", graph.Nodes)
+		require.True(t, graphHasLabeledEdge(graph, "transition", "step:Start", unknownID, "dynamic"))
+	}
+}
+
+func TestRustAnalyzerHiddenTimeoutDecisionIsBlocking(t *testing.T) {
+	requireRustAnalyzerCargo(t)
+	source := filepath.Join("testdata", "rust", "shapes", "hidden_handlers.rs")
+	contents, err := os.ReadFile(source)
+	require.NoError(t, err)
+	const timeoutHandler = "impl Flow for Sample {\n" +
+		"    fn timeout_handler(&self) -> Option<FlowTimeoutHandler<Self>> {\n        Some(Self::handle_timeout)\n    }\n\n" +
+		"    fn steps(&self)"
+	const timeoutMethod = "\nimpl Sample {\n" +
+		"    fn handle_timeout(&self, context: &mut Context) -> HandlerResult<StepDecision> {\n" +
+		"        if context.ready() {\n            return Ok(StepDecision::force_fail(\"late\"));\n        }\n" +
+		"        Ok(timeout_decision())\n    }\n}\n"
+	modified := strings.Replace(string(contents), "impl Flow for Sample {\n    fn steps(&self)", timeoutHandler, 1)
+	require.NotEqual(t, string(contents), modified)
+	modified += timeoutMethod
+	graph, err := analyzeRust(t.Context(), source, []byte(modified), "", "")
+	require.NoError(t, err)
+	line, column := sourcePosition(t, modified, "        Ok(timeout_decision())", "timeout_decision()")
+	hidden := make([]Diagnostic, 0)
+	for _, diagnostic := range graph.Diagnostics {
+		if diagnostic.Code == "hidden_dex_decision" && strings.HasPrefix(diagnostic.Message, "handle_timeout") {
+			hidden = append(hidden, diagnostic)
+		}
+	}
+	require.Len(t, hidden, 1, "%+v", graph.Diagnostics)
+	require.Equal(t, "error", hidden[0].Severity)
+	require.Equal(t, "handle_timeout must directly return a Dex decision such as StepDecision::go_to or StepDecision::force_fail (timeout_decision())", hidden[0].Message)
+	require.Equal(t, line, hidden[0].Span.StartLine)
+	require.Equal(t, column, hidden[0].Span.StartColumn)
+	unknownID := fmt.Sprintf("unknown:timeout_handler:Sample:%d:%d", line, column)
+	require.True(t, graphHasNode(graph, unknownID, "unknown"), "%+v", graph.Nodes)
+	require.True(t, graphHasLabeledEdge(graph, "transition", "timeout_handler:Sample", unknownID, "dynamic"))
+	hasRecognized := false
+	for _, node := range graph.Nodes {
+		if node.Kind == "decision" && node.ParentID == "timeout_handler:Sample" && node.Decision.Type == "forceFail" {
+			hasRecognized = true
+		}
+	}
+	require.True(t, hasRecognized)
+}
+
+func rustHiddenExecuteSource(t *testing.T, contents []byte, execute string, extra string) string {
+	t.Helper()
+	modified := strings.Replace(string(contents),
+		"fn execute(&self, _context: &mut Context, _input: ()) -> HandlerResult<StepDecision> {\n        Ok(complete())",
+		"fn execute(&self, _context: &mut Context, ready: bool) -> HandlerResult<StepDecision> {\n        "+execute, 1)
+	require.NotEqual(t, string(contents), modified)
+	return modified + "\nfn complete_result() -> HandlerResult<StepDecision> {\n    Ok(StepDecision::graceful_complete(()))\n}\n" + extra
+}
+
+func analyzeRustHiddenExecute(t *testing.T, source string, contents []byte, execute string, extra string) *Graph {
+	t.Helper()
+	graph, err := analyzeRust(t.Context(), source, []byte(rustHiddenExecuteSource(t, contents, execute, extra)), "", "")
+	require.NoError(t, err)
+	return graph
 }
 
 func rustGraphHasEdge(graph *Graph, kind, source, target string) bool {

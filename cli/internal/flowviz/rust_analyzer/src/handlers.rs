@@ -12,9 +12,10 @@ use proc_macro2::Span;
 use serde_json::json;
 use syn::{Block, Expr, Item, spanned::Spanned};
 
+use crate::decision_exits::{HandlerOutcome, add_hidden_decision, is_error_or_diverging};
 use crate::expressions::{
     ExpressionCalls, arguments, associated_call, associated_name, block_tail, expression_path,
-    join_predicates, literal_string, macro_arguments, match_predicate, peel, source_text,
+    literal_string, macro_arguments, peel,
 };
 use crate::metadata::ResourceKind;
 use crate::metadata::rpc_output_keys;
@@ -69,11 +70,6 @@ impl<'source> HandlerExpressions<'source> {
         }
         handler
     }
-}
-
-pub(crate) struct HandlerOutcome<'source> {
-    pub(crate) expression: &'source Expr,
-    pub(crate) condition: String,
 }
 
 impl<'source> RustFlowSource<'source> {
@@ -442,7 +438,8 @@ impl<'source> RustFlowSource<'source> {
     }
 
     fn analyze_decisions(&self, handler: &HandlerExpressions<'_>, graph: &mut RustFlowGraph) {
-        let outcomes = self.handler_outcomes(handler);
+        let exits = self.decision_exits(handler);
+        let outcomes = &exits.outcomes;
         let decisions: Vec<_> = outcomes
             .iter()
             .filter_map(|outcome| {
@@ -451,17 +448,13 @@ impl<'source> RustFlowSource<'source> {
             })
             .collect();
         if handler.phase != "rpc" {
-            let hidden: Vec<_> = outcomes
-                .iter()
-                .filter(|outcome| {
-                    !is_error_or_diverging(outcome.expression)
-                        && self.decision_root(outcome.expression, handler).is_none()
-                })
-                .collect();
-            for outcome in &hidden {
-                add_hidden_decision(handler, Some(outcome.expression), graph);
+            for outcome in outcomes.iter().filter(|outcome| {
+                !is_error_or_diverging(outcome.expression)
+                    && self.decision_root(outcome.expression, handler).is_none()
+            }) {
+                add_hidden_decision(handler, Some(outcome), graph);
             }
-            if decisions.is_empty() && hidden.is_empty() && !returns_only_error(&outcomes) {
+            if outcomes.is_empty() && exits.diverging_statements == 0 {
                 add_hidden_decision(handler, None, graph);
             }
         }
@@ -489,7 +482,11 @@ impl<'source> RustFlowSource<'source> {
     ) -> Option<(&'expression Expr, &'static str)> {
         let mut current = expression;
         loop {
-            let resolved = handler.calls.resolve(current);
+            let resolved = if handler.phase == "rpc" {
+                handler.calls.resolve(current)
+            } else {
+                handler.calls.resolve_stable(current)
+            };
             if let Some((owner, method)) = associated_name(resolved) {
                 let decision = match (owner.as_str(), method.as_str()) {
                     ("StepDecision", "go_to") => "goTo",
@@ -528,7 +525,7 @@ impl<'source> RustFlowSource<'source> {
         decision_type: &str,
         graph: &mut RustFlowGraph,
     ) {
-        let location = outcome.expression.span();
+        let location = outcome.location;
         let id = located_id(&format!("decision:{}", handler.id), location);
         let calls = ExpressionCalls::from_expression(outcome.expression);
         let mut cancellations = Vec::new();
@@ -841,154 +838,6 @@ impl<'source> RustFlowSource<'source> {
             }
         }
     }
-
-    pub(crate) fn handler_outcomes<'expression>(
-        &self,
-        handler: &HandlerExpressions<'expression>,
-    ) -> Vec<HandlerOutcome<'expression>> {
-        let mut outcomes = Vec::new();
-        for (expression, condition) in handler.calls.conditional_returns() {
-            self.collect_outcomes(expression, condition, &handler.calls, &mut outcomes, 0);
-        }
-        if outcomes.len() > 1 && outcomes.iter().any(|outcome| !outcome.condition.is_empty()) {
-            for outcome in &mut outcomes {
-                if outcome.condition.is_empty() {
-                    outcome.condition = "otherwise".to_owned();
-                }
-            }
-        }
-        outcomes
-    }
-
-    fn collect_outcomes<'expression>(
-        &self,
-        expression: &'expression Expr,
-        condition: &str,
-        calls: &ExpressionCalls<'expression>,
-        outcomes: &mut Vec<HandlerOutcome<'expression>>,
-        depth: usize,
-    ) {
-        if depth >= 24 {
-            return;
-        }
-        let expression = calls.resolve(expression);
-        match expression {
-            Expr::Block(block) => {
-                if let Some(tail) = block_tail(&block.block) {
-                    self.collect_outcomes(
-                        tail,
-                        &join_predicates(condition, calls.tail_predicate(tail)),
-                        calls,
-                        outcomes,
-                        depth + 1,
-                    );
-                }
-            }
-            Expr::If(branch) => {
-                let predicate = source_text(&branch.cond);
-                if let Some(tail) = block_tail(&branch.then_branch) {
-                    self.collect_outcomes(
-                        tail,
-                        &join_predicates(
-                            &join_predicates(condition, &predicate),
-                            calls.tail_predicate(tail),
-                        ),
-                        calls,
-                        outcomes,
-                        depth + 1,
-                    );
-                }
-                if let Some((_, alternative)) = &branch.else_branch {
-                    self.collect_outcomes(
-                        alternative,
-                        &join_predicates(condition, &format!("!({predicate})")),
-                        calls,
-                        outcomes,
-                        depth + 1,
-                    );
-                }
-            }
-            Expr::Match(branch) => {
-                for arm in &branch.arms {
-                    let predicate = match_predicate(&branch.expr, arm);
-                    self.collect_outcomes(
-                        &arm.body,
-                        &join_predicates(condition, &predicate),
-                        calls,
-                        outcomes,
-                        depth + 1,
-                    );
-                }
-            }
-            Expr::Call(call) if expression_path(&call.func).as_deref() == Some("Ok") => {
-                if let Some(value) = call.args.first() {
-                    self.collect_outcomes(value, condition, calls, outcomes, depth + 1);
-                }
-            }
-            Expr::Return(_) => {}
-            _ => outcomes.push(HandlerOutcome {
-                expression,
-                condition: condition.to_owned(),
-            }),
-        }
-    }
-}
-
-/// Reports one returned expression, or the whole handler when `returned` is `None`.
-fn add_hidden_decision(
-    handler: &HandlerExpressions<'_>,
-    returned: Option<&Expr>,
-    graph: &mut RustFlowGraph,
-) {
-    let location = returned.map_or_else(|| handler.block.span(), Spanned::span);
-    let unknown = located_id(&format!("unknown:{}", handler.id), location);
-    graph.node(
-        unknown.clone(),
-        "unknown",
-        "Dynamic Dex decision",
-        location,
-        json!({}),
-    );
-    graph.edge(
-        "transition",
-        handler.id,
-        &unknown,
-        "dynamic",
-        location,
-        json!({}),
-    );
-    let message = if handler.phase == "timeout" {
-        let mut message = "handle_timeout must directly return a Dex decision such as StepDecision::go_to or StepDecision::force_fail".to_owned();
-        if let Some(returned) = returned {
-            message.push_str(&format!(" ({})", source_text(returned)));
-        }
-        message
-    } else {
-        "execute must directly return a Dex decision such as StepDecision::go_to or StepDecision::graceful_complete".to_owned()
-    };
-    graph.diagnostic("error", "hidden_dex_decision", message, Some(location));
-}
-
-/// An `Err` result, a panicking macro, or a `loop` tail ends the handler without a decision.
-/// A `loop` tail reports its decisions through the `return` expressions inside it.
-fn is_error_or_diverging(expression: &Expr) -> bool {
-    match expression {
-        Expr::Call(call) => expression_path(&call.func).as_deref() == Some("Err"),
-        Expr::Loop(_) => true,
-        Expr::Macro(invocation) => invocation.mac.path.segments.last().is_some_and(|segment| {
-            matches!(
-                segment.ident.to_string().as_str(),
-                "panic" | "unreachable" | "todo" | "unimplemented" | "bail"
-            )
-        }),
-        _ => false,
-    }
-}
-
-pub(crate) fn returns_only_error(outcomes: &[HandlerOutcome<'_>]) -> bool {
-    !outcomes.is_empty() && outcomes.iter().all(|outcome| {
-        matches!(outcome.expression, Expr::Call(call) if expression_path(&call.func).as_deref() == Some("Err"))
-    })
 }
 
 pub(crate) fn expression_elements(expression: &Expr) -> Vec<&Expr> {

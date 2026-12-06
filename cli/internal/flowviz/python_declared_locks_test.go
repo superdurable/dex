@@ -443,7 +443,7 @@ func TestPythonDeclaredLockDiagnostics(t *testing.T) {
 				rpcLocks:      "cart_lock.lock()",
 				stepOptions:   pythonStepLocks("execute_lock_attributes", "CartFlow.cart_lock.lock()"),
 				rpcBody:       "self.total.set(context, 1)",
-				waitBody:      "return configured_decision()",
+				waitBody:      "if input:\n            return configured_decision()",
 				executeBody:   pythonReadThenWriteTotal,
 			},
 			diagnostics: []string{"warning lock_requirement_not_declared"},

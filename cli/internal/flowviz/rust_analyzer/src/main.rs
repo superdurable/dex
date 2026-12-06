@@ -8,6 +8,7 @@
 
 //! Parse Rust workflow source for `dexcli visualize`.
 
+mod decision_exits;
 mod expressions;
 mod external_call_macros;
 mod external_call_origins;

@@ -9,10 +9,11 @@
 use serde_json::{Value, json};
 use syn::{Expr, spanned::Spanned};
 
+use crate::decision_exits::returns_only_error;
 use crate::expressions::{
     arguments, associated_name, block_tail, expression_path, macro_arguments,
 };
-use crate::handlers::{HandlerExpressions, expression_elements, returns_only_error};
+use crate::handlers::{HandlerExpressions, expression_elements};
 use crate::{RustFlowGraph, RustFlowSource, located_id, source_span};
 
 impl RustFlowSource<'_> {
