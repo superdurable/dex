@@ -23,6 +23,7 @@ from typing import Any, Awaitable, Callable
 import grpc
 from google.protobuf.timestamp_pb2 import Timestamp
 
+from dex._grpc_errors import _log_rpc_failure
 from dex.dexpb import dex_pb2 as pb
 from dex.flow_definition import (
     FlowDefinitionDocument,
@@ -358,8 +359,10 @@ def _log_worker_upload_failure(failure: Exception) -> None:
             failure,
         )
         return
-    _LOGGER.warning(
-        "Flow definition upload failed; the Worker continues starting: %s",
+    _log_rpc_failure(
+        _LOGGER,
+        logging.WARNING,
+        "Flow definition upload failed; the Worker continues starting",
         failure,
     )
 

@@ -22,6 +22,7 @@ import {
   type UploadFlowDefinitionsRequest,
   type UploadFlowDefinitionsResponse,
 } from "./gen/dex.js";
+import { rpcFailureForLog } from "./grpc-status.js";
 
 export const maxFlowDefinitionsPerUpload = 256;
 export const maxFlowDefinitionUploadContentBytes = 16 * 1024 * 1024;
@@ -266,7 +267,7 @@ function logWorkerUploadFailure(failure: unknown): void {
     );
     return;
   }
-  console.warn("Flow definition upload failed; the Worker continues starting", failure);
+  console.warn("Flow definition upload failed; the Worker continues starting", rpcFailureForLog(failure));
 }
 
 function logWorkerUploadResults(

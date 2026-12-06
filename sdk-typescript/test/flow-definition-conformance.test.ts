@@ -12,8 +12,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { format } from "node:util";
 
-import { Server, ServerCredentials, type sendUnaryData } from "@grpc/grpc-js";
+import { credentials, Metadata, Server, ServerCredentials, status, type sendUnaryData } from "@grpc/grpc-js";
 
 import { Registry, StepList, Worker, type BlobCache, type Flow } from "../src/index.js";
 import {
@@ -28,6 +29,7 @@ import {
   type PreparedFlowDefinition,
 } from "../src/flow-definition-upload.js";
 import {
+  FlowServiceClient,
   FlowServiceService,
   WorkerTaskServiceService,
   type FlowServiceServer,
@@ -232,6 +234,55 @@ class MemoryBlobCache implements BlobCache {
   public deleteAll(): void {}
 
   public close(): void {}
+}
+
+for (const [code, hint] of [
+  [status.UNAUTHENTICATED, "Check the credentials configured for Dex."],
+  [status.PERMISSION_DENIED, "Check that the credentials have permission for this Dex operation."],
+  [status.INVALID_ARGUMENT, undefined],
+] as const) {
+  test(`Worker upload logs ${status[code]} safely`, async (context) => {
+    const sentinel = "sentinel-server-detail";
+    const server = new Server();
+    server.addService(FlowServiceService, {
+      uploadFlowDefinitions(_call, callback) {
+        callback({ code, details: sentinel });
+      },
+    } as Pick<FlowServiceServer, "uploadFlowDefinitions">);
+    context.after(() => server.forceShutdown());
+    const port = await new Promise<number>((resolve, reject) => {
+      server.bindAsync("127.0.0.1:0", ServerCredentials.createInsecure(), (error, boundPort) => {
+        if (error !== null) reject(error);
+        else resolve(boundPort);
+      });
+    });
+    const client = new FlowServiceClient(`127.0.0.1:${port}`, credentials.createInsecure());
+    context.after(() => client.close());
+    const warn = context.mock.method(console, "warn", () => {});
+    const upload = (request: UploadFlowDefinitionsRequest, deadline: Date) =>
+      new Promise<UploadFlowDefinitionsResponse>((resolve, reject) => {
+        client.uploadFlowDefinitions(request, new Metadata(), { deadline }, (failure, response) => {
+          if (failure !== null) reject(failure);
+          else resolve(response);
+        });
+      });
+    const definition = {
+      flowType: "HangingUploadFlow", content: Buffer.from(fdg("HangingUploadFlow")), generatedAt: new Date(), origin: "test",
+    };
+    await uploadWorkerFlowDefinitions(upload, [definition], new Set([definition.flowType]), "test", 5_000);
+    const output = warn.mock.calls.map(({ arguments: args }) => format(...args)).join("\n");
+    assert.ok(output.includes("Flow definition upload failed"));
+    assert.ok(output.includes(status[code]));
+    if (hint === undefined) {
+      assert.ok(output.includes(sentinel));
+    } else {
+      assert.ok(output.includes(hint));
+      assert.ok(!output.includes(sentinel));
+    }
+    await assert.rejects(upload({ definitions: [], uploader: "test", force: false }, new Date(Date.now() + 5_000)), {
+      code, details: sentinel,
+    });
+  });
 }
 
 test("Worker close cancels an in-flight upload", async () => {

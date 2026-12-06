@@ -519,7 +519,7 @@ func (stream *pullStream) run() {
 			if !stream.takeReopenGrant() {
 				return
 			}
-			stream.worker.service.logger.Warn("Worker task stream rejected its token; reconnecting with a fresh token", "queue", stream.queue, "error", err)
+			stream.worker.service.logger.Warn("Worker task stream rejected its token; reconnecting with a fresh token", "queue", stream.queue, "error", rpcFailureForLog(err))
 			hasReconnectedWithFreshToken = true
 			continue
 		}
@@ -533,10 +533,10 @@ func (stream *pullStream) run() {
 			})
 			backoff = time.Minute
 		} else if isPermanent {
-			stream.worker.service.logger.Error("Worker task stream rejected", "queue", stream.queue, "error", err)
+			stream.worker.service.logger.Error("Worker task stream rejected", "queue", stream.queue, "error", rpcFailureForLog(err))
 			backoff = time.Minute
 		} else if err != nil && !errors.Is(err, io.EOF) {
-			stream.worker.service.logger.Warn("Worker task stream disconnected", "queue", stream.queue, "error", err)
+			stream.worker.service.logger.Warn("Worker task stream disconnected", "queue", stream.queue, "error", rpcFailureForLog(err))
 		}
 		// Only the reopen rule continues this runner; a stream closed on purpose never reopens.
 		if !stream.takeReopenGrant() {
@@ -863,10 +863,10 @@ func (stream *pullStream) rejectTask(taskID string, reason dexpb.PollWorkerTaskR
 	}
 	// The server re-dispatches a task whose stream closed before the rejection arrived.
 	if stream.isClosedStreamSendError(err, wasPollStreamFinished) {
-		stream.worker.service.logger.Debug("reject Worker task on closed stream", "error", err)
+		stream.worker.service.logger.Debug("reject Worker task on closed stream", "error", rpcFailureForLog(err))
 		return
 	}
-	stream.worker.service.logger.Error("reject Worker task", "error", err)
+	stream.worker.service.logger.Error("reject Worker task", "error", rpcFailureForLog(err))
 }
 
 // sendReject sends a reject frame on the current poll stream.
@@ -916,7 +916,7 @@ func (stream *pullStream) executeTask(ctx context.Context, task *dexpb.PollWorke
 				workerError,
 			)
 			if sendErr := stream.sendTaskFrame(&dexpb.PollWorkerTaskFrame{TaskId: task.GetTaskId(), Output: &dexpb.PollWorkerTaskFrame_WorkerError{WorkerError: workerError}}); sendErr != nil {
-				stream.worker.service.logger.Error("send Worker error", "error", sendErr)
+				stream.worker.service.logger.Error("send Worker error", "error", rpcFailureForLog(sendErr))
 			}
 		}
 	}()
@@ -1058,7 +1058,7 @@ func (stream *pullStream) startKeepalive() {
 				return
 			case <-ticker.C:
 				if err := stream.sendKeepalivePong(done); err != nil {
-					stream.worker.service.logger.Debug("send Worker keepalive Pong", "error", err)
+					stream.worker.service.logger.Debug("send Worker keepalive Pong", "error", rpcFailureForLog(err))
 					return
 				}
 			}
@@ -1118,7 +1118,7 @@ func (stream *pullStream) closeSend() {
 	}
 	stream.isSendClosed = true
 	if err := stream.stream.CloseSend(); err != nil {
-		stream.worker.service.logger.Debug("close Worker poll send", "error", err)
+		stream.worker.service.logger.Debug("close Worker poll send", "error", rpcFailureForLog(err))
 	}
 }
 

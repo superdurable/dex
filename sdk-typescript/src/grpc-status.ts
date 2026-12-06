@@ -44,6 +44,23 @@ interface AnyDetail {
   readonly value: Uint8Array;
 }
 
+export function rpcFailureForLog(failure: unknown): unknown {
+  const seen = new Set<object>();
+  let cause = failure;
+  while (typeof cause === "object" && cause !== null && !seen.has(cause)) {
+    seen.add(cause);
+    const { code, cause: nestedCause } = cause as { code?: number; cause?: unknown };
+    if (code === status.UNAUTHENTICATED) {
+      return "UNAUTHENTICATED: Check the credentials configured for Dex.";
+    }
+    if (code === status.PERMISSION_DENIED) {
+      return "PERMISSION_DENIED: Check that the credentials have permission for this Dex operation.";
+    }
+    cause = nestedCause;
+  }
+  return failure;
+}
+
 export function workerErrorResponse(failure: unknown, grpcStatus: status = status.UNKNOWN): WorkerErrorResponse {
   const retryAfterError = failure instanceof RetryAfterError ? failure : undefined;
   const cause =

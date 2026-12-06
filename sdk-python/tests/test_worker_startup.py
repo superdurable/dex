@@ -13,12 +13,17 @@ import threading
 from collections.abc import AsyncIterator, Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from typing import Any, Iterator, cast
 
 import grpc
 import pytest
 from google.protobuf import empty_pb2
 
+from dex._flow_definition_upload import (
+    PreparedFlowDefinition,
+    upload_worker_flow_definitions,
+)
 from dex.async_worker import AsyncWorker
 from dex.attribute import Attribute, AttributeIndex, IndexType
 from dex.blob_cache import BlobCacheConfig
@@ -148,6 +153,59 @@ class SyncService(
             self.rpc_started.set()
             if not self.release_rpc.wait(timeout=10):
                 raise TimeoutError("startup RPC was not released")
+
+
+@pytest.mark.parametrize(
+    "code, hint",
+    [
+        (grpc.StatusCode.UNAUTHENTICATED, "Check the credentials configured for Dex."),
+        (
+            grpc.StatusCode.PERMISSION_DENIED,
+            "Check that the credentials have permission for this Dex operation.",
+        ),
+        (grpc.StatusCode.INVALID_ARGUMENT, None),
+    ],
+)
+def test_worker_upload_redacts_authentication_details(
+    code: grpc.StatusCode, hint: str | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    sentinel = "sentinel-server-detail"
+
+    class RejectingUploadService(SyncService):
+        def UploadFlowDefinitions(
+            self,
+            request: pb.UploadFlowDefinitionsRequest,
+            context: grpc.ServicerContext,
+        ) -> pb.UploadFlowDefinitionsResponse:
+            context.abort(code, sentinel)
+
+    server, port = _start_flow_server(RejectingUploadService())
+    try:
+        with grpc.insecure_channel(f"127.0.0.1:{port}") as channel:
+            stub = dex_pb2_grpc.FlowServiceStub(channel)  # type: ignore[no-untyped-call]
+            definition = PreparedFlowDefinition(
+                flow_type="IndexedFlow",
+                content=b'{"schemaVersion":"2.0","flow":{"name":"IndexedFlow"}}',
+                generated_at=datetime(2026, 11, 1, tzinfo=timezone.utc),
+                origin="test",
+            )
+            upload_worker_flow_definitions(
+                stub.UploadFlowDefinitions, [definition], {"IndexedFlow"}, "test", 5
+            )
+            with pytest.raises(grpc.RpcError) as rejected:
+                stub.UploadFlowDefinitions(pb.UploadFlowDefinitionsRequest(), timeout=5)
+            assert rejected.value.code() is code
+            assert rejected.value.details() == sentinel
+    finally:
+        server.stop(0).wait()
+
+    assert "Flow definition upload failed" in caplog.text
+    assert code.name in caplog.text
+    if hint is None:
+        assert sentinel in caplog.text
+    else:
+        assert hint in caplog.text
+        assert sentinel not in caplog.text
 
 
 def test_worker_synchronizes_indexes_before_polling() -> None:

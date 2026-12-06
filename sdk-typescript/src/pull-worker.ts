@@ -48,7 +48,7 @@ import {
   type PayloadEncryption,
 } from "./payload-value-encryption.js";
 import { Timestamp } from "./gen/google/protobuf/timestamp.js";
-import { workerErrorResponse } from "./grpc-status.js";
+import { rpcFailureForLog, workerErrorResponse } from "./grpc-status.js";
 import type { StepOutputEmitter } from "./invocation-context.js";
 import type { PullWorkerOptions } from "./options.js";
 import { PullRegistration, PullRegistrationError } from "./pull-registration.js";
@@ -387,7 +387,7 @@ export class PullWorker implements PullSlotStreamHost {
       try {
         this.handleFrame(poll, response);
       } catch (failure) {
-        console.error("handle Worker task frame", failure);
+        console.error("handle Worker task frame", rpcFailureForLog(failure));
         this.disconnect(poll);
       }
     });
@@ -436,7 +436,7 @@ export class PullWorker implements PullSlotStreamHost {
         taskQueue: this.taskQueue,
       } } });
     } catch (failure) {
-      console.error("Worker task registration failed", failure);
+      console.error("Worker task registration failed", rpcFailureForLog(failure));
       this.disconnect(poll);
     }
   }
@@ -500,7 +500,7 @@ export class PullWorker implements PullSlotStreamHost {
         try {
           this.send(poll, { frame: { $case: "pong", value: {} } });
         } catch (failure) {
-          console.error("send Worker task Pong", failure);
+          console.error("send Worker task Pong", rpcFailureForLog(failure));
           this.disconnect(poll);
         }
         break;
@@ -568,7 +568,7 @@ export class PullWorker implements PullSlotStreamHost {
       try {
         this.send(poll, { frame: { $case: "pong", value: {} } });
       } catch (failure) {
-        console.error("send Worker keepalive Pong", failure);
+        console.error("send Worker keepalive Pong", rpcFailureForLog(failure));
         this.disconnect(poll);
       }
     }, BUSY_PULL_STREAM_KEEPALIVE_MS);
@@ -609,7 +609,7 @@ export class PullWorker implements PullSlotStreamHost {
     try {
       this.send(poll, { frame: { $case: "reject", value: { taskId, reason } } });
     } catch (failure) {
-      console.error("reject Worker task", failure);
+      console.error("reject Worker task", rpcFailureForLog(failure));
       this.disconnect(poll);
     }
   }
@@ -653,7 +653,7 @@ export class PullWorker implements PullSlotStreamHost {
             $case: "workerError", value: response,
           } });
         } catch (sendFailure) {
-          console.error("send Worker error", sendFailure);
+          console.error("send Worker error", rpcFailureForLog(sendFailure));
           this.disconnect(poll);
         }
       }
@@ -883,11 +883,11 @@ export class PullWorker implements PullSlotStreamHost {
       status.UNAUTHENTICATED, status.PERMISSION_DENIED, status.INVALID_ARGUMENT,
       status.RESOURCE_EXHAUSTED,
     ].includes(failure.code)) {
-      console.error("Worker task stream rejected", poll.queue, failure);
+      console.error("Worker task stream rejected", poll.queue, rpcFailureForLog(failure));
       delayMs = 60_000 + Math.floor(Math.random() * 30_000);
     } else {
       if (failure !== undefined && failure.code !== status.CANCELLED) {
-        console.warn("Worker task stream disconnected", poll.queue, failure);
+        console.warn("Worker task stream disconnected", poll.queue, rpcFailureForLog(failure));
       }
       delayMs = poll.backoffMs + Math.floor(Math.random() * poll.backoffMs / 2);
       poll.backoffMs = Math.min(poll.backoffMs * 2, 5_000);

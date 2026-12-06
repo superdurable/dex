@@ -29,13 +29,13 @@ use tokio_stream::{StreamExt, wrappers::ReceiverStream};
 use tonic::transport::Endpoint;
 use tonic::{Code, Status};
 
-use crate::Credential;
 use crate::client_options::GrpcMessageLimits;
 use crate::context::InvocationCancellation;
 use crate::credential::{CredentialChannel, CredentialInterceptor};
 use crate::pull_registration::PullRegistration;
+use crate::sdk_error::rpc_status_for_log;
 use crate::worker_dispatcher::WorkerDispatcher;
-use crate::{PullWorkerOptions, SdkError, SdkResult};
+use crate::{Credential, PullWorkerOptions, SdkError, SdkResult};
 
 #[cfg(test)]
 mod final_frame_lock_tests;
@@ -670,7 +670,7 @@ impl PullStream {
                                             let status = self.task_queue_mismatch(&registered.task_queue);
                                             reset_guard.allow_clean_half_close();
                                             if let Err(drain_status) = close_poll_send_and_wait(&mut sender, &mut response_stream, &mut self.stop, self.stop_drain_timeout, false, &reset_guard).await {
-                                                tracing::debug!(%drain_status, "drain Worker stream after task queue mismatch");
+                                                tracing::debug!(status = %rpc_status_for_log(&drain_status), "drain Worker stream after task queue mismatch");
                                             }
                                             return (false, false, Err(status));
                                         }
@@ -678,7 +678,7 @@ impl PullStream {
                                             // Half-close and drop later tasks so Dex returns them without consuming an attempt.
                                             reset_guard.allow_clean_half_close();
                                             if let Err(drain_status) = close_poll_send_and_wait(&mut sender, &mut response_stream, &mut self.stop, self.stop_drain_timeout, false, &reset_guard).await {
-                                                tracing::debug!(%drain_status, "drain Worker stream after registration limit failure");
+                                                tracing::debug!(status = %rpc_status_for_log(&drain_status), "drain Worker stream after registration limit failure");
                                             }
                                             return (false, false, Err(status));
                                         }
@@ -1467,6 +1467,7 @@ mod tests {
     mod output_lifecycle;
     mod reserved_slots;
     mod task_queue;
+    mod transport_failure_logging;
 
     #[derive(Clone)]
     struct RegistrationService {

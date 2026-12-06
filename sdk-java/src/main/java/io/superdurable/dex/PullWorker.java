@@ -1405,7 +1405,7 @@ final class PullWorker {
                 scheduleTaskTimers(deadlineDelayMillis);
                 handlers.execute(() -> runTask(task));
             } catch (RuntimeException admissionFailure) {
-                LOGGER.log(Level.WARNING, "cannot start Worker task", admissionFailure);
+                RpcFailureLog.log(LOGGER, Level.WARNING, "cannot start Worker task", admissionFailure);
                 reset("Worker cannot start task");
                 finishTask();
                 return;
@@ -1482,7 +1482,7 @@ final class PullWorker {
                         throw new IllegalArgumentException("unsupported Worker task request");
                 }
             } catch (Throwable failure) {
-                LOGGER.log(Level.SEVERE, "Java pull Worker invocation failed", failure);
+                RpcFailureLog.log(LOGGER, Level.SEVERE, "Java pull Worker invocation failed", failure);
                 sendFrame(PollWorkerTaskFrame.newBuilder()
                         .setWorkerError(errorMapper.mapFailure(failure, cancellationStatus))
                         .build());
@@ -1629,7 +1629,7 @@ final class PullWorker {
                 } catch (RuntimeException failure) {
                     synchronized (PullWorker.this) {
                         if (target == connection && !target.isCancelled && !isClosed) {
-                            LOGGER.log(Level.WARNING, "Worker task stream write failed", failure);
+                            RpcFailureLog.log(LOGGER, Level.WARNING, "Worker task stream write failed", failure);
                             reset("Worker task stream write failed");
                         }
                     }
@@ -1832,9 +1832,9 @@ final class PullWorker {
                 hasLoggedUnsupported = true;
                 LOGGER.log(Level.SEVERE, "pull Worker polling is unsupported by this Dex server", failure);
             } else if (isPermanent && code != Status.Code.UNIMPLEMENTED) {
-                LOGGER.log(Level.SEVERE, "Worker task stream rejected for slot kind " + slotKind, failure);
+                RpcFailureLog.log(LOGGER, Level.SEVERE, "Worker task stream rejected for slot kind " + slotKind, failure);
             } else if (failure != null && code != Status.Code.CANCELLED) {
-                LOGGER.log(Level.WARNING, "Worker task stream disconnected for slot kind " + slotKind, failure);
+                RpcFailureLog.log(LOGGER, Level.WARNING, "Worker task stream disconnected for slot kind " + slotKind, failure);
             }
             if (isDraining) {
                 backoffMillis = 100L;

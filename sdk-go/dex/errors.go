@@ -24,6 +24,22 @@ var (
 	errInvalidInvocationContext = errors.New("dex: invalid invocation context")
 )
 
+func rpcFailureForLog(failure error) any {
+	code := status.Code(failure)
+	var serviceFailure *ServiceError
+	if errors.As(failure, &serviceFailure) && serviceFailure != nil {
+		code = serviceFailure.Code
+	}
+	switch code {
+	case codes.Unauthenticated:
+		return "UNAUTHENTICATED: Check the credentials configured for Dex."
+	case codes.PermissionDenied:
+		return "PERMISSION_DENIED: Check that the credentials have permission for this Dex operation."
+	default:
+		return failure
+	}
+}
+
 // AttributeMapNotLoadedError reports an AttributeMap entry read omitted by invocation options.
 type AttributeMapNotLoadedError struct {
 	// Name is the AttributeMap name or its physical instance name.

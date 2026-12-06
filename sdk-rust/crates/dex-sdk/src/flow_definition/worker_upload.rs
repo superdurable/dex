@@ -20,6 +20,7 @@ use super::{
     map_upload_result, rewrite_source_paths, upload_requests,
 };
 use crate::credential::CredentialChannel;
+use crate::sdk_error::rpc_status_for_log;
 
 /// Uploads the registered Flow types' definitions; every failure is logged, never returned.
 ///
@@ -75,8 +76,7 @@ pub(crate) async fn upload_flow_definitions_at_worker_start(
             }
             Ok(Err(status)) => {
                 tracing::warn!(
-                    code = ?status.code(),
-                    message = status.message(),
+                    error = %rpc_status_for_log(&status),
                     "cannot upload Flow definitions; the Worker continues without them"
                 );
                 return;

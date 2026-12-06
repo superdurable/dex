@@ -12,9 +12,22 @@ use std::fmt::{Display, Formatter};
 use dex_protocol::dex::{ErrorSubStatus as ProtoErrorSubStatus, ServiceErrorResponse};
 use prost::Message;
 use prost_types::Any;
-use tonic::Status;
+use tonic::{Code, Status};
 
 use crate::GrpcCode;
+
+pub(crate) fn rpc_status_for_log(status: &Status) -> String {
+    match status.code() {
+        Code::Unauthenticated => {
+            "UNAUTHENTICATED: Check the credentials configured for Dex.".into()
+        }
+        Code::PermissionDenied => {
+            "PERMISSION_DENIED: Check that the credentials have permission for this Dex operation."
+                .into()
+        }
+        code => format!("{code:?}: {}", status.message()),
+    }
+}
 
 /// Result returned by fallible Dex SDK operations.
 pub type SdkResult<T> = Result<T, SdkError>;
