@@ -179,7 +179,18 @@ Pass `--flow` to select one Flow type from a file with multiple Flows. Without i
 
 The TypeScript analyzer reads one file, so a SubFlow node names the expression passed to **SubFlow.run**, such as the imported child Flow instance, instead of the child's Flow type. Step option locks and state loads stay out of the graph, as in Go.
 
-In Go, Python, TypeScript, and Rust, every return of an Execute method or timeout handler must directly return a recognized Dex decision, such as `dex.GoTo`, `dex.go_to`, `goTo`, or `StepDecision::go_to`. Each return that does not produces its own blocking **hidden_dex_decision** and a `Dynamic Dex decision` node, even when another return is recognized. This covers a helper call in one branch, a returned variable, and each branch of a Python or TypeScript conditional expression or a Rust `if` or `match` expression. The graph keeps the recognized decisions. A Rust local bound directly to a Dex decision counts as that decision. An error return is not a decision and produces no diagnostic: in Go a `nil` decision returned with an error, such as `return nil, err`, and in Rust an `Err` value or a panicking macro. To fix the diagnostic, move the decision into the handler and let the helper compute only its inputs. Changed in dexcli 1.48.4: Go, Python, and Rust reported **hidden_dex_decision** only when no return of the method was a recognized decision, and Python also needed the `StepDecision` annotation. The graph left out the other hidden decisions without a diagnostic.
+**Changed in 1.48.4.** In Go, Python, TypeScript, and Rust, every reachable exit of an Execute method or timeout handler must directly return a recognized Dex decision, such as `dex.GoTo`, `dex.go_to`, `goTo`, or `StepDecision::go_to`. Each exit that does not produces its own blocking **hidden_dex_decision** and a `Dynamic Dex decision` node at that exit, even when another exit is recognized. The graph keeps the recognized decisions.
+
+- Exits include each `return`, the tail expression, and each branch of an `if`, `switch`, `match`, or conditional expression. Go also covers type switches, `select` clauses, and bare returns of named results. Rust also covers each `break` value that leaves the handler's `loop` or labeled block.
+- Returns inside nested functions, closures, lambdas, and Rust `async` blocks belong to that nested scope. Python and TypeScript skip statements after a `return` or `raise` that always runs.
+- A returned variable counts as a decision only in Rust, and only when it is bound once, without `mut`, directly to a Dex decision.
+- Error exits produce no diagnostic. In Go, this is a `nil` or typed `nil` decision returned with a non-nil error, such as `return nil, err`, or a bare return whose named decision result is never assigned. In Python and TypeScript, this is a `raise` or `throw`. In Rust, this is an `Err` value, an early `?`, or a panicking macro such as `panic!`.
+- Go reports `return nil, nil` as **hidden_dex_decision**, because the Go SDK fails the Step when Execute returns no decision and no error.
+- A Rust `loop` whose `break` sits inside a macro body, such as `select!`, is one hidden exit, because the analyzer cannot read the break value.
+
+To fix the diagnostic, move the decision into the handler and let the helper compute only its inputs.
+
+Before 1.48.4, Go, Python, and Rust reported **hidden_dex_decision** once, and only when no return of the method was a recognized decision. Python also needed the `StepDecision` annotation. The graph left out the other hidden decisions without a diagnostic. TypeScript already reported each return.
 
 The Python, TypeScript, Java, and Rust analyzers each read the supplied Flow source file. Keep the registered Steps, Dex declarations, and custom Start input types in that file. Go uses package type information and can resolve types defined in other files or packages.
 
