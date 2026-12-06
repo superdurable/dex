@@ -37,7 +37,10 @@ from dex._payload_message_codec import (
     PayloadScope,
     untrusted_payload_error_fields,
 )
-from dex._value_hydrator import is_sdk_hydration_failure, worker_request_payload_scope
+from dex._value_hydrator import (
+    sdk_hydration_failure_worker_detail,
+    worker_request_payload_scope,
+)
 from dex._pull_slot_streams import (
     RPC_ONLY_QUEUE,
     STEP_AND_RPC_QUEUE,
@@ -1135,10 +1138,13 @@ class PullStream:
         scope: PayloadScope = _UNKNOWN_TASK_PAYLOAD_SCOPE,
     ) -> None:
         payload_failure_detail = _payload_failure_detail(failure)
+        hydration_failure_detail = sdk_hydration_failure_worker_detail(failure)
         if payload_failure_detail is None:
             worker_error = pb.WorkerErrorResponse()
             report = _worker_error_status(failure)
             report.details[0].Unpack(worker_error)
+            if hydration_failure_detail is not None:
+                worker_error.detail = hydration_failure_detail
         else:
             # Fixed fields only: no class name, str, repr, or traceback of the error.
             worker_error = pb.WorkerErrorResponse(
@@ -1154,7 +1160,8 @@ class PullStream:
         # The Server matches SDK blob errors; SDK texts never hold payload content.
         plaintext_fields = (
             frozenset((WORKER_ERROR_DETAIL_FIELD,))
-            if payload_failure_detail is not None or is_sdk_hydration_failure(failure)
+            if payload_failure_detail is not None
+            or hydration_failure_detail is not None
             else frozenset()
         )
         try:

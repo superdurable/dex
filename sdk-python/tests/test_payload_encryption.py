@@ -57,10 +57,10 @@ from dex._payload_message_codec import (
     PayloadMessageCodec,
     PayloadScope,
 )
-from dex._async_worker_dispatcher import AsyncWorkerDispatcher
+from dex._async_value_hydrator import AsyncValueHydrator
 from dex._pull_worker import PullStream, PullWorkerRuntime
 from dex._server_protocol import NegotiatedServerProtocol
-from dex._value_hydrator import BlobHydrationError
+from dex._value_hydrator import BlobHydrationError, ValueHydrator
 from dex._value_mapper import ValueMapper
 from dex._worker_dispatcher import WorkerDispatcher
 from dex.runtime_errors import BlobMessageTooLargeError
@@ -927,46 +927,64 @@ def _raised(error: BaseException) -> BaseException:
         return caught
 
 
-class _FailingHydrator:
-    def __init__(self, failure: BaseException) -> None:
+class _SizeLimitRpcError(grpc.RpcError):
+    """A detail-free transport size failure whose message ends with a sentinel."""
+
+    def code(self) -> grpc.StatusCode:
+        return grpc.StatusCode.RESOURCE_EXHAUSTED
+
+    def details(self) -> str:
+        return "grpc: received message larger than max (5 vs. 4) card 4242"
+
+    def trailing_metadata(self) -> tuple[Any, ...]:
+        return ()
+
+
+class _BlobService:
+    """Answer LoadBlobs by omitting every blob, failing on size, or raising ``failure``."""
+
+    def __init__(self, failure: BaseException | None = None) -> None:
         self._failure = failure
 
-    def rpc_request(self, original: pb.InvokeWorkerRPCRequest) -> None:
-        raise self._failure
+    def LoadBlobs(self, request: pb.LoadBlobsRequest) -> pb.LoadBlobsResponse:
+        if self._failure is not None:
+            raise self._failure
+        return pb.LoadBlobsResponse()
 
 
-class _FailingAsyncHydrator(_FailingHydrator):
-    async def rpc_request(self, original: pb.InvokeWorkerRPCRequest) -> None:  # type: ignore[override]
-        raise self._failure
+class _AsyncBlobService(_BlobService):
+    async def LoadBlobs(  # type: ignore[override]
+        self, request: pb.LoadBlobsRequest
+    ) -> pb.LoadBlobsResponse:
+        return super().LoadBlobs(request)
 
 
-def _hydration_failure(failure: BaseException, *, is_async: bool) -> BaseException:
-    """Return the exception that Worker request hydration raises for ``failure``."""
-    registry = Registry([])
-    values = ValueMapper(registry.codec_registry)
+def _hydration_failure(
+    tmp_path: Path, failure: BaseException | None, *, is_async: bool
+) -> BaseException:
+    """Return the exception that the SDK hydrator raises for one blob."""
+    cache = open_blob_cache(BlobCacheConfig(str(tmp_path / "cache"), 1 << 20))
+    blob = pb.Value(internal_blob_id_for_string_value="blob-0")
     try:
         if is_async:
-            async_dispatcher = AsyncWorkerDispatcher(
-                registry,
-                values,
-                cast(Any, _FailingAsyncHydrator(failure)),
-                NegotiatedServerProtocol(),
+            async_hydrator = AsyncValueHydrator(
+                cast(Any, _AsyncBlobService(failure)), cache
             )
-            asyncio.run(async_dispatcher.invoke_rpc(pb.InvokeWorkerRPCRequest()))
+            asyncio.run(async_hydrator.hydrate_all("flow-1", [blob]))
         else:
-            dispatcher = WorkerDispatcher(
-                registry,
-                values,
-                cast(Any, _FailingHydrator(failure)),
-                NegotiatedServerProtocol(),
+            ValueHydrator(cast(Any, _BlobService(failure)), cache).hydrate_all(
+                "flow-1", [blob]
             )
-            dispatcher.invoke_rpc(pb.InvokeWorkerRPCRequest())
     except BaseException as caught:
         return caught
+    finally:
+        cache.close()
     raise AssertionError("hydration did not fail")
 
 
-def test_worker_error_text_is_encrypted_except_sdk_blob_errors() -> None:
+def test_worker_error_text_is_encrypted_except_sdk_blob_errors(
+    tmp_path: Path,
+) -> None:
     user_error = asyncio.run(
         _sent_worker_error(_raised(RuntimeError("card 4242")), options())
     )
@@ -974,16 +992,76 @@ def test_worker_error_text_is_encrypted_except_sdk_blob_errors() -> None:
     assert user_error.stack_trace.startswith(ENCODED_TEXT_PREFIX)
     assert user_error.error_type.endswith("RuntimeError")
     for is_async in (False, True):
-        blob_error = asyncio.run(
-            _sent_worker_error(
-                _hydration_failure(
-                    BlobHydrationError("LoadBlobs omitted blob b1"), is_async=is_async
-                ),
-                options(),
-            )
-        )
-        assert blob_error.detail == "LoadBlobs omitted blob b1"
+        failure = _hydration_failure(tmp_path / str(is_async), None, is_async=is_async)
+        assert type(failure) is BlobHydrationError
+        blob_error = asyncio.run(_sent_worker_error(failure, options()))
+        assert blob_error.detail == "LoadBlobs omitted blob blob-0"
         assert blob_error.stack_trace.startswith(ENCODED_TEXT_PREFIX)
+
+
+@pytest.mark.parametrize("is_async", [False, True])
+def test_worker_sends_fixed_text_for_sdk_blob_size_failures(
+    tmp_path: Path, is_async: bool
+) -> None:
+    failure = _hydration_failure(tmp_path, _SizeLimitRpcError(), is_async=is_async)
+    assert type(failure) is BlobMessageTooLargeError
+    assert "card 4242" in str(failure), "the Client keeps the gRPC message"
+    assert isinstance(failure.__cause__, _SizeLimitRpcError)
+    sent = asyncio.run(_sent_worker_error(failure, options()))
+    assert sent.detail == (
+        "blob blob-0 of Flow ID flow-1 exceeds the gRPC message size limit "
+        "(gRPC status RESOURCE_EXHAUSTED); raise grpc_max_message_bytes or the "
+        "Dex server's api.grpcMaxMessageBytes"
+    )
+    assert sent.error_type.endswith("BlobMessageTooLargeError")
+    assert sent.stack_trace.startswith(ENCODED_TEXT_PREFIX)
+
+
+@pytest.mark.parametrize("is_async", [False, True])
+@pytest.mark.parametrize(
+    "callback_failure",
+    [
+        BlobHydrationError("card 4242"),
+        BlobMessageTooLargeError("flow-1", "blob-0", "card 4242"),
+    ],
+)
+def test_worker_encrypts_blob_errors_raised_by_hydration_callbacks(
+    tmp_path: Path, is_async: bool, callback_failure: BaseException
+) -> None:
+    # Credential.token() runs inside LoadBlobs and may raise any exception type.
+    failure = _hydration_failure(tmp_path, callback_failure, is_async=is_async)
+    assert failure is callback_failure
+    sent = asyncio.run(_sent_worker_error(failure, options()))
+    assert sent.detail.startswith(ENCODED_TEXT_PREFIX)
+    assert "card 4242" not in sent.detail
+
+
+def test_worker_encrypts_blob_errors_raised_by_callbacks_during_task_hydration(
+    tmp_path: Path,
+) -> None:
+    callback_failure = BlobMessageTooLargeError("flow-1", "blob-0", "card 4242")
+    cache = open_blob_cache(BlobCacheConfig(str(tmp_path / "cache"), 1 << 20))
+    registry = Registry([])
+    dispatcher = WorkerDispatcher(
+        registry,
+        ValueMapper(registry.codec_registry),
+        ValueHydrator(cast(Any, _BlobService(callback_failure)), cache),
+        NegotiatedServerProtocol(),
+    )
+    request = pb.InvokeWorkerRPCRequest(
+        flow_type="OrderFlow",
+        rpc_name="Approve",
+        context=pb.Context(flow_id="flow-1"),
+        input=pb.Value(internal_blob_id_for_string_value="blob-0"),
+    )
+    try:
+        with pytest.raises(BlobMessageTooLargeError) as raised:
+            dispatcher.invoke_rpc(request)
+    finally:
+        cache.close()
+    assert raised.value is callback_failure
+    sent = asyncio.run(_sent_worker_error(raised.value, options()))
+    assert sent.detail.startswith(ENCODED_TEXT_PREFIX)
 
 
 @pytest.mark.parametrize(

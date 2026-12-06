@@ -16,7 +16,6 @@ from inspect import isawaitable, isgenerator
 from typing import Any, Callable
 
 from dex._async_value_hydrator import AsyncValueHydrator
-from dex._value_hydrator import sdk_hydration_failures
 from dex._attribute_lock_requirement import (
     check_rpc_required_locks,
     check_step_required_locks,
@@ -106,8 +105,7 @@ class AsyncWorkerDispatcher(WorkerDispatcher):
         is_active: Callable[[], bool] | None,
         deadline: datetime | None,
     ) -> pb.InvokeWaitForMethodResponse:
-        with sdk_hydration_failures():
-            request = await self._async_hydrator.wait_for_request(original)
+        request = await self._async_hydrator.wait_for_request(original)
         flow = self._registry._flow_by_type(request.flow_type)
         step = flow.step(request.step_type)
         context = InvocationContext(
@@ -213,8 +211,7 @@ class AsyncWorkerDispatcher(WorkerDispatcher):
         is_active: Callable[[], bool] | None,
         deadline: datetime | None,
     ) -> pb.InvokeExecuteMethodResponse:
-        with sdk_hydration_failures():
-            request = await self._async_hydrator.execute_request(original)
+        request = await self._async_hydrator.execute_request(original)
         flow = self._registry._flow_by_type(request.flow_type)
         step = flow.step(request.step_type)
         condition_results = (
@@ -292,8 +289,7 @@ class AsyncWorkerDispatcher(WorkerDispatcher):
         is_active: Callable[[], bool] | None,
         deadline: datetime | None,
     ) -> pb.InvokeExecuteMethodResponse:
-        with sdk_hydration_failures():
-            request = await self._async_hydrator.execute_request(original)
+        request = await self._async_hydrator.execute_request(original)
         flow = self._registry._flow_by_type(request.flow_type)
         if request.HasField("step_input"):
             raise InvalidStepResultError(
@@ -377,8 +373,7 @@ class AsyncWorkerDispatcher(WorkerDispatcher):
         original: pb.InvokeWorkerRPCRequest,
         is_active: Callable[[], bool] | None = None,
     ) -> pb.InvokeWorkerRPCResponse:
-        with sdk_hydration_failures():
-            request = await self._async_hydrator.rpc_request(original)
+        request = await self._async_hydrator.rpc_request(original)
         flow = self._registry._flow_by_type(request.flow_type)
         rpc = flow.rpc(request.rpc_name)
         context = InvocationContext(

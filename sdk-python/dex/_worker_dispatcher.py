@@ -19,7 +19,7 @@ from dex._attribute_lock_requirement import (
 )
 from dex._invocation_context import InvocationContext, InvocationMethod
 from dex._server_protocol import NegotiatedServerProtocol
-from dex._value_hydrator import ValueHydrator, sdk_hydration_failures
+from dex._value_hydrator import ValueHydrator
 from dex._value_mapper import ValueMapper
 from dex.attribute import (
     AttributeLock,
@@ -90,8 +90,7 @@ class WorkerDispatcher:
         is_active: Callable[[], bool] | None = None,
         deadline: datetime | None = None,
     ) -> Generator[pb.InvokeWaitForMethodOutput, None, None]:
-        with sdk_hydration_failures():
-            request = self._hydrator.wait_for_request(original)
+        request = self._hydrator.wait_for_request(original)
         flow = self._registry._flow_by_type(request.flow_type)
         step = flow.step(request.step_type)
         context = InvocationContext(
@@ -149,8 +148,7 @@ class WorkerDispatcher:
         is_active: Callable[[], bool] | None = None,
         deadline: datetime | None = None,
     ) -> Generator[pb.InvokeExecuteMethodOutput, None, None]:
-        with sdk_hydration_failures():
-            request = self._hydrator.execute_request(original)
+        request = self._hydrator.execute_request(original)
         flow = self._registry._flow_by_type(request.flow_type)
         if request.step_type == _TIMEOUT_HANDLER_STEP_TYPE:
             response = yield from self._invoke_timeout_handler(request, flow, deadline)
@@ -291,8 +289,7 @@ class WorkerDispatcher:
         original: pb.InvokeWorkerRPCRequest,
         is_active: Callable[[], bool] | None = None,
     ) -> pb.InvokeWorkerRPCResponse:
-        with sdk_hydration_failures():
-            request = self._hydrator.rpc_request(original)
+        request = self._hydrator.rpc_request(original)
         flow = self._registry._flow_by_type(request.flow_type)
         rpc = flow.rpc(request.rpc_name)
         context = InvocationContext(

@@ -9,10 +9,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+import weakref
 from dataclasses import dataclass, field
-from typing import cast
+from typing import TypeVar, cast
 
 import grpc
 
@@ -42,37 +41,76 @@ class BlobHydrationError(RuntimeError):
     """SDK-generated blob loading failure; the Server matches its plaintext text."""
 
 
-# Only exceptions that Worker request hydration raised carry this token.
-_SDK_HYDRATION_FAILURE_TOKEN = object()
-_SDK_HYDRATION_FAILURE_ATTRIBUTE = "_dex_sdk_hydration_failure"
-_SDK_HYDRATION_FAILURE_TYPES = (BlobHydrationError, BlobMessageTooLargeError)
+_SdkHydrationFailure = TypeVar(
+    "_SdkHydrationFailure", BlobHydrationError, BlobMessageTooLargeError
+)
 
 
-@contextmanager
-def sdk_hydration_failures() -> Iterator[None]:
-    """Mark blob failures raised inside the block as raised by Worker request hydration."""
-    try:
-        yield
-    except _SDK_HYDRATION_FAILURE_TYPES as failure:
-        with suppress(Exception):
-            vars(failure)[
-                _SDK_HYDRATION_FAILURE_ATTRIBUTE
-            ] = _SDK_HYDRATION_FAILURE_TOKEN
-        raise
+class _SdkHydrationFailureRegistry:
+    """Remember the blob failures that the hydrator itself raised.
 
-
-def is_sdk_hydration_failure(failure: BaseException) -> bool:
-    """Return whether Worker request hydration raised ``failure``, never raising.
-
-    A handler can raise the same types, but it cannot hold the token.
+    Each entry holds the fixed Worker detail written when the SDK created the
+    failure. Lookups match by identity, so an equal or same-typed exception
+    from a handler or a callback, such as ``Credential.token()``, never
+    matches.
     """
-    if not issubclass(type(failure), _SDK_HYDRATION_FAILURE_TYPES):
-        return False
-    try:
-        marker = vars(failure).get(_SDK_HYDRATION_FAILURE_ATTRIBUTE)
-    except BaseException:
-        return False
-    return marker is _SDK_HYDRATION_FAILURE_TOKEN
+
+    def __init__(self) -> None:
+        self._entries: dict[int, tuple[weakref.ref[BaseException], str]] = {}
+
+    def raised_by_sdk(
+        self, failure: _SdkHydrationFailure, worker_detail: str
+    ) -> _SdkHydrationFailure:
+        key = id(failure)
+        self._entries[key] = (
+            weakref.ref(failure, lambda _: self._forget_dead_entry(key)),
+            worker_detail,
+        )
+        return failure
+
+    def worker_detail(self, failure: BaseException) -> str | None:
+        entry = self._entries.get(id(failure))
+        if entry is None or entry[0]() is not failure:
+            return None
+        return entry[1]
+
+    def _forget_dead_entry(self, key: int) -> None:
+        entry = self._entries.get(key)
+        if entry is not None and entry[0]() is None:
+            self._entries.pop(key, None)
+
+
+_SDK_HYDRATION_FAILURES = _SdkHydrationFailureRegistry()
+
+
+def sdk_hydration_failure_worker_detail(failure: BaseException) -> str | None:
+    """Return the fixed plaintext Worker detail when the hydrator raised ``failure``."""
+    return _SDK_HYDRATION_FAILURES.worker_detail(failure)
+
+
+def _blob_message_too_large(
+    flow_id: str, blob_id: str, error: grpc.RpcError
+) -> BlobMessageTooLargeError:
+    """Create the size failure; its Worker detail omits the gRPC message text."""
+    code = cast(grpc.Call, error).code()
+    worker_detail = (
+        f"blob {blob_id} of Flow ID {flow_id} exceeds the gRPC message "
+        f"size limit (gRPC status {getattr(code, 'name', 'UNKNOWN')}); raise "
+        "grpc_max_message_bytes or the Dex server's api.grpcMaxMessageBytes"
+    )
+    return _SDK_HYDRATION_FAILURES.raised_by_sdk(
+        BlobMessageTooLargeError(
+            flow_id,
+            blob_id,
+            cast(grpc.Call, error).details() or str(error),
+        ),
+        worker_detail,
+    )
+
+
+def _blob_hydration_error(message: str) -> BlobHydrationError:
+    """Create an SDK hydration failure whose SDK-written message a Worker sends in plaintext."""
+    return _SDK_HYDRATION_FAILURES.raised_by_sdk(BlobHydrationError(message), message)
 
 
 def worker_request_payload_scope(flow_type: str, context: pb.Context) -> PayloadScope:
@@ -177,7 +215,7 @@ class ValueHydrator:
 
         for blob in pending.values():
             if blob.hydrated is None:
-                raise BlobHydrationError(f"blob was not hydrated: {blob.blob_id}")
+                raise _blob_hydration_error(f"blob was not hydrated: {blob.blob_id}")
             for index in blob.indexes:
                 hydrated[index] = blob.hydrated
         return hydrated
@@ -306,7 +344,7 @@ class ValueHydrator:
         for miss in misses:
             concrete = values.get(miss.blob_id)
             if concrete is None:
-                raise BlobHydrationError(f"LoadBlobs omitted blob {miss.blob_id}")
+                raise _blob_hydration_error(f"LoadBlobs omitted blob {miss.blob_id}")
             self._validate_hydrated(miss, concrete)
             miss.hydrated = concrete
             self._write_cache(miss, concrete)
@@ -338,10 +376,8 @@ class ValueHydrator:
             if not is_grpc_message_size_error(error):
                 raise
             if len(misses) == 1:
-                raise BlobMessageTooLargeError(
-                    misses[0].flow_id,
-                    misses[0].blob_id,
-                    cast(grpc.Call, error).details() or str(error),
+                raise _blob_message_too_large(
+                    misses[0].flow_id, misses[0].blob_id, error
                 ) from error
             half = len(misses) // 2
             values = self._load_blob_values(misses[:half])
@@ -410,7 +446,7 @@ class ValueHydrator:
     def _validate_hydrated(blob: _PendingBlob, value: pb.Value) -> None:
         expected = "obj_value" if blob.is_object else "string_value"
         if value.WhichOneof("kind") != expected:
-            raise BlobHydrationError(
+            raise _blob_hydration_error(
                 f"blob {blob.blob_id} hydrated to {value.WhichOneof('kind')}"
             )
         ValueHydrator._validate_concrete(value)
