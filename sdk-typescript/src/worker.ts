@@ -173,17 +173,19 @@ export class Worker {
         throw new RangeError("attributeIndexSyncTimeoutMs must be positive");
       }
       const trackStartupCall = (call: ClientUnaryCall | undefined) => { this.startupCall = call; };
-      let serverInfo: ServerInfo;
       try {
-        serverInfo = await getServerInfo(this.flowService, timeoutMs, trackStartupCall);
+        const serverInfo = await getServerInfo(this.flowService, timeoutMs, trackStartupCall);
+        // `close` may run between the response and this continuation.
+        this.throwIfStoppedDuringStartup();
         this.negotiatedProtocolVersion = negotiateServerProtocol(serverInfo, sdkVersion);
         requireNamedTaskQueueSupport(this.negotiatedProtocolVersion, this.pullWorker.taskQueue, "a pull Worker");
         await syncAttributeIndexes(this.flowService, this.registry, timeoutMs, trackStartupCall);
       } catch (failure) {
         // `close` changed the state and cancelled the request; report that instead of its gRPC error.
-        if (this.state !== "starting") throw new Error("Worker stopped during startup", { cause: failure });
+        this.throwIfStoppedDuringStartup(failure);
         throw failure;
       }
+      this.throwIfStoppedDuringStartup();
       await uploadWorkerFlowDefinitions(
         (request, deadline) => this.uploadFlowDefinitions(request, deadline),
         this.flowDefinitions,
@@ -191,10 +193,10 @@ export class Worker {
         flowDefinitionUploader(sdkVersion),
         timeoutMs,
       );
-      if (this.state !== "starting") throw new Error("Worker stopped during startup");
+      this.throwIfStoppedDuringStartup();
       this.pullWorker.start();
       await this.pullWorker.waitStarted();
-      if (this.state !== "starting") throw new Error("Worker stopped during startup");
+      this.throwIfStoppedDuringStartup();
       this.state = "running";
     } catch (failure) {
       const endpoint = `pull Worker for ${this.options.serverAddress ?? "localhost:8801"}`;
@@ -322,6 +324,13 @@ export class Worker {
         },
       );
     });
+  }
+
+  private throwIfStoppedDuringStartup(cause?: unknown): void {
+    if (this.state === "starting") return;
+    throw cause === undefined
+      ? new Error("Worker stopped during startup")
+      : new Error("Worker stopped during startup", { cause });
   }
 
   private stopAfterPermanentRejection(): void {

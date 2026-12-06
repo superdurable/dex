@@ -191,7 +191,7 @@ for (const stalledRpc of ["GetServerInfo", "SyncAttributeIndexes"] as const) {
     });
     const started = worker.start().then(() => undefined, (failure: unknown) => failure);
     try {
-      await stalled;
+      await withinMs(stalled, 5_000, `the Worker did not send ${stalledRpc}`);
       await withinMs(worker.close(), 3_000, "close waited for the stalled startup request");
       const failure = await withinMs(started, 3_000, "start did not settle after close");
       assert.ok(failure instanceof Error);
@@ -205,6 +205,35 @@ for (const stalledRpc of ["GetServerInfo", "SyncAttributeIndexes"] as const) {
     }
   });
 }
+
+test("Worker close between GetServerInfo and SyncAttributeIndexes stops start before the next request", async () => {
+  const worker = new Worker(new Registry([new IndexedFlow()]), new MemoryBlobCache(), {
+    serverAddress: "127.0.0.1:1", attributeIndexSyncTimeoutMs: 60_000,
+  });
+  const flowService = Reflect.get(worker, "flowService") as Record<string, unknown>;
+  const calls: string[] = [];
+  let closed: Promise<void> | undefined;
+  flowService.getServerInfo = (_request: unknown, _metadata: unknown, _options: unknown,
+    callback: sendUnaryData<ServerInfo>) => {
+    calls.push("GetServerInfo");
+    setImmediate(() => {
+      closed = worker.close();
+      callback(null, compatibleServerInfo());
+    });
+    return { cancel() {} };
+  };
+  flowService.syncAttributeIndexes = () => {
+    calls.push("SyncAttributeIndexes");
+    throw new Error("start sent SyncAttributeIndexes after close");
+  };
+  try {
+    await assert.rejects(withinMs(worker.start(), 3_000, "start did not settle after close"), /Worker stopped during startup/);
+    assert.deepEqual(calls, ["GetServerInfo"]);
+  } finally {
+    await closed;
+    await worker.close();
+  }
+});
 
 function withinMs<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
