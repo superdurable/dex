@@ -32,6 +32,7 @@ from dex.dexpb import dex_pb2 as pb
 from dex.dexpb import dex_pb2_grpc
 from dex.flow import Flow, PersistenceSchema, Registry
 from dex.pull_registration import PullRegistrationError
+from dex import worker as worker_module
 from dex.worker import Worker
 from dex.worker_options import PullWorkerOptions, WorkerOptions
 
@@ -306,31 +307,42 @@ def test_worker_concurrent_shutdown_during_startup_waits_for_the_first(
         worker = _sync_worker(flow_port)
         first_in_cleanup = threading.Event()
         release_cleanup = threading.Event()
+        second_waiting = threading.Event()
+        executor_shutdowns: list[None] = []
         shutdown_executor = worker._executor.shutdown
+        wait_for_attempt = worker_module._ShutdownAttempt.wait
 
         def hold_first_cleanup(
             wait: bool = True, *, cancel_futures: bool = False
         ) -> None:
+            executor_shutdowns.append(None)
             first_in_cleanup.set()
             release_cleanup.wait(timeout=10)
             shutdown_executor(wait=wait, cancel_futures=cancel_futures)
 
+        def record_waiter(attempt: Any) -> None:
+            second_waiting.set()
+            wait_for_attempt(attempt)
+
         monkeypatch.setattr(worker._executor, "shutdown", hold_first_cleanup)
+        monkeypatch.setattr(worker_module._ShutdownAttempt, "wait", record_waiter)
         failures: list[BaseException] = []
+        shutdown_failures: list[BaseException] = []
         start_thread = _start_worker_thread(worker, failures)
-        first = threading.Thread(target=worker.stop)
-        second = threading.Thread(target=getattr(worker, second_shutdown))
+        first = _call_in_thread(worker.stop, shutdown_failures)
+        second = _call_in_thread(getattr(worker, second_shutdown), shutdown_failures)
         try:
             assert service.rpc_started.wait(timeout=5)
             first.start()
             assert first_in_cleanup.wait(timeout=5)
             second.start()
-            second.join(timeout=0.2)
-            assert second.is_alive(), "the second call waits for the first cleanup"
+            assert second_waiting.wait(timeout=5), "the second call waits for the first"
             release_cleanup.set()
             first.join(timeout=3)
             second.join(timeout=3)
             assert not first.is_alive() and not second.is_alive()
+            assert shutdown_failures == []
+            assert len(executor_shutdowns) == 1
             start_thread.join(timeout=3)
             assert not start_thread.is_alive()
             assert len(failures) == 1
@@ -341,6 +353,98 @@ def test_worker_concurrent_shutdown_during_startup_waits_for_the_first(
             release_cleanup.set()
             service.release_rpc.set()
             _join_started_threads(first, second, start_thread)
+            worker.close()
+    finally:
+        flow_server.stop(grace=None).wait(timeout=5)
+
+
+def test_worker_stop_before_pull_loop_starts_opens_no_stream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = SyncService()
+    flow_server, flow_port = _start_flow_server(service)
+    try:
+        worker = _sync_worker(flow_port)
+        pull_run_reached = threading.Event()
+        release_pull_run = threading.Event()
+        run_pull = worker._pull.run
+
+        async def hold_pull_run() -> None:
+            pull_run_reached.set()
+            await asyncio.to_thread(release_pull_run.wait, 10)
+            await run_pull()
+
+        monkeypatch.setattr(worker._pull, "run", hold_pull_run)
+        failures: list[BaseException] = []
+        stop_failures: list[BaseException] = []
+        start_thread = _start_worker_thread(worker, failures)
+        stop_thread = _call_in_thread(worker.stop, stop_failures)
+        try:
+            assert pull_run_reached.wait(timeout=5)
+            assert worker._state == "running"
+            stop_thread.start()
+            stop_thread.join(timeout=3)
+            assert not stop_thread.is_alive(), "stop waited for the pull loop"
+            assert stop_failures == []
+            assert worker._state == "stopped"
+            release_pull_run.set()
+            start_thread.join(timeout=3)
+            assert not start_thread.is_alive()
+            assert failures == []
+            assert service.poll_calls == []
+            assert worker._executor._shutdown
+        finally:
+            release_pull_run.set()
+            _join_started_threads(stop_thread, start_thread)
+            worker.close()
+    finally:
+        flow_server.stop(grace=None).wait(timeout=5)
+
+
+def test_worker_failed_cleanup_lets_a_later_stop_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = _sync_worker(1)
+    shutdown_executor = worker._executor.shutdown
+    attempts: list[None] = []
+
+    def fail_first_shutdown(wait: bool = True, *, cancel_futures: bool = False) -> None:
+        attempts.append(None)
+        if len(attempts) == 1:
+            raise OSError("executor shutdown failed")
+        shutdown_executor(wait=wait, cancel_futures=cancel_futures)
+
+    monkeypatch.setattr(worker._executor, "shutdown", fail_first_shutdown)
+    try:
+        with pytest.raises(OSError, match="executor shutdown failed"):
+            worker.stop()
+        assert worker._state == "stop_failed"
+        worker.stop()
+        assert worker._state == "stopped"
+        assert len(attempts) == 2
+    finally:
+        worker.close()
+
+
+def test_worker_interrupted_upload_releases_resources(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = SyncService()
+    flow_server, flow_port = _start_flow_server(service)
+    try:
+        worker = _sync_worker(flow_port)
+
+        def interrupt(*_args: Any, **_kwargs: Any) -> None:
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(worker_module, "upload_worker_flow_definitions", interrupt)
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                worker.start()
+            assert worker._state == "stopped"
+            assert worker._executor._shutdown
+            assert service.poll_calls == []
+        finally:
             worker.close()
     finally:
         flow_server.stop(grace=None).wait(timeout=5)
@@ -387,6 +491,18 @@ def _start_worker_thread(
     thread = threading.Thread(target=run_worker)
     thread.start()
     return thread
+
+
+def _call_in_thread(
+    call: Callable[[], None], failures: list[BaseException]
+) -> threading.Thread:
+    def run_call() -> None:
+        try:
+            call()
+        except BaseException as failure:
+            failures.append(failure)
+
+    return threading.Thread(target=run_call)
 
 
 def _join_started_threads(*threads: threading.Thread) -> None:
