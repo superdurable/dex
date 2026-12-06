@@ -37,6 +37,8 @@ var (
 type workerFailure struct {
 	code  codes.Code
 	cause error
+	// isSDKHydrationDiagnostic marks SDK-written hydration text that the Server matches in plaintext.
+	isSDKHydrationDiagnostic bool
 }
 
 func newWorkerFailure(code codes.Code, cause error) error {
@@ -94,6 +96,8 @@ func finishWorkerCall(logger Logger, recovered any, err error) error {
 // errors, whose detail stays plaintext. The server matches hydration error text.
 type sdkGeneratedWorkerError struct {
 	cause error
+	// errorType, when set, keeps the original error type after the SDK rewrote the detail.
+	errorType string
 }
 
 func markSDKGeneratedWorkerError(err error) error {
@@ -101,6 +105,13 @@ func markSDKGeneratedWorkerError(err error) error {
 		return nil
 	}
 	return &sdkGeneratedWorkerError{cause: err}
+}
+
+// isSDKGeneratedWorkerError checks only the outermost error: an application error's As method
+// could otherwise claim the marker.
+func isSDKGeneratedWorkerError(err error) bool {
+	generated, ok := err.(*sdkGeneratedWorkerError)
+	return ok && generated != nil
 }
 
 func (generated *sdkGeneratedWorkerError) Error() string {
@@ -124,15 +135,14 @@ func encodeWorkerErrorText(
 	cause error,
 	workerError *dexpb.WorkerErrorResponse,
 ) {
-	var generated *sdkGeneratedWorkerError
-	if errors.As(cause, &generated) {
+	if isSDKGeneratedWorkerError(cause) {
 		return
 	}
 	detail, detailErr := encryption.encodeErrorText(ctx, payloadContext, workerError.Detail)
 	stackTrace, stackTraceErr := encryption.encodeErrorText(ctx, payloadContext, workerError.StackTrace)
 	if encodeErr := errors.Join(detailErr, stackTraceErr); encodeErr != nil {
 		logger.Error("encrypt Worker error text", "flowID", payloadContext.FlowID, "error", encodeErr)
-		workerError.Detail = workerErrorTextEncryptionFailure + payloadFailureSummary(encodeErr, "encrypt_failed")
+		workerError.Detail = workerErrorTextEncryptionFailure + payloadFailureCategory(encodeErr, "encrypt_failed")
 		workerError.StackTrace = ""
 		return
 	}
@@ -155,8 +165,10 @@ func workerTaskPayloadContext(task *dexpb.PollWorkerTask) PayloadContext {
 }
 
 func workerErrorType(reported error) string {
-	var generated *sdkGeneratedWorkerError
-	if errors.As(reported, &generated) {
+	if generated, ok := reported.(*sdkGeneratedWorkerError); ok && generated != nil {
+		if generated.errorType != "" {
+			return generated.errorType
+		}
 		reported = generated.cause
 	}
 	var failure *workerFailure

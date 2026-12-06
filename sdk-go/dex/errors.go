@@ -446,7 +446,10 @@ func (e *AttributeNotFoundError) Error() string {
 // a gRPC message size limit.
 //
 // A Client call returns this error wrapped in a ServiceError. A Worker reports it as an
-// INTERNAL Step or RPC failure whose detail contains this message.
+// INTERNAL Step or RPC failure whose detail is fixed SDK text. The detail names no Flow ID or blob
+// ID and omits the text of Err. The Worker logs the full error locally.
+//
+// Changed in 1.45.18: the Worker failure detail is fixed SDK text.
 //
 //	var tooLarge *dex.BlobMessageTooLargeError
 //	if errors.As(err, &tooLarge) {

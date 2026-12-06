@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/superdurable/dex/sdk-go/gen/dexpb"
@@ -763,6 +764,300 @@ func TestPayloadEncryptionKeepsValidCustomCodecCategory(t *testing.T) {
 	require.Equal(t, "k1", decodeErr.KeyID, "a key ID of the decoded envelope is kept")
 	require.Equal(t, `unknown_key (key id "k1")`, payloadFailureSummary(err, "decrypt_failed"))
 	require.NotContains(t, err.Error(), "kms:")
+}
+
+// sdkBuiltPayloadDecodeErrors returns fresh SDK-built errors: a parse-step error and a key provider failure.
+func sdkBuiltPayloadDecodeErrors(t *testing.T) map[string]error {
+	t.Helper()
+	encrypted := newSealedTestEnvelopeValue(t)
+	failingKey := newSentinelPayloadEncryption(t, newTestPayloadKeyFile(t, "k1", "k1"), false, true)
+	decryptErr := failingKey.decryptFlowValues(context.Background(), valuePointersForFlow(
+		PayloadContext{FlowID: "flow-1"}, []**dexpb.Value{&encrypted},
+	))
+	require.Error(t, decryptErr)
+	return map[string]error{
+		"parse step":        newPayloadDecodeError(PayloadErrorUnknownKey, "k1", "test"),
+		"key provider":      decryptErr,
+		"wrapped by caller": fmt.Errorf("handler: %w", newPayloadDecodeError(PayloadErrorUnknownKey, "k1", "test")),
+	}
+}
+
+func TestPayloadFailureSummaryIgnoresMutatedPublicFields(t *testing.T) {
+	for name, mutate := range map[string]func(*PayloadDecodeError){
+		"key ID":           func(decodeErr *PayloadDecodeError) { decodeErr.KeyID = payloadProviderSentinel },
+		"defined category": func(decodeErr *PayloadDecodeError) { decodeErr.Category = PayloadErrorMalformed },
+		"sentinel category": func(decodeErr *PayloadDecodeError) {
+			decodeErr.Category = PayloadErrorCategory(payloadProviderSentinel)
+		},
+		"both": func(decodeErr *PayloadDecodeError) {
+			decodeErr.Category = PayloadErrorMalformed
+			decodeErr.KeyID = payloadProviderSentinel
+		},
+	} {
+		for source, err := range sdkBuiltPayloadDecodeErrors(t) {
+			t.Run(name+", "+source, func(t *testing.T) {
+				require.Equal(t, `unknown_key (key id "k1")`, payloadFailureSummary(err, "decrypt_failed"))
+				var decodeErr *PayloadDecodeError
+				require.ErrorAs(t, err, &decodeErr)
+				mutate(decodeErr)
+				require.Equal(t, `unknown_key (key id "k1")`, payloadFailureSummary(err, "decrypt_failed"))
+			})
+		}
+	}
+}
+
+func TestWorkerPayloadFailureDetailIsConstantText(t *testing.T) {
+	encrypted := newSealedTestEnvelopeValue(t)
+	registry, err := NewRegistry([]Flow{payloadEncryptionTestFlow{}})
+	require.NoError(t, err)
+	encryption := newSentinelPayloadEncryption(t, newTestPayloadKeyFile(t, "k1", "k1"), false, true)
+	service := newWorkerService(registry, concreteValueHydrator{}, &capturingPayloadLogger{}, &negotiatedServerProtocol{}, encryption)
+	decryptErr := service.prepareRequestValues(
+		context.Background(), "payloadEncryptionTestFlow", workerStepContext(),
+		valuePointersForFlow(PayloadContext{FlowID: "flow-1"}, []**dexpb.Value{&encrypted}), nil,
+	)
+	require.Error(t, decryptErr)
+	frame := workerFrameForError(t, &capturingPayloadLogger{}, encryption, decryptErr)
+	require.Equal(t, "dex: the Worker could not decrypt payloads: unknown_key", frame.GetDetail(), "no key ID in plaintext")
+}
+
+// Not parallel: it replaces the package-level sentinel.
+func TestWorkerPayloadFailureIgnoresReplacedCodecNotConfiguredSentinel(t *testing.T) {
+	original := ErrPayloadCodecNotConfigured
+	t.Cleanup(func() { ErrPayloadCodecNotConfigured = original })
+	ErrPayloadCodecNotConfigured = errors.New(payloadProviderSentinel)
+	const fixedText = "value is encrypted; configure a PayloadCodec"
+	codecErr := fmt.Errorf("codec: %w", ErrPayloadCodecNotConfigured)
+
+	encryption, err := newPayloadEncryption(PayloadEncryptionOptions{
+		Codec: &customPayloadCodec{encodeErr: codecErr, decodeErr: codecErr},
+	})
+	require.NoError(t, err)
+	registry, err := NewRegistry([]Flow{payloadEncryptionTestFlow{}})
+	require.NoError(t, err)
+	service := newWorkerService(registry, concreteValueHydrator{}, &capturingPayloadLogger{}, &negotiatedServerProtocol{}, encryption)
+	payloadFrame := workerFrameForError(t, &capturingPayloadLogger{}, encryption,
+		service.payloadWorkerFailure(codes.Internal, "decrypt", "flow-1", codecErr))
+	require.Equal(t, "dex: the Worker could not decrypt payloads: "+fixedText, payloadFrame.GetDetail())
+
+	textFrame := workerFrameForError(t, &capturingPayloadLogger{}, encryption, errors.New("handler failed"))
+	require.Equal(t, workerErrorTextEncryptionFailure+fixedText, textFrame.GetDetail())
+	requireNoProviderSentinel(t, payloadFrame.GetDetail(), textFrame.GetDetail())
+}
+
+func TestPayloadFailureSummaryReportsApplicationBuiltErrorsAsCodecFailed(t *testing.T) {
+	for name, err := range map[string]error{
+		"direct":  &PayloadDecodeError{Category: PayloadErrorUnknownKey, KeyID: payloadProviderSentinel},
+		"wrapped": fmt.Errorf("handler: %w", &PayloadDecodeError{Category: PayloadErrorUnknownKey, KeyID: "k1"}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, "codec_failed", payloadFailureSummary(err, "decrypt_failed"))
+		})
+	}
+}
+
+// payloadErrorRPCFlow has one RPC whose handler returns the error that handlerErr builds.
+type payloadErrorRPCFlow struct {
+	FlowDefaults
+	handlerErr func() error
+}
+
+func (*payloadErrorRPCFlow) GetSteps() []StepDef {
+	return nil
+}
+
+func (flow *payloadErrorRPCFlow) GetRPCs() []RPCDef {
+	return []RPCDef{DefineRPC(flow.Fail, nil)}
+}
+
+func (*payloadErrorRPCFlow) GetPersistenceSchema() PersistenceSchema {
+	return PersistenceSchema{}
+}
+
+func (flow *payloadErrorRPCFlow) Fail(Context, struct{}) (*RPCResult[bool], error) {
+	return nil, flow.handlerErr()
+}
+
+func sentinelPayloadEncryptionOptions(t *testing.T, shouldFailCurrent bool) PayloadEncryptionOptions {
+	t.Helper()
+	keys, err := NewFilePayloadEncryptionKeyProvider(newTestPayloadKeyFile(t, "k1", "k1"))
+	require.NoError(t, err)
+	codec, err := NewAESGCMPayloadCodec(
+		sentinelPayloadKeyProvider{keys: keys, shouldFailCurrent: shouldFailCurrent}, AESGCMPayloadCodecOptions{},
+	)
+	require.NoError(t, err)
+	return PayloadEncryptionOptions{Codec: codec}
+}
+
+// runPullRPCWorkerError runs flow's RPC on a pull Worker and returns the Worker error frame it sends.
+func runPullRPCWorkerError(
+	t *testing.T,
+	flow *payloadErrorRPCFlow,
+	encryption PayloadEncryptionOptions,
+	logger Logger,
+) *dexpb.WorkerErrorResponse {
+	t.Helper()
+	address, server := startPullTestServer(t)
+	worker, err := newWorkerForTest(t, []Flow{flow}, WorkerOptions{
+		FlowServiceAddress: address,
+		Logger:             logger,
+		PayloadEncryption:  encryption,
+		Pull:               &PullWorkerOptions{MaxConcurrentTasks: 1, AppWorkerID: "payload-error-worker-12345678"},
+	})
+	require.NoError(t, err)
+	started := make(chan error, 1)
+	go func() { started <- worker.Start() }()
+	var queueStream *pullTestStream
+	for queueStream == nil {
+		candidate := awaitPullRegistration(t, server)
+		if candidate.registration.SlotKind == dexpb.PollWorkerSlotKind_POLL_WORKER_SLOT_KIND_STEP_AND_RPC {
+			queueStream = candidate
+		}
+	}
+	request := &dexpb.InvokeWorkerRPCRequest{
+		Context: workerRPCContext(), FlowType: GetFinalFlowType(flow), RpcName: "Fail",
+		Input: mustEncodeWorkerTestValue(t, struct{}{}),
+	}
+	require.NoError(t, queueStream.send(&dexpb.PollWorkerTaskResponse{Frame: &dexpb.PollWorkerTaskResponse_Task{
+		Task: &dexpb.PollWorkerTask{TaskId: "payload-error", Request: &dexpb.PollWorkerTask_Rpc{Rpc: request}},
+	}}))
+	frame := awaitPullFrame(t, queueStream).GetTaskFrame()
+	require.Equal(t, "payload-error", frame.GetTaskId())
+	awaitPullTaskCompletion(t, worker)
+	stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, worker.Stop(stopCtx))
+	require.NoError(t, <-started)
+	require.NotNil(t, frame.GetWorkerError())
+	return frame.GetWorkerError()
+}
+
+// Only the default configuration, with error-text encryption on, is covered here.
+func TestPullWorkerEncryptsHandlerMutatedPayloadError(t *testing.T) {
+	for source, sdkErr := range sdkBuiltPayloadDecodeErrors(t) {
+		for _, shouldFailEncode := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, encryption fails %t", source, shouldFailEncode), func(t *testing.T) {
+				flow := &payloadErrorRPCFlow{handlerErr: func() error {
+					var decodeErr *PayloadDecodeError
+					if errors.As(sdkErr, &decodeErr) {
+						decodeErr.Category = PayloadErrorCategory(payloadProviderSentinel)
+						decodeErr.KeyID = payloadProviderSentinel
+					}
+					return sdkErr
+				}}
+				logger := &capturingPayloadLogger{}
+				workerError := runPullRPCWorkerError(t, flow, sentinelPayloadEncryptionOptions(t, shouldFailEncode), logger)
+				if shouldFailEncode {
+					require.Equal(t, workerErrorTextEncryptionFailure+"key_provider_failed", workerError.GetDetail())
+					require.Empty(t, workerError.GetStackTrace())
+				} else {
+					require.True(t, strings.HasPrefix(workerError.GetDetail(), payloadEncodedTextPrefix), workerError.GetDetail())
+					require.True(t, strings.HasPrefix(workerError.GetStackTrace(), payloadEncodedTextPrefix))
+				}
+				requireNoProviderSentinel(t, workerError.GetDetail(), workerError.GetStackTrace(), workerError.GetErrorType(), logger.text())
+			})
+		}
+	}
+}
+
+// sdkMarkerClaimingError claims the SDK plaintext marker through errors.As.
+type sdkMarkerClaimingError struct{}
+
+func (sdkMarkerClaimingError) Error() string {
+	return payloadProviderSentinel
+}
+
+func (sdkMarkerClaimingError) As(target any) bool {
+	marker, ok := target.(**sdkGeneratedWorkerError)
+	if ok {
+		*marker = &sdkGeneratedWorkerError{cause: errors.New("claimed")}
+	}
+	return ok
+}
+
+func TestPullWorkerEncryptsHandlerErrorThatClaimsSDKMarker(t *testing.T) {
+	for name, handlerErr := range map[string]error{
+		"direct":  sdkMarkerClaimingError{},
+		"wrapped": fmt.Errorf("handler: %w", sdkMarkerClaimingError{}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			flow := &payloadErrorRPCFlow{handlerErr: func() error { return handlerErr }}
+			workerError := runPullRPCWorkerError(t, flow, sentinelPayloadEncryptionOptions(t, false), &capturingPayloadLogger{})
+			require.True(t, strings.HasPrefix(workerError.GetDetail(), payloadEncodedTextPrefix), workerError.GetDetail())
+			requireNoProviderSentinel(t, workerError.GetDetail(), workerError.GetStackTrace(), workerError.GetErrorType())
+		})
+	}
+}
+
+func TestPayloadEncryptionHandlesTypedNilCodecErrors(t *testing.T) {
+	var typedNil *PayloadDecodeError
+	require.Equal(t, "codec_failed", payloadFailureSummary(typedNil, "decrypt_failed"))
+	require.Equal(t, "codec_failed", payloadFailureSummary(fmt.Errorf("wrapped: %w", typedNil), "decrypt_failed"))
+	require.Nil(t, typedNil.Unwrap())
+
+	encrypted := newSealedTestEnvelopeValue(t)
+	encryption, err := newPayloadEncryption(PayloadEncryptionOptions{
+		Codec: &customPayloadCodec{encodeErr: typedNil, decodeErr: typedNil},
+	})
+	require.NoError(t, err)
+	decryptErr := encryption.decryptFlowValues(context.Background(), valuePointersForFlow(
+		PayloadContext{FlowID: "flow-1"}, []**dexpb.Value{&encrypted},
+	))
+	require.Error(t, decryptErr)
+	require.Equal(t, "codec_failed", payloadFailureSummary(decryptErr, "decrypt_failed"))
+	sent := stringValue("secret")
+	slots := newOutgoingPayloadSlots(nil)
+	slots.addValue(PayloadContext{FlowID: "flow-1"}, "RPC input", &sent)
+	encryptErr := slots.seal(context.Background(), encryption)
+	require.Error(t, encryptErr)
+	require.Equal(t, "codec_failed", payloadFailureSummary(encryptErr, "encrypt_failed"))
+}
+
+// invalidEnvelopePayloadCodec returns an envelope with a sentinel key ID and too much metadata.
+type invalidEnvelopePayloadCodec struct{}
+
+func (invalidEnvelopePayloadCodec) Encode(_ context.Context, _ PayloadContext, plaintexts [][]byte) ([]*dexpb.PayloadEnvelope, error) {
+	metadata := map[string][]byte{}
+	for index := range maxPayloadMetadataEntries + 1 {
+		metadata[fmt.Sprintf("m%d", index)] = []byte("v")
+	}
+	envelopes := make([]*dexpb.PayloadEnvelope, 0, len(plaintexts))
+	for range plaintexts {
+		envelopes = append(envelopes, &dexpb.PayloadEnvelope{
+			Cipher: dexpb.PayloadCipher_PAYLOAD_CIPHER_CUSTOM, KeyId: payloadProviderSentinel, Metadata: metadata,
+		})
+	}
+	return envelopes, nil
+}
+
+func (invalidEnvelopePayloadCodec) Decode(context.Context, PayloadContext, []*dexpb.PayloadEnvelope) ([][]byte, error) {
+	return nil, errors.New("unused")
+}
+
+func TestPayloadEncryptionOmitsKeyIDOfRejectedEncodeEnvelope(t *testing.T) {
+	encryption, err := newPayloadEncryption(PayloadEncryptionOptions{Codec: invalidEnvelopePayloadCodec{}})
+	require.NoError(t, err)
+	sent := stringValue("secret")
+	slots := newOutgoingPayloadSlots(nil)
+	slots.addValue(PayloadContext{FlowID: "flow-1"}, "RPC input", &sent)
+	encryptErr := slots.seal(context.Background(), encryption)
+	require.Error(t, encryptErr)
+	require.Equal(t, string(PayloadErrorLimitExceeded), payloadFailureSummary(encryptErr, "encrypt_failed"))
+	require.Contains(t, encryptErr.Error(), payloadProviderSentinel, "the Client error keeps the envelope key ID")
+	var decodeErr *PayloadDecodeError
+	require.ErrorAs(t, encryptErr, &decodeErr)
+	require.Equal(t, payloadProviderSentinel, decodeErr.KeyID)
+
+	registry, err := NewRegistry([]Flow{payloadEncryptionTestFlow{}})
+	require.NoError(t, err)
+	flow, _ := registry.lookupFlow("payloadEncryptionTestFlow")
+	service := newWorkerService(registry, concreteValueHydrator{}, &capturingPayloadLogger{}, &negotiatedServerProtocol{}, encryption)
+	sealErr := service.sealStepResult(context.Background(), flow, workerStepContext(), workerStepResultFields{
+		recordedEvents: []*dexpb.KV{{Key: "event", Value: stringValue("secret")}},
+	})
+	require.Error(t, sealErr)
+	frame := workerFrameForError(t, &capturingPayloadLogger{}, encryption, sealErr)
+	require.Equal(t, "dex: the Worker could not encrypt payloads: limit_exceeded", frame.GetDetail())
 }
 
 func TestPayloadEncryptionPassesPlaintextLimitToCustomCodecs(t *testing.T) {

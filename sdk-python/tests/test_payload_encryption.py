@@ -48,7 +48,11 @@ from dex import (
     retry_after,
     rpc,
 )
-from dex._grpc_errors import translate_rpc_error
+from dex._grpc_errors import (
+    MAX_WORKER_ERROR_DETAIL_BYTES,
+    _worker_error_status,
+    translate_rpc_error,
+)
 from dex._payload_message_codec import (
     ENCODED_TEXT_PREFIX,
     PAYLOAD_ENVELOPE_ENCODING,
@@ -57,9 +61,13 @@ from dex._payload_message_codec import (
     PayloadMessageCodec,
     PayloadScope,
 )
+from dex._async_value_hydrator import AsyncValueHydrator
 from dex._pull_worker import PullStream, PullWorkerRuntime
-from dex._value_hydrator import BlobHydrationError
+from dex._server_protocol import NegotiatedServerProtocol
+from dex._value_hydrator import BlobHydrationError, ValueHydrator
 from dex._value_mapper import ValueMapper
+from dex._worker_dispatcher import WorkerDispatcher
+from dex.runtime_errors import BlobMessageTooLargeError
 from dex.codec import CodecRegistry
 from dex.dexpb import dex_pb2 as pb
 from dex.worker_options import PullWorkerOptions
@@ -923,20 +931,196 @@ def _raised(error: BaseException) -> BaseException:
         return caught
 
 
-def test_worker_error_text_is_encrypted_except_sdk_blob_errors() -> None:
+class _SizeLimitRpcError(grpc.RpcError):
+    """A detail-free transport size failure whose message ends with a sentinel."""
+
+    def code(self) -> grpc.StatusCode:
+        return grpc.StatusCode.RESOURCE_EXHAUSTED
+
+    def details(self) -> str:
+        return "grpc: received message larger than max (5 vs. 4) card 4242"
+
+    def trailing_metadata(self) -> tuple[Any, ...]:
+        return ()
+
+
+class _BlobService:
+    """Answer LoadBlobs with ``values``, which omits blobs by default, or raise ``failure``."""
+
+    def __init__(
+        self,
+        failure: BaseException | None = None,
+        values: dict[str, pb.Value] | None = None,
+    ) -> None:
+        self._failure = failure
+        self._values = values or {}
+
+    def LoadBlobs(self, request: pb.LoadBlobsRequest) -> pb.LoadBlobsResponse:
+        if self._failure is not None:
+            raise self._failure
+        response = pb.LoadBlobsResponse()
+        for blob_id, value in self._values.items():
+            response.values[blob_id].CopyFrom(value)
+        return response
+
+
+class _AsyncBlobService(_BlobService):
+    async def LoadBlobs(  # type: ignore[override]
+        self, request: pb.LoadBlobsRequest
+    ) -> pb.LoadBlobsResponse:
+        return super().LoadBlobs(request)
+
+
+def _hydration_failure(
+    tmp_path: Path,
+    failure: BaseException | None,
+    *,
+    is_async: bool,
+    values: dict[str, pb.Value] | None = None,
+) -> BaseException:
+    """Return the exception that the SDK hydrator raises for one blob."""
+    cache = open_blob_cache(BlobCacheConfig(str(tmp_path / "cache"), 1 << 20))
+    blob = pb.Value(internal_blob_id_for_string_value="blob-0")
+    try:
+        if is_async:
+            async_hydrator = AsyncValueHydrator(
+                cast(Any, _AsyncBlobService(failure, values)), cache
+            )
+            asyncio.run(async_hydrator.hydrate_all("flow-1", [blob]))
+        else:
+            ValueHydrator(cast(Any, _BlobService(failure, values)), cache).hydrate_all(
+                "flow-1", [blob]
+            )
+    except BaseException as caught:
+        return caught
+    finally:
+        cache.close()
+    raise AssertionError("hydration did not fail")
+
+
+def test_worker_error_text_is_encrypted_except_sdk_blob_errors(
+    tmp_path: Path,
+) -> None:
     user_error = asyncio.run(
         _sent_worker_error(_raised(RuntimeError("card 4242")), options())
     )
     assert user_error.detail.startswith(ENCODED_TEXT_PREFIX)
     assert user_error.stack_trace.startswith(ENCODED_TEXT_PREFIX)
     assert user_error.error_type.endswith("RuntimeError")
-    blob_error = asyncio.run(
-        _sent_worker_error(
-            _raised(BlobHydrationError("LoadBlobs omitted blob b1")), options()
+    for is_async in (False, True):
+        failure = _hydration_failure(tmp_path / str(is_async), None, is_async=is_async)
+        assert type(failure) is BlobHydrationError
+        assert "blob-0" in str(failure), "the Client error keeps the blob ID"
+        blob_error = asyncio.run(_sent_worker_error(failure, options()))
+        assert blob_error.detail == (
+            "LoadBlobs omitted blobs; the Worker log has the blob IDs"
         )
+        assert blob_error.stack_trace.startswith(ENCODED_TEXT_PREFIX)
+
+
+@pytest.mark.parametrize("is_async", [False, True])
+def test_worker_encrypts_other_sdk_blob_validation_errors(
+    tmp_path: Path, is_async: bool
+) -> None:
+    failure = _hydration_failure(
+        tmp_path,
+        None,
+        is_async=is_async,
+        values={"blob-0": pb.Value(int_value=7)},
     )
-    assert blob_error.detail == "LoadBlobs omitted blob b1"
-    assert blob_error.stack_trace.startswith(ENCODED_TEXT_PREFIX)
+    assert type(failure) is BlobHydrationError
+    sent = asyncio.run(_sent_worker_error(failure, options()))
+    assert sent.detail.startswith(ENCODED_TEXT_PREFIX)
+    assert "blob-0" not in sent.detail
+
+
+def test_worker_error_detail_override_keeps_the_utf8_limit() -> None:
+    report = _worker_error_status(RuntimeError("ignored"), "é" * 2000)
+    worker_error = pb.WorkerErrorResponse()
+    report.details[0].Unpack(worker_error)
+    assert len(worker_error.detail.encode()) <= MAX_WORKER_ERROR_DETAIL_BYTES
+    assert worker_error.detail.startswith("é")
+    assert worker_error.detail.endswith("error detail truncated by Dex Python SDK ...")
+    assert report.message == worker_error.detail
+
+
+@pytest.mark.parametrize("is_async", [False, True])
+def test_worker_sends_fixed_text_for_sdk_blob_size_failures(
+    tmp_path: Path, is_async: bool
+) -> None:
+    failure = _hydration_failure(tmp_path, _SizeLimitRpcError(), is_async=is_async)
+    assert type(failure) is BlobMessageTooLargeError
+    assert "card 4242" in str(failure), "the Client keeps the gRPC message"
+    assert isinstance(failure.__cause__, _SizeLimitRpcError)
+    sent = asyncio.run(_sent_worker_error(failure, options()))
+    assert sent.detail == (
+        "a blob exceeds the gRPC message size limit; raise grpc_max_message_bytes "
+        "or the Dex server's api.grpcMaxMessageBytes"
+    )
+    assert sent.error_type.endswith("BlobMessageTooLargeError")
+    assert sent.stack_trace.startswith(ENCODED_TEXT_PREFIX)
+
+
+@pytest.mark.parametrize("is_async", [False, True])
+@pytest.mark.parametrize(
+    "callback_failure",
+    [
+        BlobHydrationError("card 4242"),
+        BlobMessageTooLargeError("flow-1", "blob-0", "card 4242"),
+    ],
+)
+def test_worker_encrypts_blob_errors_raised_by_hydration_callbacks(
+    tmp_path: Path, is_async: bool, callback_failure: BaseException
+) -> None:
+    # Credential.token() runs inside LoadBlobs and may raise any exception type.
+    failure = _hydration_failure(tmp_path, callback_failure, is_async=is_async)
+    assert failure is callback_failure
+    sent = asyncio.run(_sent_worker_error(failure, options()))
+    assert sent.detail.startswith(ENCODED_TEXT_PREFIX)
+    assert "card 4242" not in sent.detail
+
+
+def test_worker_encrypts_blob_errors_raised_by_callbacks_during_task_hydration(
+    tmp_path: Path,
+) -> None:
+    callback_failure = BlobMessageTooLargeError("flow-1", "blob-0", "card 4242")
+    cache = open_blob_cache(BlobCacheConfig(str(tmp_path / "cache"), 1 << 20))
+    registry = Registry([])
+    dispatcher = WorkerDispatcher(
+        registry,
+        ValueMapper(registry.codec_registry),
+        ValueHydrator(cast(Any, _BlobService(callback_failure)), cache),
+        NegotiatedServerProtocol(),
+    )
+    request = pb.InvokeWorkerRPCRequest(
+        flow_type="OrderFlow",
+        rpc_name="Approve",
+        context=pb.Context(flow_id="flow-1"),
+        input=pb.Value(internal_blob_id_for_string_value="blob-0"),
+    )
+    try:
+        with pytest.raises(BlobMessageTooLargeError) as raised:
+            dispatcher.invoke_rpc(request)
+    finally:
+        cache.close()
+    assert raised.value is callback_failure
+    sent = asyncio.run(_sent_worker_error(raised.value, options()))
+    assert sent.detail.startswith(ENCODED_TEXT_PREFIX)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        BlobHydrationError("card 4242"),
+        BlobMessageTooLargeError("flow-1", "b1", "card 4242"),
+    ],
+)
+def test_worker_encrypts_blob_errors_that_a_handler_raises(
+    failure: BaseException,
+) -> None:
+    sent = asyncio.run(_sent_worker_error(_raised(failure), options()))
+    assert sent.detail.startswith(ENCODED_TEXT_PREFIX)
+    assert "card 4242" not in sent.detail
 
 
 def test_worker_error_falls_back_to_fixed_text_when_encryption_fails() -> None:
@@ -960,6 +1144,51 @@ def test_worker_error_falls_back_to_fixed_text_when_encryption_fails() -> None:
         "Dex Python SDK could not encrypt the Worker error text: codec_failed"
     )
     assert sent.stack_trace == ""
+
+
+def test_handler_reraising_a_client_hydration_error_sends_the_fixed_detail(
+    tmp_path: Path,
+) -> None:
+    client_failure = _hydration_failure(tmp_path, None, is_async=False)
+    sent = asyncio.run(_sent_worker_error(_raised(client_failure), options()))
+    assert sent.detail == "LoadBlobs omitted blobs; the Worker log has the blob IDs"
+    assert sent.stack_trace.startswith(ENCODED_TEXT_PREFIX)
+
+
+def test_worker_payload_detail_ignores_a_changed_category_member_value() -> None:
+    class UnknownKeyCodec:
+        def encode(
+            self, context: PayloadContext, plaintexts: Sequence[bytes]
+        ) -> list[pb.PayloadEnvelope]:
+            raise PayloadEncryptionError(
+                "encode", PayloadErrorCategory.UNKNOWN_KEY, "refused"
+            )
+
+        def decode(
+            self, context: PayloadContext, envelopes: Sequence[pb.PayloadEnvelope]
+        ) -> list[bytes]:
+            raise ConnectionError("kms unavailable")
+
+    payload_failure = PayloadEncryptionError(
+        "decode", PayloadErrorCategory.UNKNOWN_KEY, "refused"
+    )
+    member = PayloadErrorCategory.UNKNOWN_KEY
+    object.__setattr__(member, "_value_", "card 4242")
+    try:
+        payload_sent = asyncio.run(_sent_worker_error(payload_failure, options()))
+        fallback_sent = asyncio.run(
+            _sent_worker_error(
+                RuntimeError("handler"), PayloadEncryptionOptions(UnknownKeyCodec())
+            )
+        )
+    finally:
+        object.__setattr__(member, "_value_", "unknown_key")
+    assert payload_sent.detail == (
+        "payload unknown_key: Dex could not encrypt or decrypt a payload"
+    )
+    assert fallback_sent.detail == (
+        "Dex Python SDK could not encrypt the Worker error text: unknown_key"
+    )
 
 
 def test_gzip_round_trip_and_key_rotation() -> None:

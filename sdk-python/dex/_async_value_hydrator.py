@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import cast
 
 import grpc
 
@@ -23,6 +22,8 @@ from dex._payload_message_codec import (
 from dex._value_hydrator import (
     _MAX_LOAD_BLOBS_ENTRIES,
     BlobHydrationError,
+    _blob_omission_error,
+    _blob_message_too_large,
     _is_hard_delete_blob_id,
     worker_request_payload_scope,
 )
@@ -30,7 +31,6 @@ from dex.payload_encryption import PayloadContext
 from dex.blob_cache import BlobCache
 from dex.dexpb import dex_pb2 as pb
 from dex.dexpb import dex_pb2_grpc
-from dex.runtime_errors import BlobMessageTooLargeError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -266,7 +266,7 @@ class AsyncValueHydrator:
         for miss in misses:
             concrete = values.get(miss.blob_id)
             if concrete is None:
-                raise BlobHydrationError(f"LoadBlobs omitted blob {miss.blob_id}")
+                raise _blob_omission_error(miss.blob_id)
             self._validate_hydrated(miss, concrete)
             miss.hydrated = concrete
             self._write_cache(miss, concrete)
@@ -300,10 +300,8 @@ class AsyncValueHydrator:
             if not is_grpc_message_size_error(error):
                 raise
             if len(misses) == 1:
-                raise BlobMessageTooLargeError(
-                    misses[0].flow_id,
-                    misses[0].blob_id,
-                    cast(grpc.Call, error).details() or str(error),
+                raise _blob_message_too_large(
+                    misses[0].flow_id, misses[0].blob_id, error
                 ) from error
             half = len(misses) // 2
             values = await self._load_blob_values(misses[:half])

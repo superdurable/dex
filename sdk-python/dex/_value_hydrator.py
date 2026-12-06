@@ -9,8 +9,9 @@
 from __future__ import annotations
 
 import logging
+import weakref
 from dataclasses import dataclass, field
-from typing import cast
+from typing import TypeVar, cast
 
 import grpc
 
@@ -38,6 +39,80 @@ def _is_hard_delete_blob_id(blob_id: str) -> bool:
 
 class BlobHydrationError(RuntimeError):
     """SDK-generated blob loading failure; the Server matches its plaintext text."""
+
+
+# Constant plaintext Worker details; the Server matches "LoadBlobs omitted", and Worker logs keep blob IDs.
+BLOB_OMISSION_WORKER_DETAIL = "LoadBlobs omitted blobs; the Worker log has the blob IDs"
+BLOB_TOO_LARGE_WORKER_DETAIL = (
+    "a blob exceeds the gRPC message size limit; raise grpc_max_message_bytes "
+    "or the Dex server's api.grpcMaxMessageBytes"
+)
+
+_SdkHydrationFailure = TypeVar(
+    "_SdkHydrationFailure", BlobHydrationError, BlobMessageTooLargeError
+)
+
+
+class _SdkHydrationFailureRegistry:
+    """Remember, by identity, the blob failures that the hydrator itself raised.
+
+    A same-typed exception that a handler or a callback, such as
+    ``Credential.token()``, builds itself never matches, so its text stays
+    encrypted. A handler that re-raises an exception the SDK hydrator raised,
+    such as one from a Client call, sends the fixed detail; its traceback
+    stays encrypted.
+    """
+
+    def __init__(self) -> None:
+        self._failures: dict[int, weakref.ref[BaseException]] = {}
+
+    def raised_by_sdk(self, failure: _SdkHydrationFailure) -> _SdkHydrationFailure:
+        key = id(failure)
+        self._failures[key] = weakref.ref(
+            failure, lambda _: self._forget_dead_failure(key)
+        )
+        return failure
+
+    def contains(self, failure: BaseException) -> bool:
+        reference = self._failures.get(id(failure))
+        return reference is not None and reference() is failure
+
+    def _forget_dead_failure(self, key: int) -> None:
+        reference = self._failures.get(key)
+        if reference is not None and reference() is None:
+            self._failures.pop(key, None)
+
+
+_SDK_HYDRATION_FAILURES = _SdkHydrationFailureRegistry()
+
+
+def sdk_hydration_failure_worker_detail(failure: BaseException) -> str | None:
+    """Return the constant plaintext Worker detail when the hydrator raised ``failure``."""
+    if not _SDK_HYDRATION_FAILURES.contains(failure):
+        return None
+    if type(failure) is BlobMessageTooLargeError:
+        return BLOB_TOO_LARGE_WORKER_DETAIL
+    return BLOB_OMISSION_WORKER_DETAIL
+
+
+def _blob_message_too_large(
+    flow_id: str, blob_id: str, error: grpc.RpcError
+) -> BlobMessageTooLargeError:
+    """Create the size failure that a Worker reports with constant plaintext text."""
+    return _SDK_HYDRATION_FAILURES.raised_by_sdk(
+        BlobMessageTooLargeError(
+            flow_id,
+            blob_id,
+            cast(grpc.Call, error).details() or str(error),
+        )
+    )
+
+
+def _blob_omission_error(blob_id: str) -> BlobHydrationError:
+    """Create the omission failure that a Worker reports with constant plaintext text."""
+    return _SDK_HYDRATION_FAILURES.raised_by_sdk(
+        BlobHydrationError(f"LoadBlobs omitted blob {blob_id}")
+    )
 
 
 def worker_request_payload_scope(flow_type: str, context: pb.Context) -> PayloadScope:
@@ -271,7 +346,7 @@ class ValueHydrator:
         for miss in misses:
             concrete = values.get(miss.blob_id)
             if concrete is None:
-                raise BlobHydrationError(f"LoadBlobs omitted blob {miss.blob_id}")
+                raise _blob_omission_error(miss.blob_id)
             self._validate_hydrated(miss, concrete)
             miss.hydrated = concrete
             self._write_cache(miss, concrete)
@@ -303,10 +378,8 @@ class ValueHydrator:
             if not is_grpc_message_size_error(error):
                 raise
             if len(misses) == 1:
-                raise BlobMessageTooLargeError(
-                    misses[0].flow_id,
-                    misses[0].blob_id,
-                    cast(grpc.Call, error).details() or str(error),
+                raise _blob_message_too_large(
+                    misses[0].flow_id, misses[0].blob_id, error
                 ) from error
             half = len(misses) // 2
             values = self._load_blob_values(misses[:half])

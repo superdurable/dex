@@ -231,7 +231,7 @@ func (encryption *payloadEncryption) encryptValues(
 			return nil, fmt.Errorf("PayloadCodec.Encode returned an envelope without a cipher")
 		}
 		if err := validatePayloadEnvelopeHeader(envelope); err != nil {
-			return nil, fmt.Errorf("PayloadCodec.Encode returned an invalid envelope: %w", err)
+			return nil, fmt.Errorf("PayloadCodec.Encode returned an invalid envelope: %w", omitSummaryKeyID(err))
 		}
 		payload, err := proto.Marshal(envelope)
 		if err != nil {
@@ -469,6 +469,15 @@ func validatePayloadEnvelopeHeader(envelope *dexpb.PayloadEnvelope) error {
 	return nil
 }
 
+// omitSummaryKeyID keeps a codec-chosen key ID of a rejected Encode envelope out of plaintext summaries.
+func omitSummaryKeyID(err error) error {
+	decodeErr, ok := err.(*PayloadDecodeError)
+	if ok && decodeErr != nil && decodeErr.sdkSnapshot != nil {
+		decodeErr.sdkSnapshot = &payloadDecodeErrorSnapshot{category: decodeErr.sdkSnapshot.category}
+	}
+	return err
+}
+
 func validatePayloadKeyID(keyID string) error {
 	if len(keyID) == 0 || len(keyID) > maxPayloadKeyIDBytes {
 		return fmt.Errorf("key id has %d bytes; it needs 1 to %d", len(keyID), maxPayloadKeyIDBytes)
@@ -532,17 +541,16 @@ func (codecError *payloadCodecError) Unwrap() error {
 // through Unwrap.
 func hidePayloadCodecErrorText(operation string, err error, keyIDs []string) error {
 	var decodeErr *PayloadDecodeError
-	if errors.As(err, &decodeErr) && isDefinedPayloadErrorCategory(decodeErr.Category) {
+	isDecodeErr := errors.As(err, &decodeErr)
+	if isDecodeErr && decodeErr == nil {
+		return &payloadCodecError{operation: operation, cause: err}
+	}
+	if isDecodeErr && isDefinedPayloadErrorCategory(decodeErr.Category) {
 		keyID := ""
 		if validatePayloadKeyID(decodeErr.KeyID) == nil && slices.Contains(keyIDs, decodeErr.KeyID) {
 			keyID = decodeErr.KeyID
 		}
-		return &PayloadDecodeError{
-			Category: decodeErr.Category,
-			KeyID:    keyID,
-			reason:   decodeErr.reason,
-			cause:    err,
-		}
+		return newSDKPayloadDecodeError(decodeErr.Category, keyID, decodeErr.reason, err)
 	}
 	var providerErr *payloadKeyProviderError
 	if errors.As(err, &providerErr) {
@@ -569,28 +577,47 @@ func isDefinedPayloadErrorCategory(category PayloadErrorCategory) bool {
 // codec error rebuilt by hidePayloadCodecErrorText. A hidden codec error is checked first, so the
 // codec's own *PayloadDecodeError inside it is never read.
 func payloadFailureSummary(err error, fallback string) string {
+	category, snapshot := payloadFailureCategoryAndSnapshot(err, fallback)
+	if snapshot != nil && snapshot.keyID != "" {
+		return fmt.Sprintf("%s (key id %q)", category, snapshot.keyID)
+	}
+	return category
+}
+
+// payloadFailureCategory returns only constant SDK text for a payload failure, for plaintext
+// Worker errors: a category or fallback, never a key ID.
+func payloadFailureCategory(err error, fallback string) string {
+	category, _ := payloadFailureCategoryAndSnapshot(err, fallback)
+	return category
+}
+
+// payloadFailureCategoryAndSnapshot returns the failure category and, for an SDK-built
+// *PayloadDecodeError with a defined category, its creation-time snapshot.
+func payloadFailureCategoryAndSnapshot(err error, fallback string) (string, *payloadDecodeErrorSnapshot) {
 	if errors.Is(err, ErrPayloadCodecNotConfigured) {
-		return ErrPayloadCodecNotConfigured.Error()
+		return payloadCodecNotConfiguredText, nil
 	}
 	var codecErr *payloadCodecError
 	if errors.As(err, &codecErr) {
-		return "codec_failed"
+		return "codec_failed", nil
 	}
 	var decodeErr *PayloadDecodeError
 	if errors.As(err, &decodeErr) {
-		if !isDefinedPayloadErrorCategory(decodeErr.Category) {
-			return "codec_failed"
+		// Public fields are mutable after creation, so only the creation-time snapshot is trusted.
+		if decodeErr == nil || decodeErr.sdkSnapshot == nil {
+			return "codec_failed", nil
 		}
-		if decodeErr.KeyID != "" && validatePayloadKeyID(decodeErr.KeyID) == nil {
-			return fmt.Sprintf("%s (key id %q)", decodeErr.Category, decodeErr.KeyID)
+		snapshot := decodeErr.sdkSnapshot
+		if !isDefinedPayloadErrorCategory(snapshot.category) {
+			return "codec_failed", nil
 		}
-		return string(decodeErr.Category)
+		return string(snapshot.category), snapshot
 	}
 	var providerErr *payloadKeyProviderError
 	if errors.As(err, &providerErr) {
-		return "key_provider_failed"
+		return "key_provider_failed", nil
 	}
-	return fallback
+	return fallback, nil
 }
 
 func describeFlowValue(target flowValuePointer) string {

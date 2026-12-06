@@ -14,7 +14,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -447,4 +450,128 @@ func newHydrationCache(t *testing.T) *blobcache.Cache {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, cache.Close()) })
 	return cache
+}
+
+// BlobCache errors carry the cache path; the sentinel in it must stay in local logs.
+func TestWorkerFailureNeverContainsBlobCacheErrorText(t *testing.T) {
+	cacheDir := filepath.Join(t.TempDir(), payloadProviderSentinel)
+	require.NoError(t, os.Mkdir(cacheDir, 0o700))
+	cache, err := blobcache.New(&blobcache.Config{Dir: cacheDir, MaxBytes: 1 << 20})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, cache.Close()) })
+	stringBlob := func(blobID string) *dexpb.Value {
+		return &dexpb.Value{Kind: &dexpb.Value_InternalBlobIdForStringValue{InternalBlobIdForStringValue: blobID}}
+	}
+	client := &fakeHydrationFlowServiceClient{values: map[string]*dexpb.Value{
+		"cached-blob": stringValue("cached"),
+		"new-blob":    stringValue("new"),
+	}}
+	logger := &capturingPayloadLogger{}
+	hydrator := newValueHydrator(client, cache, logger, "flow-service:1")
+	cached := stringBlob("cached-blob")
+	require.NoError(t, hydrator.HydrateValuesInPlace(context.Background(), valuePointers("flow-1", []*dexpb.Value{cached})))
+
+	// A file in place of the directory fails cache I/O with ENOTDIR, even for root.
+	movedCacheDir := cacheDir + "-moved"
+	require.NoError(t, os.Rename(cacheDir, movedCacheDir))
+	t.Cleanup(func() {
+		require.NoError(t, os.RemoveAll(cacheDir))
+		require.NoError(t, os.Rename(movedCacheDir, cacheDir))
+	})
+	require.NoError(t, os.WriteFile(cacheDir, nil, 0o600))
+	registry, err := NewRegistry([]Flow{payloadEncryptionTestFlow{}})
+	require.NoError(t, err)
+	encryption := newSentinelPayloadEncryption(t, newTestPayloadKeyFile(t, "k1", "k1"), false, false)
+	service := newWorkerService(registry, hydrator, logger, &negotiatedServerProtocol{}, encryption)
+	prepare := func(values ...*dexpb.Value) error {
+		return service.prepareRequestValues(
+			context.Background(), "payloadEncryptionTestFlow", workerStepContext(),
+			valuePointers("flow-1", values), nil,
+		)
+	}
+	require.NoError(t, prepare(stringBlob("cached-blob"), stringBlob("new-blob")),
+		"BlobCache failures fall back to LoadBlobs")
+	for _, message := range []string{"read blob cache", "write blob cache"} {
+		require.True(t, slices.ContainsFunc(logger.lines, func(line string) bool {
+			return strings.HasPrefix(line, message) && strings.Contains(line, payloadProviderSentinel)
+		}), "%q is logged locally with the cache error text", message)
+	}
+
+	hydrationErr := prepare(stringBlob("cached-blob"), stringBlob("omitted-blob"))
+	require.Error(t, hydrationErr)
+	frame := workerFrameForError(t, &capturingPayloadLogger{}, encryption, hydrationErr)
+	require.Contains(t, frame.GetDetail(), "LoadBlobs omitted blobs", "SDK hydration text stays plaintext")
+	requireNoProviderSentinel(t, frame.GetDetail(), frame.GetStackTrace(), frame.GetErrorType())
+}
+
+// External text in hydration errors, such as gRPC or credential text, never reaches plaintext Worker detail.
+func TestWorkerHydrationFailureKeepsExternalTextOutOfPlaintext(t *testing.T) {
+	blob := func() *dexpb.Value {
+		return &dexpb.Value{Kind: &dexpb.Value_InternalBlobIdForStringValue{InternalBlobIdForStringValue: "large-blob"}}
+	}
+	sizeMessage := "grpc: received message larger than max (5 vs. 4) " + payloadProviderSentinel
+	for name, testCase := range map[string]struct {
+		loadErr         error
+		requestValue    func() *dexpb.Value
+		wantPlaintext   string
+		wantErrorType   string
+		wantCode        codes.Code
+		wantLoadErrCode codes.Code
+	}{
+		"RPC failure": {
+			loadErr:         status.Error(codes.Unavailable, payloadProviderSentinel),
+			requestValue:    blob,
+			wantErrorType:   "*fmt.wrapError",
+			wantCode:        codes.Internal,
+			wantLoadErrCode: codes.Unavailable,
+		},
+		"single blob too large": {
+			loadErr:         status.Error(codes.ResourceExhausted, sizeMessage),
+			requestValue:    blob,
+			wantPlaintext:   blobTooLargeWorkerDetail,
+			wantErrorType:   "*dex.BlobMessageTooLargeError",
+			wantCode:        codes.Internal,
+			wantLoadErrCode: codes.ResourceExhausted,
+		},
+		"unknown object encoding": {
+			requestValue: func() *dexpb.Value {
+				return &dexpb.Value{Kind: &dexpb.Value_ObjValue{ObjValue: &dexpb.EncodedObject{Encoding: payloadProviderSentinel}}}
+			},
+			wantErrorType: "*errors.errorString",
+			wantCode:      codes.InvalidArgument,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logger := &capturingPayloadLogger{}
+			client := &fakeHydrationFlowServiceClient{err: testCase.loadErr}
+			hydrator := newValueHydrator(client, newHydrationCache(t), logger, "flow-service:1")
+			clientErr := hydrator.HydrateValuesInPlace(
+				context.Background(), valuePointers("flow-1", []*dexpb.Value{testCase.requestValue()}),
+			)
+			require.ErrorContains(t, clientErr, payloadProviderSentinel, "Client errors keep the original text")
+			if testCase.loadErr != nil {
+				require.Equal(t, testCase.wantLoadErrCode, status.Code(errors.Unwrap(errors.Unwrap(clientErr))))
+			}
+
+			registry, err := NewRegistry([]Flow{payloadEncryptionTestFlow{}})
+			require.NoError(t, err)
+			encryption := newSentinelPayloadEncryption(t, newTestPayloadKeyFile(t, "k1", "k1"), false, false)
+			service := newWorkerService(registry, hydrator, logger, &negotiatedServerProtocol{}, encryption)
+			workerErr := service.prepareRequestValues(
+				context.Background(), "payloadEncryptionTestFlow", workerStepContext(),
+				valuePointers("flow-1", []*dexpb.Value{testCase.requestValue()}), nil,
+			)
+			require.Error(t, workerErr)
+			frame := workerFrameForError(t, &capturingPayloadLogger{}, encryption, workerErr)
+			if testCase.wantPlaintext == "" {
+				require.True(t, strings.HasPrefix(frame.GetDetail(), payloadEncodedTextPrefix), frame.GetDetail())
+			} else {
+				require.Equal(t, testCase.wantPlaintext, frame.GetDetail())
+				require.Contains(t, logger.text(), payloadProviderSentinel, "the Worker logs the error text locally")
+			}
+			require.Equal(t, testCase.wantErrorType, frame.GetErrorType())
+			require.Equal(t, int32(testCase.wantCode), frame.GetGrpcStatus())
+			requireNoProviderSentinel(t, frame.GetDetail(), frame.GetStackTrace(), frame.GetErrorType())
+		})
+	}
 }

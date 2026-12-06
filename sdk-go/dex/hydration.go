@@ -12,6 +12,7 @@ package dex
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -201,7 +202,7 @@ func (hydrator *valueHydratorImpl) hydrateBlobValues(
 		if len(omissionError.Error()) > maxWorkerErrorDetailBytes {
 			hydrator.logger.Error("LoadBlobs omitted blobs", "error", omissionError)
 		}
-		return newWorkerFailure(codes.Internal, omissionError)
+		return &workerFailure{code: codes.Internal, cause: omissionError, isSDKHydrationDiagnostic: true}
 	}
 	for _, miss := range misses {
 		concrete := values[miss.blobID.value]
@@ -282,6 +283,34 @@ func (hydrator *valueHydratorImpl) loadBlobValues(
 	maps.Copy(merged, values)
 	maps.Copy(merged, secondValues)
 	return merged, nil
+}
+
+// Constant plaintext Worker details; the Server matches "LoadBlobs omitted", and Worker logs keep blob IDs.
+const (
+	blobOmissionWorkerDetail = "dex: LoadBlobs omitted blobs; the Worker log has the blob IDs"
+	blobTooLargeWorkerDetail = "dex: a blob exceeds the gRPC message size limit; " +
+		"raise GrpcMaxMessageBytes or the Dex server's api.grpcMaxMessageBytes"
+)
+
+// workerHydrationFailure sends only constant SDK text in plaintext; other hydration errors follow error-text encryption.
+func workerHydrationFailure(logger Logger, flowID string, err error) error {
+	failure, ok := err.(*workerFailure)
+	if !ok || failure == nil {
+		return err
+	}
+	plaintextDetail := ""
+	if failure.isSDKHydrationDiagnostic {
+		plaintextDetail = blobOmissionWorkerDetail
+	} else if tooLarge, ok := failure.cause.(*BlobMessageTooLargeError); ok && tooLarge != nil {
+		plaintextDetail = blobTooLargeWorkerDetail
+	} else {
+		return err
+	}
+	logger.Warn("hydrate Worker request values", "flowID", flowID, "error", err)
+	return &sdkGeneratedWorkerError{
+		cause:     newWorkerFailure(failure.code, errors.New(plaintextDetail)),
+		errorType: workerErrorType(err),
+	}
 }
 
 func (hydrator *valueHydratorImpl) loadCached(

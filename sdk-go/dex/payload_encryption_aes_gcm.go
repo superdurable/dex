@@ -347,12 +347,9 @@ func (codec *AESGCMPayloadCodec) newAEAD(
 ) (cipher.AEAD, error) {
 	key, err := codec.keyProvider.Key(ctx, payloadContext, keyID)
 	if err != nil {
-		return nil, &PayloadDecodeError{
-			Category: PayloadErrorUnknownKey,
-			KeyID:    keyID,
-			reason:   "the key provider has no key for this key ID",
-			cause:    err,
-		}
+		return nil, newSDKPayloadDecodeError(
+			PayloadErrorUnknownKey, keyID, "the key provider has no key for this key ID", err,
+		)
 	}
 	if len(key) != aesGCMPayloadKeyBytes {
 		return nil, newPayloadDecodeError(

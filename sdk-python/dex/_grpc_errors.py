@@ -286,7 +286,10 @@ def _worker_code(details: pb.ServiceErrorResponse | None) -> grpc.StatusCode | N
     )
 
 
-def _worker_error_status(error: BaseException) -> status_pb2.Status:
+def _worker_error_status(
+    error: BaseException, detail: str | None = None
+) -> status_pb2.Status:
+    """Build the Worker error status; ``detail`` replaces the error's text when given."""
     retry_after_error: RetryAfterError | None = None
     reported = error
     if isinstance(error, RetryAfterError):
@@ -294,7 +297,7 @@ def _worker_error_status(error: BaseException) -> status_pb2.Status:
         reported = error.cause
 
     message = _truncate_worker_failure_field(
-        str(reported) or type(reported).__name__,
+        detail if detail is not None else str(reported) or type(reported).__name__,
         MAX_WORKER_ERROR_DETAIL_BYTES,
         _ERROR_DETAIL_TRUNCATION_MARKER,
     )

@@ -32,7 +32,10 @@ import (
 //	}
 //
 // Since 1.45.16.
-var ErrPayloadCodecNotConfigured = errors.New("value is encrypted; configure a PayloadCodec")
+var ErrPayloadCodecNotConfigured = errors.New(payloadCodecNotConfiguredText)
+
+// payloadCodecNotConfiguredText is what Worker plaintext uses; ErrPayloadCodecNotConfigured is reassignable.
+const payloadCodecNotConfiguredText = "value is encrypted; configure a PayloadCodec"
 
 // PayloadContext identifies the Flow that stores the payloads of one PayloadCodec call.
 //
@@ -266,7 +269,13 @@ const (
 //		log.Printf("payload key %q is missing from the key file", decodeErr.KeyID)
 //	}
 //
-// Since 1.45.16.
+// When a Worker reports a payload failure to the Server, the plaintext Worker error detail names
+// only the category that the SDK recorded when it created the error. It never names the key ID.
+// Changing Category or KeyID afterwards changes Error, but not that Worker detail. The Worker log
+// and the local error keep KeyID.
+//
+// Since 1.45.16. Changed in 1.45.18: the plaintext Worker error detail uses the SDK's fixed
+// category text and omits the key ID.
 type PayloadDecodeError struct {
 	// Category is the first check that failed.
 	Category PayloadErrorCategory
@@ -276,11 +285,22 @@ type PayloadDecodeError struct {
 	reason string
 	// cause is the key provider's or codec's error; Error never includes its text.
 	cause error
+	// sdkSnapshot holds the validated fields at SDK creation; nil for application-built errors.
+	sdkSnapshot *payloadDecodeErrorSnapshot
+}
+
+// payloadDecodeErrorSnapshot is the only source of plaintext payload failure summaries.
+type payloadDecodeErrorSnapshot struct {
+	category PayloadErrorCategory
+	keyID    string
 }
 
 // Error returns the category, the key ID when known, and an SDK-written reason.
 // It never includes the text of the error that Unwrap returns.
 func (decodeError *PayloadDecodeError) Error() string {
+	if decodeError == nil {
+		return "<nil>"
+	}
 	message := fmt.Sprintf("dex: payload decoding failed: %s", decodeError.Category)
 	if decodeError.KeyID != "" {
 		message += fmt.Sprintf(" (key id %q)", decodeError.KeyID)
@@ -294,9 +314,24 @@ func (decodeError *PayloadDecodeError) Error() string {
 // Unwrap returns the key provider error that caused a PayloadErrorUnknownKey failure, or nil.
 // Its text may contain key-management details, so log it only where that is safe.
 func (decodeError *PayloadDecodeError) Unwrap() error {
+	if decodeError == nil {
+		return nil
+	}
 	return decodeError.cause
 }
 
 func newPayloadDecodeError(category PayloadErrorCategory, keyID string, format string, arguments ...any) error {
-	return &PayloadDecodeError{Category: category, KeyID: keyID, reason: fmt.Sprintf(format, arguments...)}
+	return newSDKPayloadDecodeError(category, keyID, fmt.Sprintf(format, arguments...), nil)
+}
+
+// newSDKPayloadDecodeError records a snapshot that keeps only a defined category and a valid key ID.
+func newSDKPayloadDecodeError(category PayloadErrorCategory, keyID string, reason string, cause error) *PayloadDecodeError {
+	snapshot := &payloadDecodeErrorSnapshot{}
+	if isDefinedPayloadErrorCategory(category) {
+		snapshot.category = category
+	}
+	if keyID != "" && validatePayloadKeyID(keyID) == nil {
+		snapshot.keyID = keyID
+	}
+	return &PayloadDecodeError{Category: category, KeyID: keyID, reason: reason, cause: cause, sdkSnapshot: snapshot}
 }

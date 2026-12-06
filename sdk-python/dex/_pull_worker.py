@@ -35,9 +35,12 @@ from dex._payload_message_codec import (
     AsyncPayloadMessageCodec,
     PayloadMessageCodec,
     PayloadScope,
-    untrusted_payload_error_fields,
+    worker_payload_category_text,
 )
-from dex._value_hydrator import BlobHydrationError, worker_request_payload_scope
+from dex._value_hydrator import (
+    sdk_hydration_failure_worker_detail,
+    worker_request_payload_scope,
+)
 from dex._pull_slot_streams import (
     RPC_ONLY_QUEUE,
     STEP_AND_RPC_QUEUE,
@@ -54,7 +57,6 @@ from dex.payload_encryption import (
     PayloadEncryptionError,
 )
 from dex.pull_registration import PullSlotStreamState, _PullRegistration
-from dex.runtime_errors import BlobMessageTooLargeError
 from dex.worker_options import PullWorkerOptions
 
 _LOGGER = logging.getLogger(__name__)
@@ -1136,9 +1138,10 @@ class PullStream:
         scope: PayloadScope = _UNKNOWN_TASK_PAYLOAD_SCOPE,
     ) -> None:
         payload_failure_detail = _payload_failure_detail(failure)
+        hydration_failure_detail = sdk_hydration_failure_worker_detail(failure)
         if payload_failure_detail is None:
             worker_error = pb.WorkerErrorResponse()
-            report = _worker_error_status(failure)
+            report = _worker_error_status(failure, hydration_failure_detail)
             report.details[0].Unpack(worker_error)
         else:
             # Fixed fields only: no class name, str, repr, or traceback of the error.
@@ -1156,7 +1159,7 @@ class PullStream:
         plaintext_fields = (
             frozenset((WORKER_ERROR_DETAIL_FIELD,))
             if payload_failure_detail is not None
-            or issubclass(type(failure), _SDK_PLAINTEXT_FAILURE_TYPES)
+            or hydration_failure_detail is not None
             else frozenset()
         )
         try:
@@ -1164,7 +1167,7 @@ class PullStream:
                 frame, scope, plaintext_fields
             )
         except Exception as encryption_failure:
-            category = untrusted_payload_error_fields(encryption_failure)[0].value
+            category = worker_payload_category_text(encryption_failure)
             _LOGGER.warning("cannot encrypt Worker error text: %s", category)
             frame = pb.PollWorkerTaskFrame(
                 task_id=task_id,
@@ -1388,7 +1391,6 @@ def _task_deadline_seconds(task: pb.PollWorkerTask) -> float | None:
         ) from failure
 
 
-_SDK_PLAINTEXT_FAILURE_TYPES = (BlobHydrationError, BlobMessageTooLargeError)
 _PAYLOAD_FAILURE_ERROR_TYPE = "dex.payload_encryption.PayloadEncryptionError"
 
 
@@ -1399,8 +1401,8 @@ def _payload_failure_detail(failure: BaseException) -> str | None:
         reported = failure.cause
     if not issubclass(type(reported), PayloadEncryptionError):
         return None
-    category = untrusted_payload_error_fields(reported)[0]
-    return f"payload {category.value}: Dex could not encrypt or decrypt a payload"
+    category = worker_payload_category_text(reported)
+    return f"payload {category}: Dex could not encrypt or decrypt a payload"
 
 
 def _task_payload_scope(task: pb.PollWorkerTask) -> PayloadScope:
