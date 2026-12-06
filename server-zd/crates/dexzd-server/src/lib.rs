@@ -38,6 +38,7 @@ use tokio::sync::watch;
 
 use crate::embedded_s3::{DataDirectoryLock, EmbeddedS3};
 use crate::server_logging::TerminationSignals;
+use crate::server_node::bounded_teardown::CancelledStartEffectsWait;
 use crate::server_node::{LeaseExpiryResponse, PublicApiListener};
 
 /// Wait for blocking tasks at exit; one stuck in object storage must not keep the process alive.
@@ -254,6 +255,7 @@ pub fn run_from_command_line() -> Result<(), ServerError> {
                     None,
                     &mut cancellation,
                     LeaseExpiryResponse::ExitProcess,
+                    CancelledStartEffectsWait::AbandonAfterBudget,
                 )
                 .await
             })
@@ -279,6 +281,7 @@ fn serve_single_node_until_terminated(
                 profile,
                 &mut cancellation,
                 LeaseExpiryResponse::ExitProcess,
+                CancelledStartEffectsWait::AbandonAfterBudget,
             )
             .await
         },
@@ -352,6 +355,8 @@ pub async fn start_dev_server(options: &DevCommandOptions) -> Result<RunningServ
         config::SingleNodeProfile::Dev,
         &mut cancellation,
         LeaseExpiryResponse::StopNodeOnly,
+        // The embedding process may open the same local store again after a shutdown.
+        CancelledStartEffectsWait::UntilStopped,
     )
     .await?;
     Ok(started.expect("dev startup without cancellation must return a server"))
@@ -362,6 +367,7 @@ async fn start_single_node_server_with_config(
     profile: config::SingleNodeProfile,
     cancellation: &mut watch::Receiver<bool>,
     lease_expiry_response: LeaseExpiryResponse,
+    cancelled_start_effects_wait: CancelledStartEffectsWait,
 ) -> Result<Option<RunningServer>, ServerError> {
     warn_about_unauthenticated_non_loopback_listen(&configuration);
     configuration.warn_about_deprecated_keys();
@@ -382,6 +388,7 @@ async fn start_single_node_server_with_config(
         Some(embedded_s3),
         cancellation,
         lease_expiry_response,
+        cancelled_start_effects_wait,
     )
     .await
     .map_err(|error| {

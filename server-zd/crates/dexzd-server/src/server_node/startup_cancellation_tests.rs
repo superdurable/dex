@@ -6,6 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -19,7 +20,9 @@ use s3local_server::ServerConfig;
 use tokio::net::TcpListener;
 use tokio::sync::{Notify, watch};
 
+use super::bounded_teardown::CancelledStartEffectsWait;
 use super::{LeaseExpiryResponse, PublicApiListener, start_server};
+use crate::ServerError;
 use crate::config::{Config, CredentialSource};
 
 const BUCKET: &str = "dex-serve";
@@ -28,6 +31,8 @@ const STARTUP_BUDGET: Duration = Duration::from_secs(10);
 const RELEASE_BUDGET: Duration = Duration::from_secs(5);
 /// Well below the 30-second S3 request timeout that a stalled startup check would wait for.
 const CANCELLATION_BUDGET: Duration = Duration::from_secs(5);
+/// A fresh start, the 2-second effect task budget, and the lease release, on a loaded host.
+const OVERRUN_START_BUDGET: Duration = Duration::from_secs(20);
 
 /// A serve start that waits for a lease another process holds can be aborted and frees its port.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -78,6 +83,7 @@ async fn an_aborted_serve_start_waiting_for_a_held_lease_releases_the_grpc_liste
             None,
             &mut cancellation,
             LeaseExpiryResponse::StopNodeOnly,
+            CancelledStartEffectsWait::UntilStopped,
         )
         .await
         .map(|started| started.is_some())
@@ -161,6 +167,7 @@ async fn a_signal_during_the_object_store_startup_check_cancels_startup_promptly
             None,
             &mut cancellation,
             LeaseExpiryResponse::StopNodeOnly,
+            CancelledStartEffectsWait::UntilStopped,
         )
         .await
         .map(|started| started.is_some())
@@ -178,6 +185,119 @@ async fn a_signal_during_the_object_store_startup_check_cancels_startup_promptly
         "a cancelled startup does not serve"
     );
     accepting.abort();
+}
+
+/// A start cancelled after its effect tasks started reports their abandonment after releasing the lease.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cancelled_start_whose_effect_tasks_overrun_reports_shutdown_incomplete() {
+    let directory = tempfile::tempdir().expect("test directory");
+    let store = Arc::new(
+        Store::open(&StoreConfig {
+            root_directory: directory.path().join("s3"),
+            durability: Durability::Relaxed,
+            etag_mode: EtagMode::Md5,
+        })
+        .expect("the object store opens"),
+    );
+    store
+        .create_bucket(BUCKET, false)
+        .expect("the bucket is created");
+    let object_store_listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("the object store listener binds");
+    let object_store = s3local_server::start_with_config(
+        store.clone(),
+        object_store_listener,
+        ServerConfig {
+            data_directory: directory.path().join("s3"),
+            ..ServerConfig::default()
+        },
+    )
+    .expect("the object store serves");
+    let mut configuration = Config::default();
+    configuration.cluster.node_id = NODE_ID.to_owned();
+    configuration.cluster.partition_count = 16;
+    configuration.object_store.endpoint = format!("http://{}", object_store.local_address());
+    configuration.object_store.region = "us-east-1".to_owned();
+    configuration.object_store.bucket = BUCKET.to_owned();
+    configuration.object_store.force_path_style = true;
+    configuration.object_store.credentials_source = CredentialSource::Anonymous;
+    configuration.local_storage.directory = directory.path().join("store");
+    configuration.api.listen = std::net::TcpListener::bind("127.0.0.1:0")
+        .and_then(|listener| listener.local_addr())
+        .expect("a free loopback port exists");
+
+    let (cancellation_sender, mut cancellation) = watch::channel(false);
+    // The budget expiry is the behavior under test; real object storage I/O rules out paused time.
+    let started = tokio::time::timeout(
+        OVERRUN_START_BUDGET,
+        STALLED_START_CANCELLATION.scope(
+            cancellation_sender,
+            start_server(
+                &configuration,
+                PublicApiListener::BindAfterConfigurationChecks,
+                None,
+                &mut cancellation,
+                LeaseExpiryResponse::StopNodeOnly,
+                CancelledStartEffectsWait::AbandonAfterBudget,
+            ),
+        ),
+    )
+    .await
+    .expect("the cancelled start abandons its effect tasks after their budget");
+    assert!(
+        matches!(
+            &started,
+            Err(ServerError::ShutdownIncomplete { steps }) if steps.contains("effect tasks")
+        ),
+        "the cancelled start must report its abandoned effect tasks: {:?}",
+        started.map(|server| server.is_some())
+    );
+    let lease = read_lease(&store);
+    assert_eq!(
+        lease.expires_at_unix_micros,
+        i64::MIN,
+        "the start released its lease before abandoning its effect tasks: {lease:?}"
+    );
+    object_store.shutdown().await;
+}
+
+tokio::task_local! {
+    /// Cancels a start once it rebuilds partition effects, and stalls its effect task teardown.
+    static STALLED_START_CANCELLATION: watch::Sender<bool>;
+}
+
+/// Cancels the start of a test scoped in [`STALLED_START_CANCELLATION`]; partition rebuilds call it.
+pub(super) fn cancel_start_when_requested() {
+    if let Ok(cancellation) = STALLED_START_CANCELLATION.try_with(Clone::clone) {
+        cancellation.send_replace(true);
+    }
+}
+
+/// Returns `stopped`, which never finishes in a test scoped in [`STALLED_START_CANCELLATION`].
+pub(super) fn stall_when_requested(stopped: impl Future<Output = ()>) -> impl Future<Output = ()> {
+    let is_stalled = STALLED_START_CANCELLATION.try_with(|_| ()).is_ok();
+    async move {
+        stopped.await;
+        if is_stalled {
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+/// Reads and decodes the lease object of `NODE_ID`.
+fn read_lease(store: &Store) -> NodeLease {
+    let body = store
+        .read_object(
+            BUCKET,
+            &format!("lease/{NODE_ID}"),
+            &s3local::ObjectReadRequest::default(),
+        )
+        .expect("the lease object exists");
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(body.file, body.length), &mut bytes)
+        .expect("the lease object reads");
+    NodeLease::decode(bytes.as_slice()).expect("the lease object is a NodeLease")
 }
 
 /// Stores a lease of `NODE_ID` that another process holds for the next minute.

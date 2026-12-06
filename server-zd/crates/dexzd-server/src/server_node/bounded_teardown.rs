@@ -103,9 +103,27 @@ impl BoundedTeardown {
     }
 }
 
+/// How a cancelled start waits for the effect tasks it started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CancelledStartEffectsWait {
+    /// Abandons them after their budget; only a process that exits next may choose this.
+    AbandonAfterBudget,
+    /// Waits until they stop, so this process can open the local store again.
+    UntilStopped,
+}
+
+impl CancelledStartEffectsWait {
+    /// Returns this wait for a cancelled start, and [`Self::UntilStopped`] for a start that failed.
+    pub(super) fn for_ended_start(self, is_cancelled: bool) -> Self {
+        if is_cancelled {
+            self
+        } else {
+            Self::UntilStopped
+        }
+    }
+}
+
 /// Stops what the hooks factory started when the engine start ended without serving.
-///
-/// It waits for every effect task, so a later start in this process finds the local store free.
 pub(super) async fn stop_startup_parts(parts: Option<ServerNodeStartupParts>) {
     if let Some(parts) = parts {
         parts.registry.close_long_polls();
@@ -114,14 +132,19 @@ pub(super) async fn stop_startup_parts(parts: Option<ServerNodeStartupParts>) {
     }
 }
 
-/// Stops what the hooks factory started when cancellation ended the start; the process exits next.
+/// Stops what the hooks factory started when the start ended without serving, waiting as `wait` says.
 ///
 /// Returns `Ok(())` when every effect task stopped, and [`ServerError::ShutdownIncomplete`] when
-/// they were abandoned after [`EFFECT_TASKS_STOP_BUDGET`]. Abandoned tasks may still hold the
-/// local store, so a process that starts again must use [`stop_startup_parts`] instead.
-pub(super) async fn stop_cancelled_startup_parts(
+/// [`CancelledStartEffectsWait::AbandonAfterBudget`] abandoned them after
+/// [`EFFECT_TASKS_STOP_BUDGET`]. Abandoned tasks may still hold the local store.
+pub(super) async fn stop_ended_startup_parts(
     parts: Option<ServerNodeStartupParts>,
+    wait: CancelledStartEffectsWait,
 ) -> Result<(), ServerError> {
+    if wait == CancelledStartEffectsWait::UntilStopped {
+        stop_startup_parts(parts).await;
+        return Ok(());
+    }
     let Some(parts) = parts else {
         return Ok(());
     };
@@ -129,6 +152,8 @@ pub(super) async fn stop_cancelled_startup_parts(
     stop_rpc_tasks(&parts.registry).await;
     let mut teardown = BoundedTeardown::start();
     let stopped = parts.effect_tasks.shutdown();
+    #[cfg(test)]
+    let stopped = super::startup_cancellation_tests::stall_when_requested(stopped);
     teardown
         .run("effect tasks", EFFECT_TASKS_STOP_BUDGET, stopped)
         .await;

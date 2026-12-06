@@ -8,7 +8,7 @@
 
 mod attempt_drain;
 mod attribute_sync;
-mod bounded_teardown;
+pub(crate) mod bounded_teardown;
 mod client_deadline;
 mod grpc_server;
 mod lease_validity_watchdog;
@@ -59,7 +59,9 @@ use crate::worker_rpc_invoker::PullWorkerRpcInvoker;
 pub(crate) use search_projection::SearchOutboxWatermarks;
 
 use attribute_sync::{AttributeStores, AttributeSyncService, AttributeSyncStart};
-use bounded_teardown::{BoundedTeardown, stop_cancelled_startup_parts, stop_startup_parts};
+use bounded_teardown::{
+    BoundedTeardown, CancelledStartEffectsWait, stop_ended_startup_parts, stop_startup_parts,
+};
 use grpc_server::{GrpcServer, GrpcSettings, HandedOverConnections, PublicServices};
 pub(crate) use lease_validity_watchdog::LeaseValidityWatchdog;
 use node_lifecycle::{
@@ -199,6 +201,7 @@ pub(crate) async fn start_server(
     embedded_s3: Option<EmbeddedS3>,
     cancellation: &mut watch::Receiver<bool>,
     lease_expiry_response: LeaseExpiryResponse,
+    cancelled_start_effects_wait: CancelledStartEffectsWait,
 ) -> Result<Option<RunningServer>, ServerError> {
     // Only a held dev data directory lock proves that the previous lease holder has stopped.
     let should_take_over_held_lease = embedded_s3
@@ -286,6 +289,7 @@ pub(crate) async fn start_server(
         grpc,
         administration_requests,
         cancellation,
+        cancelled_start_effects_wait,
     ))
     .await;
     let lifecycle = match started {
@@ -350,7 +354,7 @@ enum ServerNodeStart {
     Serving(Box<ServerNode>),
     /// Cancellation arrived before serving; a hot standby still follows the log.
     ///
-    /// The result is the startup teardown's: [`ServerError::ShutdownIncomplete`] when it abandoned tasks.
+    /// Its result reports abandoned startup tasks.
     Cancelled(Option<HotStandby>, Result<(), ServerError>),
     /// An error arrived before the lease; the hot standby still follows the log.
     FailedBeforeLease {
@@ -431,6 +435,7 @@ impl ServerNode {
     ) -> Result<ServerNodeStart, ServerError> {
         let config = &process.config;
         let components = &process.components;
+        let effects_wait = process.cancelled_start_effects_wait;
         let metrics = process.metrics.clone();
         let object_stores = &process.object_stores;
         let clock = process.clock.clone();
@@ -628,7 +633,7 @@ impl ServerNode {
         let engine = match started {
             Ok(EngineStartOutcome::Serving(engine)) => engine,
             Ok(EngineStartOutcome::Cancelled(standby)) => {
-                let stopped = stop_cancelled_startup_parts(parts).await;
+                let stopped = stop_ended_startup_parts(parts, effects_wait).await;
                 close_stream_store(&stream_store).await;
                 return Ok(ServerNodeStart::Cancelled(standby, stopped));
             }
@@ -646,14 +651,9 @@ impl ServerNode {
                 });
             }
             Err(source) => {
-                // Only a cancelled start exits the process next, so only it may abandon effect tasks.
                 let is_cancelled = *cancellation.borrow();
-                let stopped = if is_cancelled {
-                    stop_cancelled_startup_parts(parts).await
-                } else {
-                    stop_startup_parts(parts).await;
-                    Ok(())
-                };
+                let wait = effects_wait.for_ended_start(is_cancelled);
+                let stopped = stop_ended_startup_parts(parts, wait).await;
                 close_stream_store(&stream_store).await;
                 if matches!(
                     &source,

@@ -51,8 +51,8 @@ pub(crate) async fn rebuild_partition(
         context
             .hard_delete_objects
             .recover_pending_uploads(partition, startup_uploads, reader);
-    // Stopping keeps the ledger records, which recovery clears only after their deletes finish.
-    // Biased for reproducible simulation; shutdown fires once, so recovery cannot starve.
+    // Prefer cancellation for reproducible simulation. Interrupted deletes leave ledger records
+    // for the next start.
     tokio::select! {
         biased;
         () = context.shutdown.cancelled() => return Err(EffectError::Stopped),
