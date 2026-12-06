@@ -1026,6 +1026,48 @@ async def _async_worker_start_keeps_rejection_when_pull_channel_close_fails(
             await _cancel_and_collect(worker_task)
 
 
+def test_sync_worker_start_raises_pull_channel_close_failure_after_rejection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    create_pull_channel = pull_worker_module.outbound_worker_task_channel
+
+    def create_failing_pull_channel(*args: Any, **kwargs: Any) -> grpc.aio.Channel:
+        channel = create_pull_channel(*args, **kwargs)
+
+        async def fail_close(*close_args: Any, **close_kwargs: Any) -> Any:
+            raise RuntimeError("outbound close failure")
+
+        monkeypatch.setattr(channel, "close", fail_close)
+        return channel
+
+    monkeypatch.setattr(
+        pull_worker_module, "outbound_worker_task_channel", create_failing_pull_channel
+    )
+    service = SyncService(poll_rejection=grpc.StatusCode.PERMISSION_DENIED)
+    server, port = _start_flow_server(service)
+    worker = Worker(
+        Registry((IndexedFlow(),)),
+        MemoryBlobCache(),
+        WorkerOptions(
+            pull=PullWorkerOptions(
+                max_concurrent_tasks=2, stop_on_permanent_stream_rejection=True
+            ),
+            server_address=f"127.0.0.1:{port}",
+        ),
+    )
+    try:
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            started = executor.submit(worker.start)
+            with pytest.raises(RuntimeError, match="outbound close failure") as failed:
+                started.result(timeout=10)
+        assert isinstance(failed.value.__context__, PullRegistrationError)
+    finally:
+        try:
+            worker.close()
+        finally:
+            server.stop(grace=None).wait(timeout=5)
+
+
 def test_async_worker_retries_failed_channel_close(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

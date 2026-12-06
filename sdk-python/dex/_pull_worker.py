@@ -241,7 +241,14 @@ class PullWorkerRuntime:
                 return pb.POLL_WORKER_TASK_REJECT_REASON_UNKNOWN_STEP
         return None
 
-    async def run(self) -> None:
+    async def run(self, *, defer_outbound_close_failure: bool = False) -> None:
+        """Serve slot streams until stop completes.
+
+        Args:
+            defer_outbound_close_failure: After a permanent error, log a failed
+                outbound channel close and leave it to ``close_outbound_channel``
+                instead of raising it. Only callers that retry that close pass True.
+        """
         if self.is_stopping:
             return
         if self._should_warn_rpc_capacity:
@@ -284,7 +291,7 @@ class PullWorkerRuntime:
                     await channel.close(grace=None)
                     self._unclosed_outbound_channel = None
             except Exception:
-                if self._permanent_error is None:
+                if not defer_outbound_close_failure or self._permanent_error is None:
                     raise
                 # The permanent error stays primary; close_outbound_channel retries.
                 _LOGGER.warning("cannot close the Worker task channel", exc_info=True)

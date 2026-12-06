@@ -416,7 +416,7 @@ class AsyncWorker:
         if self._state != "uploading":
             return
         self._state = "running"
-        await self._pull.run()
+        await self._pull.run(defer_outbound_close_failure=True)
 
     async def stop(self) -> None:
         """Drain handlers and release asynchronous channel resources.
