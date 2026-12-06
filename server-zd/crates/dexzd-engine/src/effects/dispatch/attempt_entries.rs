@@ -134,9 +134,6 @@ impl AttemptEntries {
     ) -> bool {
         match self.entries.get_mut(key) {
             Some(entry) if entry.generation == generation => {
-                if matches!(holder, EntryHolder::QueuedSent) {
-                    entry.partition_removals_at_return = None;
-                }
                 entry.holder = holder;
                 true
             }
@@ -188,15 +185,15 @@ impl AttemptEntries {
         }
     }
 
-    /// Ends the return's recovery duty once `generation` started the attempt again.
+    /// Ends the return's recovery duty once `generation` started or queued the attempt again.
     pub(crate) fn clear_return(&mut self, key: &MethodAttemptKey, generation: u64) {
         if let Some(entry) = self.entry_of(key, generation) {
             entry.partition_removals_at_return = None;
         }
     }
 
-    /// Ends a hand-out task that unwound. A returned attempt keeps its entry: nothing else
-    /// hands it out before a rebuild.
+    /// Ends a hand-out task that unwound. A returned attempt keeps its entry so another hand-out
+    /// can recover it.
     ///
     /// Returns the kept entry's new generation and the partition removals seen at the return,
     /// or `None` when the entry was removed or another holder owns it.

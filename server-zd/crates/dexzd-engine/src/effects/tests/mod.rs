@@ -1149,6 +1149,8 @@ pub(super) struct FakeSlotPanics {
     pub(super) should_panic_at_routing: AtomicBool,
     /// When set, the next send panics, after the attempt started.
     pub(super) should_panic_at_send: AtomicBool,
+    /// When set, the next Queued panics before matching records its ref.
+    pub(super) should_panic_at_queued: AtomicBool,
 }
 
 /// Partition removals as matching counts them, and the Claims they ended.
@@ -1304,6 +1306,13 @@ impl MethodDispatcher for FakeDispatcher {
     }
 
     fn queued(&self, task: QueuedTaskRef) {
+        if self
+            .slot_panics
+            .should_panic_at_queued
+            .swap(false, Ordering::SeqCst)
+        {
+            panic!("injected panic at Queued");
+        }
         self.queued_refs.lock().expect("lock").push(task);
     }
 

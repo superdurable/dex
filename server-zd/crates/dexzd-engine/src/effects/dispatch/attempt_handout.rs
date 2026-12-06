@@ -305,11 +305,10 @@ impl AttemptHandout {
             let start_commit = match started {
                 Ok(InvocationStartOutcome::Started(start_commit)) => {
                     self.answer_claim(claim.as_ref(), ClaimResult::Started);
-                    if self.progress.partition_removals_at_return.take().is_some() {
-                        self.context
-                            .attempt_entries()
-                            .clear_return(&self.key, self.generation);
-                    }
+                    self.progress.partition_removals_at_return = None;
+                    self.context
+                        .attempt_entries()
+                        .clear_return(&self.key, self.generation);
                     start_commit
                 }
                 Ok(InvocationStartOutcome::LocksBusy) => {
@@ -507,6 +506,9 @@ impl AttemptHandout {
         );
         let task = queued_task_ref(entry, self.key.run_attempt, self.flow.flow_id.clone());
         self.context.dispatcher.queued(task);
+        self.context
+            .attempt_entries()
+            .clear_return(&self.key, self.generation);
         Reservation::End(HandoutEnd::Released)
     }
 
