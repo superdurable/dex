@@ -25,7 +25,7 @@ use hyper_util::rt::{TokioExecutor, TokioIo};
 use s3local_server::SignatureVerification;
 use tempfile::TempDir;
 use tokio::net::TcpListener;
-use tokio::sync::Notify;
+use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::Instant;
 
@@ -68,29 +68,34 @@ async fn sigterm_during_a_stalled_orphan_upload_delete_exits_within_the_budget()
     let channel = crashed.wait_until_serving().await;
     // The process records a pending hard-delete upload before its PUT, which the gate holds.
     hard_delete_gate.hold(HeldOperation::PutObject);
+    let held_before = hard_delete_gate.held_request_count();
     let starting = tokio::spawn(start_flow_with_hard_delete_attribute(channel));
     hard_delete_gate
-        .wait_for_held_request(HeldOperation::PutObject, SEARCH_BUDGET)
+        .wait_for_held_request(HeldOperation::PutObject, held_before, SEARCH_BUDGET)
         .await;
+    let inspector = ObjectStoreInspector::connect(&primary_endpoint).await;
+    let crashed_lease = inspector.node_lease().await;
     crashed.kill().await;
     starting.abort();
 
     // The orphan's delete stalls in the restarted process's partition rebuild.
     hard_delete_gate.hold(HeldOperation::DeleteObjects);
+    let held_before = hard_delete_gate.held_request_count();
     let mut restarted = ServeProcess::spawn(
         &config_path,
         address,
         directory.path().join("restarted.log"),
     );
     hard_delete_gate
-        .wait_for_held_request(HeldOperation::DeleteObjects, SEARCH_BUDGET)
+        .wait_for_held_request(HeldOperation::DeleteObjects, held_before, SEARCH_BUDGET)
         .await;
-    let inspector = ObjectStoreInspector::connect(&primary_endpoint).await;
     let taken = inspector.node_lease().await;
     assert!(
         !restarted.has_exited()
+            && taken.holder_process_id != crashed_lease.holder_process_id
             && taken.expires_at_unix_micros != RELEASED_LEASE_EXPIRY_UNIX_MICROS,
-        "the restarted process must hold the lease while its rebuild stalls: {taken:?}\n{}",
+        "the restarted process must hold the lease while its rebuild stalls: took {taken:?} \
+         after {crashed_lease:?}\n{}",
         restarted.log()
     );
     let signalled_at = Instant::now();
@@ -116,10 +121,11 @@ async fn sigterm_during_a_stalled_orphan_upload_delete_exits_within_the_budget()
     );
 
     // The cancelled delete kept its pending upload record, so the next start deletes it again.
+    let held_before = hard_delete_gate.held_request_count();
     let mut retried =
         ServeProcess::spawn(&config_path, address, directory.path().join("retried.log"));
     hard_delete_gate
-        .wait_for_held_request(HeldOperation::DeleteObjects, SEARCH_BUDGET)
+        .wait_for_held_request(HeldOperation::DeleteObjects, held_before, SEARCH_BUDGET)
         .await;
     retried.kill().await;
     drop(hard_delete_gate);
@@ -199,7 +205,7 @@ impl S3RequestGate {
             upstream_endpoint,
             client: Client::builder(TokioExecutor::new()).build_http(),
             held_operation: Mutex::new(None),
-            held_arrivals: Notify::new(),
+            held_requests: watch::Sender::new(0),
         });
         let accepting = tokio::spawn(accept_gate_connections(listener, forwarder.clone()));
         Self {
@@ -222,11 +228,23 @@ impl S3RequestGate {
             .expect("the held operation lock is not poisoned") = Some(operation);
     }
 
-    /// Waits until the gate holds a request of `operation`, which stays unanswered.
-    async fn wait_for_held_request(&self, operation: HeldOperation, budget: Duration) {
-        tokio::time::timeout(budget, self.forwarder.held_arrivals.notified())
+    /// Returns how many requests the gate has held so far.
+    fn held_request_count(&self) -> usize {
+        *self.forwarder.held_requests.borrow()
+    }
+
+    /// Waits until the gate holds more than `held_before` requests; the new one is of `operation`.
+    async fn wait_for_held_request(
+        &self,
+        operation: HeldOperation,
+        held_before: usize,
+        budget: Duration,
+    ) {
+        let mut held_requests = self.forwarder.held_requests.subscribe();
+        tokio::time::timeout(budget, held_requests.wait_for(|count| *count > held_before))
             .await
-            .unwrap_or_else(|_| panic!("no {operation:?} request reached the gate in {budget:?}"));
+            .unwrap_or_else(|_| panic!("no {operation:?} request reached the gate in {budget:?}"))
+            .expect("the gate keeps its held request count");
     }
 }
 
@@ -240,7 +258,7 @@ struct GateForwarder {
     upstream_endpoint: String,
     client: Client<HttpConnector, Incoming>,
     held_operation: Mutex<Option<HeldOperation>>,
-    held_arrivals: Notify,
+    held_requests: watch::Sender<usize>,
 }
 
 impl GateForwarder {
@@ -253,7 +271,7 @@ impl GateForwarder {
             .lock()
             .expect("the held operation lock is not poisoned");
         if held_operation.is_some_and(|operation| operation.matches(&request)) {
-            self.held_arrivals.notify_one();
+            self.held_requests.send_modify(|count| *count += 1);
             return std::future::pending().await;
         }
         let path_and_query = request

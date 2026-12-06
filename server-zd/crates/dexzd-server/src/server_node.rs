@@ -646,19 +646,25 @@ impl ServerNode {
                 });
             }
             Err(source) => {
+                // Only a cancelled start exits the process next, so only it may abandon effect tasks.
+                let is_cancelled = *cancellation.borrow();
+                let stopped = if is_cancelled {
+                    stop_cancelled_startup_parts(parts).await
+                } else {
+                    stop_startup_parts(parts).await;
+                    Ok(())
+                };
+                close_stream_store(&stream_store).await;
                 if matches!(
                     &source,
                     EngineStartError::Stopped {
                         reason: NodeStopReason::Shutdown
                     }
-                ) && *cancellation.borrow()
+                ) && is_cancelled
                 {
-                    let stopped = stop_cancelled_startup_parts(parts).await;
-                    close_stream_store(&stream_store).await;
                     return Ok(ServerNodeStart::Cancelled(None, stopped));
                 }
-                stop_startup_parts(parts).await;
-                close_stream_store(&stream_store).await;
+                // The start error wins; the teardown already logged any abandoned effect task.
                 return Err(ServerError::EngineStart { source });
             }
         };
