@@ -61,6 +61,34 @@ class RustRulesTest(unittest.TestCase):
         self.write(
             "engine/src/lib.rs", "//! An engine for fixtures.\n\npub fn run() {}\n"
         )
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        subprocess.run(["git", "-C", str(self.root), "add", "."], check=True)
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(self.root),
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "commit",
+                "-qm",
+                "Fixture",
+            ],
+            check=True,
+        )
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(self.root),
+                "update-ref",
+                "refs/remotes/origin/main",
+                "HEAD",
+            ],
+            check=True,
+        )
 
     def write(self, relative, text):
         path = self.root / relative
@@ -188,7 +216,16 @@ class RustRulesTest(unittest.TestCase):
         )
         self.assertEqual(self.check(), [])
 
-    def test_discovers_additional_workspaces_and_members(self):
+    def test_skips_git_ignored_workspace(self):
+        self.write(".gitignore", "/.claude/worktrees/\n")
+        self.write(
+            ".claude/worktrees/ignored/Cargo.toml",
+            '[package]\nname = "ignored"\nversion = "0.1.0"\n',
+        )
+        self.write(".claude/worktrees/ignored/src/lib.rs", "")
+        self.assertEqual(self.check(), [])
+
+    def test_discovers_untracked_workspace_and_members(self):
         self.write(
             "new-engine/Cargo.toml",
             '[workspace]\nmembers = ["service"]\nresolver = "3"\n',
@@ -458,34 +495,6 @@ mod tests { pub fn source_for_test() { std::env::var("SETTING"); } }
         )
 
     def test_baseline_reference_rejects_expansion(self):
-        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
-        subprocess.run(["git", "-C", str(self.root), "add", "."], check=True)
-        subprocess.run(
-            [
-                "git",
-                "-C",
-                str(self.root),
-                "-c",
-                "user.name=Fixture",
-                "-c",
-                "user.email=fixture@example.invalid",
-                "commit",
-                "-qm",
-                "Fixture",
-            ],
-            check=True,
-        )
-        subprocess.run(
-            [
-                "git",
-                "-C",
-                str(self.root),
-                "update-ref",
-                "refs/remotes/origin/main",
-                "HEAD",
-            ],
-            check=True,
-        )
         self.write("engine/src/large.rs", "// line\n" * 1001)
         self.write(
             "script/rust-rules-baseline.json",
