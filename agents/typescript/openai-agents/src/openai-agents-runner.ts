@@ -189,12 +189,14 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
    * removed it, the SDK cannot restore the `RunState`. The runner then rebuilds the turn from the session's
    * records: it returns the turn's items so far, with every call's recorded result, as `newMessages`, and runs the
    * model call from that history with the agent's current tools. The rebuilt run gets the turn's remaining
-   * `maxTurns`, and the agent's input guardrails run again. As in `buildUnfinishedTurnMessages`, every succeeded call
-   * of the rebuilt items gets `omittedOutputToolResult`: the output guardrails of a renamed or removed tool are unknown.
+   * `maxTurns`, and the agent's input guardrails run again. As in `buildUnfinishedTurnMessages`, a succeeded call that
+   * has no result in the `RunState` yet gets `omittedOutputToolResult`: the output guardrails of a renamed or removed
+   * tool are unknown. Results the `RunState` already pairs with their calls stay as the SDK wrote them.
    *
    * Changed in 0.6.15: a call of a renamed or removed tool rebuilds the turn instead of failing it.
    *
-   * Changed in 0.6.20: a rebuilt succeeded call gets `omittedOutputToolResult`, not its recorded output.
+   * Changed in 0.6.20: a rebuilt succeeded call without a result in the `RunState` gets `omittedOutputToolResult`,
+   * not its recorded output.
    * @param turn - Committed session state for this model call.
    * @returns `tool_calls_requested` when the model asked for tools, else `completed` with the turn's new items.
    * @throws {Error} When a call's tool is gone and the turn's items cannot be rebuilt, or any SDK or model error.

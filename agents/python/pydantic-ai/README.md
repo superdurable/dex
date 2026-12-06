@@ -312,10 +312,9 @@ table above maps it: outcome `success`, `denied` for a rejection such as the
 steering or cancellation result, or `failed`. Since 0.6.20 a succeeded call
 gets the core's `OMITTED_OUTPUT_TOOL_RESULT` without images instead of its
 output, because history processors and capabilities may change a result once
-before the model reads it, and this method runs none of them. Only a result
-of Pydantic AI's own `search_tools` or `load_capability` tool keeps its
-content, without images, because the next request needs it; an application
-tool with its own `tool_kind` gets the placeholder. A call without
+before the model reads it, and this method runs none of them. That includes
+Pydantic AI's own tool search: the next model call searches again when it
+needs a tool. A call without
 a final record gets `OUTCOME_UNKNOWN_TOOL_RESULT`. The method derives the request from
 committed state only, so a retried Step stores the same request. A steered or
 cancelled turn therefore stores no note, and the next turn replays the exact

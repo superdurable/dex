@@ -6,5 +6,5 @@ section: Fixed
 - A result that Dex writes for a succeeded call the framework has not stored yet, when a turn is steered, stopped, or failed, or when it is rebuilt, is **OMITTED_OUTPUT_TOOL_RESULT** without images. Eino turns that fail on a configuration check store it too.
 - Claude Agent SDK notes show **OMITTED_OUTPUT_TOOL_RESULT** for an approved Claude Code tool too.
 - Vercel AI SDK continuations give a succeeded call of a renamed or removed tool **toolCallOutputOmittedResult**, since its **toModelOutput** no longer applies.
-- Pydantic AI keeps such a result only for its own **search_tools** and **load_capability** tools, without images; an application tool with its own **tool_kind** gets the placeholder.
+- Pydantic AI writes it for tool search results too; the next model call searches again when it needs a tool.
 - The Python OpenAI Agents runner fails a call whose output does not match the tool's **output_type** with a fixed message, without the output or validation details that could quote it.

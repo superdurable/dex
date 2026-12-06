@@ -196,7 +196,8 @@ before the application processed it. Do not repeat the call." Its converted
 result exists only inside a model call, and its raw output may hold what
 `toModelOutput` keeps from the model, so neither is stored. Results of earlier
 rounds were already stored with their converted output. Only a call without a
-succeeded final record gets the core's unknown-outcome text.
+final record gets the core's unknown-outcome text. A failed, rejected, or
+recorded unknown outcome keeps its own text.
 
 Since 0.6.20, every succeeded call whose result is not stored yet gets
 `toolCallOutputOmittedResult` without images, with or without `toModelOutput`,

@@ -37,11 +37,6 @@ from dex_agents import AgentTurnContext, MediaStore, ModelCallMetadata, ToolEffe
 from dex_agents_pydantic_ai._images import inline_image_bytes
 
 TOOL_SEARCH_TOOL_KIND = "tool-search"
-# Pydantic AI reserves these tool names for its own tools; the next request reads their results.
-FRAMEWORK_RESULT_TOOL_KINDS = {
-    "search_tools": TOOL_SEARCH_TOOL_KIND,
-    "load_capability": "capability-load",
-}
 
 # Pydantic AI provider names whose provider has a well-known gen_ai.provider.name value.
 _GEN_AI_PROVIDER_NAMES = {

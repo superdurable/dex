@@ -407,17 +407,19 @@ class OpenAIAgentsRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         result, as ``new_messages``, and runs the model call from that history
         with the agent's current tools. The rebuilt run gets the turn's
         remaining ``max_turns``, and the agent's input guardrails run again. As
-        in ``build_unfinished_turn_messages``, every succeeded call of the
-        rebuilt items gets ``OMITTED_OUTPUT_TOOL_RESULT``: the output
-        guardrails of a renamed or removed tool are unknown.
+        in ``build_unfinished_turn_messages``, a succeeded call that has no
+        result in the ``RunState`` yet gets ``OMITTED_OUTPUT_TOOL_RESULT``:
+        the output guardrails of a renamed or removed tool are unknown.
+        Results the ``RunState`` already pairs with their calls stay as the
+        SDK wrote them.
 
         .. versionchanged:: 0.6.15
            A paused call of a renamed or removed tool rebuilds the turn instead
            of failing it.
 
         .. versionchanged:: 0.6.20
-           A rebuilt succeeded call gets ``OMITTED_OUTPUT_TOOL_RESULT``, not
-           its recorded output.
+           A rebuilt succeeded call without a result in the ``RunState`` gets
+           ``OMITTED_OUTPUT_TOOL_RESULT``, not its recorded output.
 
         Args:
             turn: Committed session state for this model call.

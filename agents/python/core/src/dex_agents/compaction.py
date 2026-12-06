@@ -272,7 +272,10 @@ class ContextCompactionRunner(Protocol):
         ...         return last_sequence_before_the_newest(turn.messages, retained_token_budget)
         ...
         ...     async def summarize_context(self, request):
-        ...         response = await model.summarize(request.previous_summary, request.messages)
+        ...         prompt = build_context_summary_prompt(
+        ...             request, describe_message=describe_stored_message_without_tool_output
+        ...         )
+        ...         response = await model.complete(CONTEXT_SUMMARY_INSTRUCTIONS, prompt)
         ...         return ContextSummaryResult(text=response.text, usage=response.usage)
     """
 
