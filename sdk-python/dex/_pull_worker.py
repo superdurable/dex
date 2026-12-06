@@ -35,7 +35,7 @@ from dex._payload_message_codec import (
     AsyncPayloadMessageCodec,
     PayloadMessageCodec,
     PayloadScope,
-    untrusted_payload_error_fields,
+    worker_payload_category_text,
 )
 from dex._value_hydrator import (
     sdk_hydration_failure_worker_detail,
@@ -1167,7 +1167,7 @@ class PullStream:
                 frame, scope, plaintext_fields
             )
         except Exception as encryption_failure:
-            category = untrusted_payload_error_fields(encryption_failure)[0].value
+            category = worker_payload_category_text(encryption_failure)
             _LOGGER.warning("cannot encrypt Worker error text: %s", category)
             frame = pb.PollWorkerTaskFrame(
                 task_id=task_id,
@@ -1401,8 +1401,8 @@ def _payload_failure_detail(failure: BaseException) -> str | None:
         reported = failure.cause
     if not issubclass(type(reported), PayloadEncryptionError):
         return None
-    category = untrusted_payload_error_fields(reported)[0]
-    return f"payload {category.value}: Dex could not encrypt or decrypt a payload"
+    category = worker_payload_category_text(reported)
+    return f"payload {category}: Dex could not encrypt or decrypt a payload"
 
 
 def _task_payload_scope(task: pb.PollWorkerTask) -> PayloadScope:

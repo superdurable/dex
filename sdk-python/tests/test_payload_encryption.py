@@ -1146,6 +1146,51 @@ def test_worker_error_falls_back_to_fixed_text_when_encryption_fails() -> None:
     assert sent.stack_trace == ""
 
 
+def test_handler_reraising_a_client_hydration_error_sends_the_fixed_detail(
+    tmp_path: Path,
+) -> None:
+    client_failure = _hydration_failure(tmp_path, None, is_async=False)
+    sent = asyncio.run(_sent_worker_error(_raised(client_failure), options()))
+    assert sent.detail == "LoadBlobs omitted blobs; the Worker log has the blob IDs"
+    assert sent.stack_trace.startswith(ENCODED_TEXT_PREFIX)
+
+
+def test_worker_payload_detail_ignores_a_changed_category_member_value() -> None:
+    class UnknownKeyCodec:
+        def encode(
+            self, context: PayloadContext, plaintexts: Sequence[bytes]
+        ) -> list[pb.PayloadEnvelope]:
+            raise PayloadEncryptionError(
+                "encode", PayloadErrorCategory.UNKNOWN_KEY, "refused"
+            )
+
+        def decode(
+            self, context: PayloadContext, envelopes: Sequence[pb.PayloadEnvelope]
+        ) -> list[bytes]:
+            raise ConnectionError("kms unavailable")
+
+    payload_failure = PayloadEncryptionError(
+        "decode", PayloadErrorCategory.UNKNOWN_KEY, "refused"
+    )
+    member = PayloadErrorCategory.UNKNOWN_KEY
+    object.__setattr__(member, "_value_", "card 4242")
+    try:
+        payload_sent = asyncio.run(_sent_worker_error(payload_failure, options()))
+        fallback_sent = asyncio.run(
+            _sent_worker_error(
+                RuntimeError("handler"), PayloadEncryptionOptions(UnknownKeyCodec())
+            )
+        )
+    finally:
+        object.__setattr__(member, "_value_", "unknown_key")
+    assert payload_sent.detail == (
+        "payload unknown_key: Dex could not encrypt or decrypt a payload"
+    )
+    assert fallback_sent.detail == (
+        "Dex Python SDK could not encrypt the Worker error text: unknown_key"
+    )
+
+
 def test_gzip_round_trip_and_key_rotation() -> None:
     provider = MemoryKeyProvider({"k1": KEY, "k2": bytes(32)}, "k1")
     codec = AesGcmPayloadCodec(provider, compression=PayloadCompression.GZIP)

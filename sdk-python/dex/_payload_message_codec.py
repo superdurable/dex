@@ -985,6 +985,32 @@ def _codec_boundary_error(
     return PayloadEncryptionError(operation, category, detail, key_id)
 
 
+# Literals, not member values: an application could change a member's value.
+_WORKER_PAYLOAD_CATEGORY_TEXTS: tuple[tuple[PayloadErrorCategory, str], ...] = (
+    (PayloadErrorCategory.MALFORMED, "malformed"),
+    (PayloadErrorCategory.UNSUPPORTED_MARKER, "unsupported_marker"),
+    (PayloadErrorCategory.UNSUPPORTED_CIPHER, "unsupported_cipher"),
+    (PayloadErrorCategory.UNSUPPORTED_COMPRESSION, "unsupported_compression"),
+    (PayloadErrorCategory.UNKNOWN_KEY, "unknown_key"),
+    (PayloadErrorCategory.AUTHENTICATION_FAILED, "authentication_failed"),
+    (PayloadErrorCategory.LIMIT_EXCEEDED, "limit_exceeded"),
+    (PayloadErrorCategory.INVALID_PLAINTEXT, "invalid_plaintext"),
+)
+
+
+def worker_payload_category_text(error: object) -> str:
+    """Return the SDK's fixed category text of a payload failure for Worker plaintext.
+
+    The category member is matched by identity. An unknown member becomes
+    ``codec_failed``.
+    """
+    category = untrusted_payload_error_fields(error)[0]
+    for member, text in _WORKER_PAYLOAD_CATEGORY_TEXTS:
+        if category is member:
+            return text
+    return "codec_failed"
+
+
 def untrusted_payload_error_fields(
     error: object, allowed_key_ids: frozenset[str] = frozenset()
 ) -> tuple[PayloadErrorCategory, str]:

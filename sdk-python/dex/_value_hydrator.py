@@ -56,8 +56,11 @@ _SdkHydrationFailure = TypeVar(
 class _SdkHydrationFailureRegistry:
     """Remember, by identity, the blob failures that the hydrator itself raised.
 
-    A same-typed exception from a handler or a callback, such as
-    ``Credential.token()``, never matches, so its own text stays encrypted.
+    A same-typed exception that a handler or a callback, such as
+    ``Credential.token()``, builds itself never matches, so its text stays
+    encrypted. A handler that re-raises an exception the SDK hydrator raised,
+    such as one from a Client call, sends the fixed detail; its traceback
+    stays encrypted.
     """
 
     def __init__(self) -> None:
