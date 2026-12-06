@@ -21,6 +21,7 @@ class Status(str, Enum):
     INITIATED = "Initiated"
     ACCEPTED = "Accepted"
     DECLINED = "Declined"
+    TIMED_OUT = "TimedOut"
 
     def __str__(self) -> str:
         return self.value

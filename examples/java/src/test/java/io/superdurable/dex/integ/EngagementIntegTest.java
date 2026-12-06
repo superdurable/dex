@@ -16,18 +16,24 @@
 
 package io.superdurable.dex.integ;
 
+import io.superdurable.dex.StepExecutionId;
+import io.superdurable.dex.TimerId;
+import io.superdurable.dex.WaitForStepCompletionOptions;
 import io.superdurable.dex.products.engagement.EngagementDescription;
 import io.superdurable.dex.products.engagement.EngagementFlow;
 import io.superdurable.dex.products.engagement.EngagementInput;
 import io.superdurable.dex.products.engagement.Status;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @ExtendWith(SharedIntegExtension.class)
 public class EngagementIntegTest {
@@ -85,5 +91,43 @@ public class EngagementIntegTest {
 
         final String output = environment.client().waitForFlow(flowId, Duration.ofSeconds(45)).getSingleOutput(String.class);
         assertEquals("done", output);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void engagementTimeoutStopsReminders(final CapturedOutput capturedOutput) throws Exception {
+        final IntegEnvironment environment = SharedIntegExtension.environment();
+        final String flowId = environment.newFlowId("engagement-timeout");
+        environment.client().startFlow(
+                environment.engagementFlow(),
+                flowId,
+                new EngagementInput("timeout-employer", flowId, ""),
+                environment.startOptions());
+        environment.client().waitForStepCompletion(
+                flowId,
+                StepExecutionId.of("Reminder"),
+                WaitForStepCompletionOptions.newBuilder().requestTimeout(Duration.ofSeconds(20)).build());
+        final String reminderEmail = "sending an email to " + flowId + ", title: Reminder: please respond";
+        assertTrue(capturedOutput.getOut().contains(reminderEmail));
+
+        environment.awaitCondition(
+                () -> {
+                    try {
+                        environment.client().skipTimer(
+                                flowId, StepExecutionId.of("ProcessTimeout"), TimerId.byConditionIndex(0));
+                        return true;
+                    } catch (final RuntimeException ignored) {
+                        return false;
+                    }
+                },
+                Boolean.TRUE::equals,
+                Duration.ofSeconds(10),
+                "engagement deadline timer was not skipped");
+        final String output = environment.client()
+                .waitForFlow(flowId, Duration.ofSeconds(15)).getSingleOutput(String.class);
+        assertEquals("timeout", output);
+        final EngagementFlow stub = environment.client().newRpcStub(EngagementFlow.class, flowId);
+        assertEquals(Status.TIMED_OUT, environment.client().invokeRPC(stub::describe).currentStatus);
+        assertEquals(1L, capturedOutput.getOut().lines().filter(line -> line.contains(reminderEmail)).count());
     }
 }

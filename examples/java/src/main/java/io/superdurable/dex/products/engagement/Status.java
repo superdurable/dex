@@ -22,7 +22,8 @@ import com.fasterxml.jackson.annotation.JsonValue;
 public enum Status {
     INITIATED("Initiated"),
     ACCEPTED("Accepted"),
-    DECLINED("Declined");
+    DECLINED("Declined"),
+    TIMED_OUT("TimedOut");
 
     private final String value;
 

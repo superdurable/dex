@@ -33,15 +33,15 @@ The process starts with an employer ID, a job seeker ID, and notes. It must:
 
 **Initialize** stores the participants, the status **Initiated**, and the notes. It then starts three parallel branches:
 
-- `ProcessTimeout` waits with `AnyOf` for a 60-day Timer or a message on the `CompleteProcess` Channel. The **Accept** RPC publishes that message. `ProcessTimeout` then completes the Flow with **done** or **timeout**.
+- **ProcessTimeout** waits with **AnyOf** for a 60-day Timer or a message on the **CompleteProcess** Channel. The **Accept** RPC publishes that message. An accepted engagement completes with **done**. If the deadline passes without acceptance, the Step sets the status to **TimedOut** and completes with **timeout**.
 - **Reminder** waits for a five-second Timer or a message on `OptOutReminder`. It ends when the status is no longer **Initiated**. Otherwise an opt-out moves it to `RecordReminderOptOut`, and a fired Timer sends an email and moves it back to itself.
 - `NotifyExternalSystem` reports the start. **Accept** and **Decline** start it again with the new status.
 
 The two waits use separate Channels, so an opt-out cannot accept, decline, or finish the opportunity.
 
-Status, notes, and the update time are Attributes. **Accept**, **Decline**, and `RecordReminderOptOut` share a lock on `EngagementStatus`, so each status check and note update sees the previous one's result. An opt-out keeps the status and adds a note. An RPC that finds a status it cannot change fails and starts no notification. **Reminder** sends its email without the lock.
+Status, notes, and the update time are Attributes. **Accept**, **Decline**, **RecordReminderOptOut**, and **ProcessTimeout** share a lock on **EngagementStatus**, so each status check and note update sees the previous one's result. An opt-out keeps the status and adds a note. An RPC that finds a status it cannot change fails and starts no notification. **Reminder** sends its email without the lock.
 
-`ProcessTimeout` completes with `GracefulComplete`, which waits for the other branches to end. After an acceptance, a running **Reminder** ends at its next Timer.
+**ProcessTimeout** uses **GracefulComplete** to wait for the other branches to end. After acceptance or timeout, the next **Reminder** execution reads the final status and ends without sending an email.
 
 The start endpoint returns after an Attribute-match wait sees the employer ID Attribute, so a read right after the start finds the stored participants.
 
@@ -109,6 +109,9 @@ class ProcessTimeout(Step[None]):
     def __init__(self, flow: "EngagementFlow") -> None:
         self.flow = flow
 
+    def get_step_options(self) -> StepOptions:
+        return StepOptions(execute_lock_attributes=(self.flow.engagement_status.lock(),))
+
     def wait_for(self, context: Context, input: None) -> Wait:
         return Wait.any_of(
             Timer.by_duration(timedelta(days=60)),
@@ -117,13 +120,17 @@ class ProcessTimeout(Step[None]):
 
     def execute(self, context: Context, input: None) -> StepDecision:
         description = self.flow.describe_engagement(context)
+        final_status = description.current_status
         result = "timeout"
-        if description.current_status == Status.ACCEPTED:
+        if final_status == Status.ACCEPTED:
             result = "done"
+        else:
+            final_status = Status.TIMED_OUT
+            self.flow.update_status(context, final_status, "")
         self.flow.service.update_external_system(
             f"engagement from employer {description.employer_id} "
             f"to job seeker {description.job_seeker_id} "
-            f"finished with status {description.current_status}"
+            f"finished with status {final_status}"
         )
         return graceful_complete(result)
 ```

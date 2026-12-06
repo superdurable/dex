@@ -20,6 +20,7 @@ export const Status = Object.freeze({
   INITIATED: "Initiated",
   ACCEPTED: "Accepted",
   DECLINED: "Declined",
+  TIMED_OUT: "TimedOut",
 } as const);
 
 export type Status = (typeof Status)[keyof typeof Status];
@@ -39,7 +40,10 @@ export interface EngagementDescription {
 
 export function decodeStatus(value: unknown): Status {
   const status = String(value);
-  if (status === Status.INITIATED || status === Status.ACCEPTED || status === Status.DECLINED) {
+  if (
+    status === Status.INITIATED || status === Status.ACCEPTED ||
+    status === Status.DECLINED || status === Status.TIMED_OUT
+  ) {
     return status;
   }
   throw new Error(`unknown status: ${status}`);

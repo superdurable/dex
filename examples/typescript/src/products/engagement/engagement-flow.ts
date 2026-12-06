@@ -194,6 +194,10 @@ class ProcessTimeout implements Step<void> {
     return "ProcessTimeout";
   }
 
+  public getStepOptions(): StepOptions {
+    return { executeLockAttributes: [engagementStatus.lock()] };
+  }
+
   public waitFor(_context: Context, _input: void): Wait {
     return Wait.anyOf(
       Timer.byDuration(PROCESS_TIMEOUT_MS),
@@ -203,12 +207,16 @@ class ProcessTimeout implements Step<void> {
 
   public execute(context: Context, _input: void): StepDecision {
     const description = this.flow.describeEngagement(context);
+    let finalStatus = description.currentStatus;
     let result = "timeout";
-    if (description.currentStatus === Status.ACCEPTED) {
+    if (finalStatus === Status.ACCEPTED) {
       result = "done";
+    } else {
+      finalStatus = Status.TIMED_OUT;
+      this.flow.updateStatus(context, finalStatus, "");
     }
     this.flow.service.updateExternalSystem(
-      `engagement from employer ${description.employerId} to job seeker ${description.jobSeekerId} finished with status ${description.currentStatus}`,
+      `engagement from employer ${description.employerId} to job seeker ${description.jobSeekerId} finished with status ${finalStatus}`,
     );
     return gracefulComplete(result);
   }

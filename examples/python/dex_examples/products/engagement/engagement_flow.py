@@ -114,6 +114,9 @@ class ProcessTimeout(Step[None]):
     def __init__(self, flow: "EngagementFlow") -> None:
         self.flow = flow
 
+    def get_step_options(self) -> StepOptions:
+        return StepOptions(execute_lock_attributes=(self.flow.engagement_status.lock(),))
+
     def wait_for(self, context: Context, input: None) -> Wait:
         return Wait.any_of(
             Timer.by_duration(timedelta(days=60)),
@@ -122,13 +125,17 @@ class ProcessTimeout(Step[None]):
 
     def execute(self, context: Context, input: None) -> StepDecision:
         description = self.flow.describe_engagement(context)
+        final_status = description.current_status
         result = "timeout"
-        if description.current_status == Status.ACCEPTED:
+        if final_status == Status.ACCEPTED:
             result = "done"
+        else:
+            final_status = Status.TIMED_OUT
+            self.flow.update_status(context, final_status, "")
         self.flow.service.update_external_system(
             f"engagement from employer {description.employer_id} "
             f"to job seeker {description.job_seeker_id} "
-            f"finished with status {description.current_status}"
+            f"finished with status {final_status}"
         )
         return graceful_complete(result)
 

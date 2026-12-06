@@ -169,6 +169,13 @@ public class EngagementFlow implements Flow<EngagementInput> {
         }
 
         @Override
+        public StepOptions getStepOptions() {
+            return StepOptions.newBuilder()
+                    .addExecuteLock(AttributeLock.of(engagementStatus))
+                    .build();
+        }
+
+        @Override
         public Wait waitFor(final Context context, final Void input) {
             return Wait.anyOf(
                     Timer.byDuration(Duration.ofDays(60)),
@@ -178,15 +185,19 @@ public class EngagementFlow implements Flow<EngagementInput> {
         @Override
         public StepDecision execute(final Context context, final Void input) {
             final EngagementDescription description = describeEngagement(context);
+            Status finalStatus = description.currentStatus;
             String result = "timeout";
-            if (description.currentStatus == Status.ACCEPTED) {
+            if (finalStatus == Status.ACCEPTED) {
                 result = "done";
+            } else {
+                finalStatus = Status.TIMED_OUT;
+                updateStatus(context, finalStatus, "");
             }
             service.updateExternalSystem(String.format(
                     "engagement from employer %s to job seeker %s finished with status %s",
                     description.employerId,
                     description.jobSeekerId,
-                    description.currentStatus));
+                    finalStatus));
             return StepDecision.gracefulComplete(result);
         }
     }
