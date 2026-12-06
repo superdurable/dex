@@ -136,8 +136,11 @@ export class DexServiceError extends Error {
  * `cause` is the gRPC error with its own code. Raise the smaller limit above the value size plus
  * headroom, or split the value across several Attributes or AttributeMap instances.
  *
- * A Client call rejects with this error. A Worker reports it as a failed Step or RPC whose detail
- * contains this message.
+ * A Client call rejects with this error. A Worker reports it as a failed Step or RPC. That failure
+ * detail is fixed SDK text without the blob ID, Flow ID, or gRPC message. The Worker logs this
+ * error with those identifiers.
+ *
+ * Changed in 1.45.18: the Worker failure detail is fixed SDK text.
  *
  * @example
  * ```ts
@@ -539,6 +542,10 @@ export type PayloadEncryptionErrorCategory =
  *
  * A Client method rejects with it. A Worker reports it as the attempt's failure and Dex retries
  * the attempt by its retry policy. Fix the key file or codec configuration and the retry succeeds.
+ * The Worker failure detail names only the category. The Worker logs the full error, including
+ * the key ID.
+ *
+ * Changed in 1.45.18: the Worker failure detail no longer names the key ID.
  *
  * Without a codec, reading an encrypted value fails with category `codec_not_configured` and a
  * message that contains `value is encrypted; configure a PayloadCodec`.

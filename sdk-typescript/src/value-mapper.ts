@@ -25,6 +25,11 @@ import {
 // The server rejects more than 1000 entries while history offload is on.
 const maxLoadBlobsEntries = 1000;
 
+// Dex matches "LoadBlobs omitted" to find omitted values; the Worker log has the blob IDs.
+const blobOmissionWorkerDetail = "dex: LoadBlobs omitted blobs; the Worker log has the blob IDs";
+const blobTooLargeWorkerDetail = "dex: a blob exceeds the gRPC message size limit; "
+  + "raise grpcMaxMessageBytes or the Dex server's api.grpcMaxMessageBytes";
+
 const jsonValueCodec = jsonCodec<unknown>();
 
 /** Returns `codec`, or the identity JSON codec when the caller omitted one. */
@@ -181,7 +186,7 @@ export class ValueHydrator {
     const values = await this.loadBlobValues(flowId, [{ blobId, value }]);
     const hydrated = values[blobId];
     if (hydrated?.kind === undefined || blobIdOf(hydrated) !== undefined) {
-      throw hydrationError(`Dex did not hydrate blob ${blobId}`);
+      throw hydrationError(`Dex did not hydrate blob ${blobId}`, blobOmissionWorkerDetail);
     }
     this.writeCachedValue(flowId, blobId, hydrated);
     return hydrated;
@@ -223,7 +228,7 @@ export class ValueHydrator {
       for (const [blobId, pending] of missing) {
         const value = values[blobId];
         if (value?.kind === undefined || blobIdOf(value) !== undefined) {
-          throw hydrationError(`Dex did not hydrate blob ${blobId}`);
+          throw hydrationError(`Dex did not hydrate blob ${blobId}`, blobOmissionWorkerDetail);
         }
         this.writeCachedValue(flowId, blobId, value);
         for (const index of pending.indexes) {
@@ -303,6 +308,7 @@ export class ValueHydrator {
       if (blobs.length === 1 && onlyBlob !== undefined) {
         throw markSdkHydrationError(
           new BlobMessageTooLargeError(flowId, onlyBlob.blobId, failure.details || failure.message, { cause: failure }),
+          blobTooLargeWorkerDetail,
         );
       }
       const half = Math.floor(blobs.length / 2);
@@ -400,12 +406,13 @@ function unary<Response>(
 }
 
 /**
- * Builds a hydration failure and registers it as the SDK's own, so the Worker sends its text in clear.
- * Dex matches this text, such as "did not hydrate blob", to find omitted values.
+ * Builds a hydration failure and registers it as the SDK's own.
+ * The Worker sends `workerDetail`, or the fixed message when omitted, in clear.
  * @returns The new error.
  */
-function hydrationError(detail: string): ValueMappingError {
-  return markSdkHydrationError(new ValueMappingError("hydrate", detail)) as ValueMappingError;
+function hydrationError(detail: string, workerDetail?: string): ValueMappingError {
+  const failure = new ValueMappingError("hydrate", detail);
+  return markSdkHydrationError(failure, workerDetail ?? failure.message);
 }
 
 function mappingError(

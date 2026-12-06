@@ -421,7 +421,7 @@ test("custom codec failures are replaced by sanitized SDK errors", async () => {
         assert.ok(!inspect(error, { depth: 10, showHidden: true }).includes(sentinel));
         const serverText = payloadErrorTextForServer(error);
         assert.ok(!serverText.includes(sentinel), serverText);
-        assert.equal(serverText.includes("key ID k2"), check.keyId === "k2", "an SDK error keeps its trusted key ID");
+        assert.ok(!serverText.includes("k2"), "Worker text names only the category; the key ID stays on the error");
         return true;
       });
     }
@@ -722,8 +722,11 @@ test("Worker failure text uses the snapshot taken when the SDK built the error",
   batch.openValue({ ...flow }, sealed, () => undefined);
   const error = await batch.run().then(() => assert.fail("decryption must fail"), (failure: unknown) => failure);
   assert.ok(error instanceof PayloadEncryptionError);
+  assert.equal(error.keyId, "k2", "the Client error keeps its key ID");
+  assert.match(error.message, /key ID k2/);
   const before = payloadErrorTextForServer(error);
-  assert.match(before, /unknown_key, key ID k2/);
+  assert.match(before, /unknown_key/);
+  assert.ok(!before.includes("k2"), "the Worker text never names a key ID");
   Object.assign(error, { keyId: "LEAKED-APPLICATION-DATA", category: "malformed", operation: "encode" });
   assert.equal(payloadErrorTextForServer(error), before, "mutating a trusted error changes nothing that is sent");
   const forged = new PayloadEncryptionError("decode", "unknown_key", "handler text", "HANDLER-KEY");
@@ -822,7 +825,14 @@ test("only the hydration stage's own errors keep their Worker text in clear", as
     return hydrateValues("f1", [blobValue]).then(() => assert.fail("hydration must fail"), (failure: unknown) => failure);
   };
   const stageError = await hydrationFailure(emptyCache);
-  assert.ok((await sentBytes(stageError)).includes(Buffer.from("did not hydrate blob")), "the hydrator's own text stays in clear");
+  assert.ok(stageError instanceof Error && stageError.message.includes("did not hydrate blob b1"), "local text keeps the blob ID");
+  const { output: stageLog } = await captureConsole(async () => {
+    const stageResponse = await workerErrorResponseForServer.call(host, task, stageError, 2);
+    assert.equal(stageResponse.detail, "dex: LoadBlobs omitted blobs; the Worker log has the blob IDs");
+    assert.equal(stageResponse.errorType, "ValueMappingError");
+    assert.equal(stageResponse.stackTrace, "", "the stack repeats the message, so it is never sent");
+  });
+  assert.ok(stageLog.includes("b1"), "the Worker log has the blob ID");
   const cacheError = await hydrationFailure(failingCache);
   const cacheBytes = await sentBytes(cacheError);
   assert.ok(!cacheBytes.includes(Buffer.from(sentinel)), "an application BlobCache error never reaches Dex");

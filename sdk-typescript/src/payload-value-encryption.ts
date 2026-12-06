@@ -105,7 +105,6 @@ export function isReservedPayloadEncoding(encoding: string): boolean {
 interface SdkPayloadErrorSnapshot {
   readonly operation: "encode" | "decode";
   readonly category: PayloadEncryptionErrorCategory;
-  readonly keyId: string | undefined;
 }
 
 /** Snapshots of errors the SDK built; later mutations of an error never change what is sent. */
@@ -123,7 +122,7 @@ function sdkPayloadError(
 ): PayloadEncryptionError {
   const shownKeyId = operation === "decode" && keyId !== undefined && isValidKeyId(keyId) ? keyId : undefined;
   const error = new PayloadEncryptionError(operation, category, detail, shownKeyId);
-  sdkPayloadErrorSnapshots.set(error, { operation, category, keyId: shownKeyId });
+  sdkPayloadErrorSnapshots.set(error, { operation, category });
   return error;
 }
 
@@ -132,23 +131,31 @@ export function codecNotConfiguredError(): PayloadEncryptionError {
   return sdkPayloadError("decode", "codec_not_configured", codecNotConfiguredMessage);
 }
 
-/** Hydration errors the SDK constructed itself; only they keep their Dex-matched text in clear. */
-const sdkHydrationErrors = new WeakSet<object>();
+/** The fixed fields a Worker sends in clear for one SDK-built hydration error. */
+export interface SdkHydrationWorkerFailure {
+  readonly errorType: string;
+  readonly detail: string;
+}
+
+/** Hydration errors the SDK constructed itself, mapped to the fixed text the Worker sends in clear. */
+const sdkHydrationErrors = new WeakMap<object, SdkHydrationWorkerFailure>();
 
 /**
  * Registers a hydration error at the moment the SDK constructs it; never call it on a caught error.
+ * The Worker sends only `workerDetail` in clear, so it must hold no identifiers or external text.
  * @returns The same failure.
  */
-export function markSdkHydrationError(failure: unknown): unknown {
-  if (typeof failure === "object" && failure !== null) {
-    sdkHydrationErrors.add(failure);
-  }
+export function markSdkHydrationError<T extends Error>(failure: T, workerDetail: string): T {
+  sdkHydrationErrors.set(failure, { errorType: failure.name, detail: workerDetail });
   return failure;
 }
 
-/** @returns Whether the Worker's hydration stage raised this failure. */
-export function isSdkHydrationError(failure: unknown): boolean {
-  return typeof failure === "object" && failure !== null && sdkHydrationErrors.has(failure);
+/**
+ * Reads the fixed Worker text of an error the hydration stage raised.
+ * @returns The fixed fields, or `undefined` when the SDK did not build this hydration error.
+ */
+export function sdkHydrationWorkerFailure(failure: unknown): SdkHydrationWorkerFailure | undefined {
+  return typeof failure === "object" && failure !== null ? sdkHydrationErrors.get(failure) : undefined;
 }
 
 /**
@@ -663,7 +670,8 @@ function readStringWithoutThrowing(value: object, property: string): string | un
 
 /**
  * Builds Worker failure text for a payload error from the snapshot taken when the SDK built it.
- * An error without a snapshot, such as one a handler built, becomes `codec_failed` without a key ID.
+ * An error without a snapshot, such as one a handler built, becomes `codec_failed`.
+ * The text never names a key ID; the error itself keeps it for the Client and the Worker log.
  * Never reads the error's properties and never throws.
  * @returns SDK-generated text that is safe to send to the Server in clear.
  */
@@ -673,7 +681,7 @@ export function payloadErrorTextForServer(failure: unknown): string {
   const description = category === "codec_not_configured"
     ? codecNotConfiguredMessage
     : codecCategoryDescriptions[category] ?? codecCategoryDescriptions.codec_failed!;
-  return new PayloadEncryptionError(snapshot?.operation ?? "decode", category, description, snapshot?.keyId).message;
+  return new PayloadEncryptionError(snapshot?.operation ?? "decode", category, description).message;
 }
 
 /**

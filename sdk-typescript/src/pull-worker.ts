@@ -43,8 +43,8 @@ import {
 import {
   disabledPayloadEncryption,
   isPayloadEncryptionErrorWithoutThrowing,
-  isSdkHydrationError,
   payloadWorkerErrorResponse,
+  sdkHydrationWorkerFailure,
   type PayloadEncryption,
 } from "./payload-value-encryption.js";
 import { Timestamp } from "./gen/google/protobuf/timestamp.js";
@@ -672,7 +672,8 @@ export class PullWorker implements PullSlotStreamHost {
 
   /**
    * Encrypts the detail and stack trace of a Worker error in the `dex-encoded:` format.
-   * SDK blob-loading and payload errors stay in clear; Dex matches blob-loading text.
+   * SDK hydration and payload errors send fixed SDK text in clear; Dex matches blob-loading text.
+   * Their identifiers, such as blob IDs and key IDs, go to the Worker log instead.
    * @returns The response to send; never plaintext application text when encryption fails.
    */
   private async workerErrorResponseForServer(
@@ -681,7 +682,13 @@ export class PullWorker implements PullSlotStreamHost {
     grpcStatus: status,
   ): Promise<WorkerErrorResponse> {
     try {
+      const hydrationFailure = sdkHydrationWorkerFailure(failure);
+      if (hydrationFailure !== undefined) {
+        console.error("Dex Worker could not load request values", task.request?.value?.context?.flowId, failure);
+        return WorkerErrorResponse.create({ ...hydrationFailure, stackTrace: "", retryAfterSeconds: 0, grpcStatus });
+      }
       if (isPayloadEncryptionErrorWithoutThrowing(failure)) {
+        console.error("Dex Worker payload encryption failed", task.request?.value?.context?.flowId, failure);
         // Built before reading name, message, or stack, so no codec or handler text reaches the Server.
         return payloadWorkerErrorResponse(failure, grpcStatus);
       }
@@ -701,8 +708,7 @@ export class PullWorker implements PullSlotStreamHost {
     if (request === undefined || flowId === "") {
       return response;
     }
-    // Only the hydration stage's own errors, raised before any handler ran, keep Dex-matched text in clear.
-    const encrypt = this.payloadEncryption.settings.encryptErrorText && !isSdkHydrationError(failure);
+    const encrypt = this.payloadEncryption.settings.encryptErrorText;
     const sealed = { ...response };
     const batch = this.payloadEncryption.createSealBatch();
     const flow = { flowId, flowType: request.flowType };
