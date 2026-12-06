@@ -117,6 +117,8 @@ impl HandOutAdmission for () {
 pub(super) enum AdmittedSendError<E> {
     /// The send failed as an unconditional send fails.
     Send(TaskSendError),
+    /// The stream's output closed, so the Worker never got the task; disconnect it outside the registry lock.
+    OutputClosed,
     /// The admission refused the hand-out; the stream stays with the caller.
     Refused(E),
 }
@@ -187,6 +189,8 @@ pub(super) fn send_task_frame(
     send_admitted_task_frame(dispatch, worker, prepared, admit_always).map_err(
         |error| match error {
             AdmittedSendError::Send(error) => error,
+            // The only caller disconnects the stream on `NotDelivered`.
+            AdmittedSendError::OutputClosed => TaskSendError::NotDelivered,
             AdmittedSendError::Refused(never) => match never {},
         },
     )
@@ -212,7 +216,6 @@ impl PreparedTaskFrame {
                 task_type: task_type.clone(),
                 frames: sender,
                 has_output: false,
-                rpc_affinity: None,
             },
             response: Ok(PollWorkerTaskResponse {
                 frame: Some(poll_worker_task_response::Frame::Task(task_frame)),
@@ -221,13 +224,14 @@ impl PreparedTaskFrame {
         }
     }
 
-    /// Makes the Worker the Flow's preference on `queue_key` once it sends the RPC's final output.
-    pub(super) fn with_rpc_affinity(mut self, queue_key: &MatchingQueueKey, flow_id: &str) -> Self {
-        self.assignment.rpc_affinity = Some(RpcAffinity {
-            queue_key: queue_key.clone(),
-            flow_id: flow_id.to_owned(),
-        });
-        self
+    /// Prepares the task frame of `request` for a stream that is not picked yet.
+    pub(super) fn for_dispatch(
+        task_id: &str,
+        task_type: &TaskTypeKey,
+        request: &DispatchRequest,
+    ) -> Self {
+        let task_frame = build_task(task_id, &request.payload, request.deadline);
+        Self::new(task_id, task_type, task_frame)
     }
 }
 
@@ -238,7 +242,6 @@ pub(super) struct Assignment {
     pub(super) frames: mpsc::Sender<AssignmentFrame>,
     /// The Worker sent output for the task, so it may be running it.
     pub(super) has_output: bool,
-    pub(super) rpc_affinity: Option<RpcAffinity>,
 }
 
 pub(super) enum AssignmentFrame {
@@ -248,19 +251,41 @@ pub(super) enum AssignmentFrame {
     HalfClosed,
 }
 
-/// The Flow whose preference an RPC's Worker becomes once it answered.
-pub(super) struct RpcAffinity {
-    pub(super) queue_key: MatchingQueueKey,
-    pub(super) flow_id: String,
+/// Sends like [`send_admitted_task_frame`] while the caller still holds `registry`'s lock from the pick.
+///
+/// Returns what [`send_admitted_task_frame`] returns. When that enqueued an RPC, the stream's
+/// Worker became the preference of `flow` (queue and Flow ID) under the same lock, so the
+/// preference follows hand-out order; a Step set its preference at the pick. The caller cleans
+/// up a failure after it releases the registry lock.
+pub(super) fn send_picked_task_frame<G: HandOutAdmission, E>(
+    dispatch: &WorkerDispatch,
+    registry: &mut Registry,
+    worker: &WorkerStream,
+    prepared: PreparedTaskFrame,
+    admit: impl FnOnce() -> Result<G, E>,
+    (queue_key, flow_id): (&MatchingQueueKey, &str),
+) -> Result<mpsc::Receiver<AssignmentFrame>, AdmittedSendError<E>> {
+    let is_rpc = prepared.assignment.task_type.kind == TaskKind::Rpc;
+    let sent = send_admitted_task_frame(dispatch, worker, prepared, admit);
+    if sent.is_ok()
+        && is_rpc
+        && let Some(queue) = registry.queues.get_mut(queue_key)
+    {
+        let affinity_duration = dispatch.inner.config.affinity_duration;
+        queue.remember(flow_id, &worker.app_worker_id, affinity_duration);
+    }
+    sent
 }
 
 /// Sends like [`send_task_frame`]; `admit` is the hand-out admission point, right before the enqueue.
 ///
 /// The guard `admit` returns is held through the enqueue. The network may deliver the frame later.
+/// It takes no registry lock, so a caller may hold that lock around it.
 ///
 /// Returns the receiver of the Worker's frames, [`AdmittedSendError::Refused`] with the error of
-/// `admit` (the stream stays with the caller), or [`AdmittedSendError::Send`] as
-/// [`send_task_frame`] fails.
+/// `admit` (the stream stays with the caller), [`AdmittedSendError::OutputClosed`] when the
+/// enqueue failed because the stream's output closed (the caller disconnects the stream), or
+/// [`AdmittedSendError::Send`] as [`send_task_frame`] fails otherwise.
 pub(super) fn send_admitted_task_frame<G: HandOutAdmission, E>(
     dispatch: &WorkerDispatch,
     worker: &WorkerStream,
@@ -294,9 +319,7 @@ pub(super) fn send_admitted_task_frame<G: HandOutAdmission, E>(
     drop(admission);
     if !is_sent {
         state.current = None;
-        drop(state);
-        dispatch.disconnect(worker.id);
-        return Err(AdmittedSendError::Send(TaskSendError::NotDelivered));
+        return Err(AdmittedSendError::OutputClosed);
     }
     Ok(prepared.receiver)
 }
@@ -328,10 +351,6 @@ pub(super) fn finish_assignment(
         return true;
     };
     let task_type = assignment.task_type;
-    // A declined RPC leaves the Flow's earlier preference in place.
-    let rpc_affinity = assignment
-        .rpc_affinity
-        .filter(|_| matches!(end, AssignmentEnd::Final));
     state.is_busy = false;
     match end {
         // An RPC result says nothing about the Worker's Step capacity or Step types.
@@ -383,7 +402,7 @@ pub(super) fn finish_assignment(
         return false;
     }
     drop(state);
-    dispatch.make_idle_preferring(worker, rpc_affinity);
+    dispatch.make_idle(worker);
     true
 }
 

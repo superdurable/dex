@@ -61,8 +61,8 @@ use task_frames::{
 use unsupported_types::{TaskKind, TaskTypeKey, UnsupportedTypeCache};
 pub use worker_protocol::WorkerTaskService;
 use worker_streams::{
-    AdmittedSendError, Assignment, AssignmentFrame, PreparedTaskFrame, RpcAffinity, StepBackoff,
-    StreamSlot, TaskSendError, send_admitted_task_frame,
+    AdmittedSendError, Assignment, AssignmentFrame, PreparedTaskFrame, StepBackoff, StreamSlot,
+    TaskSendError, send_picked_task_frame,
 };
 
 /// Shared in-memory matching owner. Clone it to give a tenant-scoped gRPC service access.
@@ -460,6 +460,7 @@ impl WorkerDispatch {
         let mut shutdown = self.inner.shutdown.subscribe();
         let search_timer = tokio::time::sleep_until(tokio::time::Instant::from_std(queue_end));
         tokio::pin!(search_timer);
+        let mut unsent_frame = None;
         while Instant::now() < queue_end {
             let is_removed = task
                 .partition_search
@@ -475,23 +476,29 @@ impl WorkerDispatch {
             }
             let now = Instant::now();
             search.excluded_streams.retain(|_, until| *until > now);
-            let picked = self.pick_worker(
-                &mut queue_lease,
-                task,
-                is_sticky,
-                &search.excluded_worker_ids,
-                &search.excluded_streams,
-            );
-            if let Some(worker) = picked.worker {
-                let frame = build_task(task_id, &request.payload, request.deadline);
-                let mut prepared = PreparedTaskFrame::new(task_id, task.task_type, frame);
-                if task.task_type.kind == TaskKind::Rpc {
-                    prepared = prepared.with_rpc_affinity(&queue_lease.key, task.flow_id);
-                }
-                #[cfg(test)]
-                self.pause_before_hand_out_for_test().await;
-                let admit = || request.admit_hand_out(cancel, hand_outs);
-                let sent = send_admitted_task_frame(self, &worker, prepared, admit);
+            let prepare = || PreparedTaskFrame::for_dispatch(task_id, task.task_type, request);
+            unsent_frame.get_or_insert_with(prepare);
+            #[cfg(test)]
+            self.pause_before_hand_out_for_test().await;
+            let (picked, sent) = {
+                let mut registry = self.lock_registry();
+                let picked = self.pick_worker(
+                    &mut registry,
+                    &mut queue_lease,
+                    task,
+                    is_sticky,
+                    &search.excluded_worker_ids,
+                    &search.excluded_streams,
+                );
+                let sent = picked.worker.as_ref().map(|worker| {
+                    let prepared = unsent_frame.take().expect("the frame was prepared");
+                    let admit = || request.admit_hand_out(cancel, hand_outs);
+                    let flow = (&queue_lease.key, task.flow_id);
+                    send_picked_task_frame(self, &mut registry, worker, prepared, admit, flow)
+                });
+                (picked, sent)
+            };
+            if let (Some(worker), Some(sent)) = (picked.worker, sent) {
                 let mut frames = match sent {
                     Ok(frames) => frames,
                     Err(AdmittedSendError::Refused(outcome)) => {
@@ -502,7 +509,13 @@ impl WorkerDispatch {
                         self.make_idle(&worker);
                         return Some(DispatchOutcome::ServerClosing);
                     }
-                    Err(AdmittedSendError::Send(TaskSendError::NotDelivered)) => {
+                    Err(
+                        error @ (AdmittedSendError::OutputClosed
+                        | AdmittedSendError::Send(TaskSendError::NotDelivered)),
+                    ) => {
+                        if matches!(error, AdmittedSendError::OutputClosed) {
+                            self.disconnect(worker.id);
+                        }
                         search.unavailable = true;
                         if Instant::now() >= dispatch_end {
                             return Some(disconnected_outcome("Worker stream disconnected"));
@@ -764,14 +777,13 @@ impl WorkerDispatch {
     /// last Worker; otherwise registers the lease as a waiter.
     fn pick_worker(
         &self,
+        registry: &mut Registry,
         lease: &mut QueueLease,
         task: &TaskSearch<'_>,
         is_sticky: bool,
         excluded_worker_ids: &HashSet<String>,
         excluded_streams: &HashMap<Uuid, Instant>,
     ) -> QueuePick {
-        let mut guard = self.lock_registry();
-        let registry = &mut *guard;
         if is_sticky
             && !std::mem::replace(&mut lease.has_picked, true)
             && registry
@@ -852,7 +864,7 @@ impl WorkerDispatch {
             registry.pass_on_wakeup(woken_for, None, now);
             return QueuePick::without_worker(has_streams, next_backoff_end);
         };
-        // An RPC's Worker becomes the preference once it answered; see `RpcAffinity`.
+        // An RPC's Worker becomes the preference only once its frame is enqueued.
         if is_step {
             queue.remember(
                 task.flow_id,
@@ -905,23 +917,9 @@ impl WorkerDispatch {
 
     /// Returns a stream that finished its task, or was taken without one, to its queues.
     fn make_idle(&self, worker: &WorkerStream) {
-        self.make_idle_preferring(worker, None);
-    }
-
-    /// Like [`make_idle`](Self::make_idle), and makes the Worker `rpc_affinity`'s preference.
-    fn make_idle_preferring(&self, worker: &WorkerStream, rpc_affinity: Option<RpcAffinity>) {
         let mut registry = self.lock_registry();
         if !registry.streams.contains_key(&worker.id) {
             return;
-        }
-        if let Some(affinity) = rpc_affinity
-            && let Some(queue) = registry.queues.get_mut(&affinity.queue_key)
-        {
-            queue.remember(
-                &affinity.flow_id,
-                &worker.app_worker_id,
-                self.inner.config.affinity_duration,
-            );
         }
         let mut state = worker.state.lock().expect("Worker state lock poisoned");
         if state.is_send_stopped {

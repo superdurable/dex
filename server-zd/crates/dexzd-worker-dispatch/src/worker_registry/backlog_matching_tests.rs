@@ -127,7 +127,16 @@ fn backoff_callback_preserves_a_promised_rpc_slot() {
         flow_id: "rpc-flow",
         partition_search: None,
     };
-    let picked = dispatch.pick_worker(&mut lease, &search, false, &HashSet::new(), &HashMap::new());
+    let mut registry = dispatch.lock_registry();
+    let picked = dispatch.pick_worker(
+        &mut registry,
+        &mut lease,
+        &search,
+        false,
+        &HashSet::new(),
+        &HashMap::new(),
+    );
+    drop(registry);
     assert!(picked.worker.is_none());
     dispatch.make_idle(&worker);
     assert!(
@@ -190,7 +199,16 @@ fn backoff_callback_leaves_a_stream_woken_for_a_step_waiter() {
         flow_id: "step-flow",
         partition_search: None,
     };
-    let picked = dispatch.pick_worker(&mut lease, &search, false, &HashSet::new(), &HashMap::new());
+    let mut registry = dispatch.lock_registry();
+    let picked = dispatch.pick_worker(
+        &mut registry,
+        &mut lease,
+        &search,
+        false,
+        &HashSet::new(),
+        &HashMap::new(),
+    );
+    drop(registry);
     assert!(picked.worker.is_none());
     dispatch.make_idle(&worker);
     let is_woken_for_waiter = |dispatch: &WorkerDispatch| {

@@ -11,6 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use dexzd_clock::SystemWallClock;
 use dexzd_cluster_metadata::LeaseValidityDeadline;
+use dexzd_keyspace::PartitionId;
 use dexzd_metrics::NodeMetrics;
 use dexzd_protocol::dex::{
     self, DispatchTaskErrorReason, InvokeExecuteMethodOutput, InvokeExecuteMethodRequest,
@@ -24,7 +25,7 @@ use dexzd_protocol::dex::{
 };
 use dexzd_worker_dispatch::{
     DispatchEvent, DispatchOutcome, DispatchRequest, DispatchTaskPayload, MatchingConfig,
-    WorkerDispatch,
+    ReservedStepStream, StepStreamRequest, StepStreamReservation, StepTaskEvent, WorkerDispatch,
 };
 use hyper_util::rt::TokioIo;
 use tokio::sync::mpsc;
@@ -765,6 +766,75 @@ async fn affinity_prefers_the_same_worker_when_an_earlier_stream_is_idle() {
     assert!(
         matches!(completed(&mut repeat).await, DispatchOutcome::WorkerResult { app_worker_id, .. } if app_worker_id == "second")
     );
+}
+
+async fn reserve_flow_step(dispatch: &WorkerDispatch, flow_id: &str) -> ReservedStepStream {
+    let step_request = StepStreamRequest {
+        partition: PartitionId(0),
+        tenant_id: 0,
+        flow_id: flow_id.to_owned(),
+        flow_type: "Flow".to_owned(),
+        task_queue: String::new(),
+        step_type: "WorkStep".to_owned(),
+        sticky_app_worker_id: None,
+    };
+    let StepStreamReservation::Reserved(step) = dispatch.reserve_step_stream(step_request).await
+    else {
+        panic!("a Step stream is idle");
+    };
+    step
+}
+
+/// A late reply to an older RPC keeps the preference a newer Step of the same Flow set.
+#[tokio::test]
+async fn an_older_rpc_reply_keeps_the_newer_step_worker_preference() {
+    let dispatch = dispatch_with_config(MatchingConfig::default());
+    let server = start_server(dispatch.clone(), 0).await;
+    let mut worker_a = register_worker(&server.channel, registration("Flow", "worker-a")).await;
+    let mut worker_b = register_worker(&server.channel, registration("Flow", "worker-b")).await;
+    let mut rpc_request = request(0, "rpc-then-step-flow");
+    rpc_request.payload = DispatchTaskPayload::Rpc(InvokeWorkerRpcRequest {
+        flow_type: "Flow".to_owned(),
+        rpc_name: "Lookup".to_owned(),
+        ..Default::default()
+    });
+    let mut rpc = dispatch.dispatch(rpc_request).expect("RPC dispatch starts");
+    let rpc_task_id = task_id(&mut worker_a).await;
+    assert!(is_assigned_to(&next_event(&mut rpc).await, "worker-a"));
+
+    let step = reserve_flow_step(&dispatch, "rpc-then-step-flow").await;
+    assert_eq!(step.app_worker_id(), "worker-b");
+    let step_request = request(0, "rpc-then-step-flow");
+    let mut step = step
+        .send_task(
+            "later-step".to_owned(),
+            step_request.payload,
+            step_request.deadline,
+            None,
+        )
+        .expect("Step dispatch starts");
+    let step_task_id = task_id(&mut worker_b).await;
+    worker_b
+        .sender
+        .send(result(&step_task_id))
+        .expect("Step result sends");
+    assert!(matches!(step.next().await,
+        Some(StepTaskEvent::Completed(DispatchOutcome::WorkerResult { app_worker_id, .. }))
+            if app_worker_id == "worker-b"));
+
+    worker_a.send(poll_worker_task_request::Frame::TaskFrame(
+        PollWorkerTaskFrame {
+            task_id: rpc_task_id,
+            output: Some(poll_worker_task_frame::Output::Rpc(
+                dex::InvokeWorkerRpcResponse::default(),
+            )),
+        },
+    ));
+    assert!(matches!(completed(&mut rpc).await,
+        DispatchOutcome::WorkerResult { app_worker_id, .. } if app_worker_id == "worker-a"));
+
+    let follow_up = reserve_flow_step(&dispatch, "rpc-then-step-flow").await;
+    assert_eq!(follow_up.app_worker_id(), "worker-b");
 }
 
 #[tokio::test]

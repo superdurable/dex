@@ -158,13 +158,15 @@ impl FlowCoordinatorRegistry {
     /// Invokes an RPC like [`Self::invoke_rpc_with_caller_deadline`], with a separate bound for
     /// Worker dispatch.
     ///
-    /// Any RPC, with or without locks, reaches a Worker only before `caller_hand_out_by` and
-    /// while a caller remains. Otherwise its wait for a Worker fails with `DEADLINE_EXCEEDED`,
-    /// or with `UNAVAILABLE` once every caller left, and no Worker received it. A Worker that
-    /// took it and was lost before any output makes the result `UNAVAILABLE`, outcome unknown.
-    /// `caller_hand_out_by` is the transport cutoff, later than `caller_answer_by`. A same-ID
-    /// caller arriving after every caller left waits for that call to end. It gets that call's
-    /// result when a Worker received it, and otherwise starts the RPC anew.
+    /// Any RPC, with or without locks, is enqueued for a Worker only before `caller_hand_out_by`
+    /// and while a caller remains. The cutoff and the departure of every caller stop any further
+    /// enqueue, including a re-enqueue after a Worker declined or was lost. The wait for a Worker
+    /// then fails with `DEADLINE_EXCEEDED`, or with `UNAVAILABLE` once every caller left. The
+    /// failure detail says whether an earlier enqueue may have run the handler, such as one to a
+    /// Worker lost before any output. `caller_hand_out_by` is the transport cutoff, later than
+    /// `caller_answer_by`. A same-ID caller arriving after every caller left waits for that call
+    /// to end. It gets that call's result when a Worker may have run the handler, and otherwise
+    /// is admitted to run the RPC anew.
     pub async fn invoke_rpc_with_caller_deadlines(
         &self,
         tenant_id: TenantId,

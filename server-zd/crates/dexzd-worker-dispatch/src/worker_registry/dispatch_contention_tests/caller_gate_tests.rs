@@ -29,8 +29,8 @@ impl WorkerDispatch {
     }
 }
 
-/// Makes the next search pause after it prepared a task frame, right before hand-out
-/// admission: returns (paused, resume).
+/// Makes the next search pause after it prepared a task frame, right before it picks a stream
+/// and admits the hand-out: returns (paused, resume).
 fn arm_hand_out_pause(dispatch: &WorkerDispatch) -> Arc<(Notify, Notify)> {
     let pause = Arc::new((Notify::new(), Notify::new()));
     *dispatch
@@ -103,7 +103,7 @@ async fn assert_stream_serves_next_rpc(
     ));
 }
 
-/// Starts `request`, pauses it right before hand-out admission, runs `interrupt`, and resumes.
+/// Starts `request`, pauses it right before it picks a stream, runs `interrupt`, and resumes.
 ///
 /// Returns the dispatch outcome and whether a Worker may have run the task.
 async fn interrupt_before_hand_out(
@@ -438,10 +438,8 @@ async fn a_refused_hand_out_keeps_a_concurrent_preference_for_the_same_worker_id
         task_id = next_task_id(&mut first_responses) => (first_stream, task_id),
         task_id = next_task_id(&mut second_responses) => (second_stream, task_id),
     };
-    complete_rpc(&dispatch, &serving, task_id.expect("the concurrent task")).await;
-    within_test_wait_limit("the concurrent outcome", single_outcome(concurrent)).await;
     let request = rpc_request(0, None);
-    wait_until("the answered RPC sets the preference", || {
+    wait_until("the enqueued RPC sets the preference", || {
         preferred_worker(&dispatch, &request).is_some()
     })
     .await;
@@ -456,6 +454,8 @@ async fn a_refused_hand_out_keeps_a_concurrent_preference_for_the_same_worker_id
         preferred_worker(&dispatch, &request).as_deref(),
         Some("worker-b")
     );
+    complete_rpc(&dispatch, &serving, task_id.expect("the concurrent task")).await;
+    within_test_wait_limit("the concurrent outcome", single_outcome(concurrent)).await;
 }
 
 /// An RPC declined with `reason` goes to another Worker; callers leaving afterwards do not stop it.

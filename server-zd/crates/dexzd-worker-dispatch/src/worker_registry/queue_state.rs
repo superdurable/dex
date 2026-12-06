@@ -490,6 +490,7 @@ mod tests {
             .collect();
         dispatch
             .pick_worker(
+                &mut dispatch.lock_registry(),
                 lease,
                 &TaskSearch {
                     task_type: &step_task_type(),
@@ -669,6 +670,7 @@ mod tests {
         assert!(has_pending_wakeup(&newer));
         let mut sticky = QueueLease::new(&dispatch, MatchingQueueKey::new(7, "", "Flow"), 3);
         let picked = dispatch.pick_worker(
+            &mut dispatch.lock_registry(),
             &mut sticky,
             &TaskSearch {
                 task_type: &step_task_type(),
@@ -698,7 +700,14 @@ mod tests {
             partition_search: None,
         };
         dispatch
-            .pick_worker(lease, &task, false, &HashSet::new(), &HashMap::new())
+            .pick_worker(
+                &mut dispatch.lock_registry(),
+                lease,
+                &task,
+                false,
+                &HashSet::new(),
+                &HashMap::new(),
+            )
             .worker
     }
 

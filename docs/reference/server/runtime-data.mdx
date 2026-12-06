@@ -742,15 +742,22 @@ output may have run it.
 
 When Worker dispatch fails, the call keeps its status code, such as
 **DEADLINE_EXCEEDED**, **UNAVAILABLE**, or **FAILED_PRECONDITION**. Its error
-detail then ends with one of two statements. "No Worker ran the RPC handler"
-means that no handler ran, so a retry with a new request ID is safe. "The
-outcome is unknown" means a Worker may have run the handler; retry with the
-same request ID, as [RPC request IDs](#rpc-request-ids) describes. Other
-failures make neither statement and can leave the outcome unknown, such as
-the transport deadline of the call, a client cancellation, or a commit
-failure after the Worker answered. Changed in 0.1.40: before, the server had
-no caller bound on the Worker wait. An RPC could reach a Worker after its
-caller had given up, so a retry with a new request ID could run it twice.
+detail then ends with one of two statements. The dispatch detail "no Worker
+ran the RPC handler" applies to this invocation. "The outcome is unknown"
+means a Worker may have run the handler for this invocation. Keep the same
+request ID when retrying the same logical call. An earlier attempt with that
+ID, such as one that timed out while its transaction was still committing,
+can still commit its reply after this invocation failed. A later same-ID
+retry, on any node, can then return that recorded reply, as
+[RPC request IDs](#rpc-request-ids) describes. A new request ID bypasses the
+record and can run the handler a second time. The transport deadline of the
+call, a client cancellation, or a commit failure after the Worker answered
+can also leave the outcome unknown. The error detail of each of these comes
+from its own path. For example, a commit that exceeds the server's
+processing budget says that the outcome is unknown. Changed in 0.1.40:
+before, the server had no caller bound on the Worker wait. An RPC could reach
+a Worker after its caller had given up, so a retry with a new request ID
+could run it twice.
 
 Each run can queue 64 RPCs per key and 256 RPCs in total. A call that needs
 several keys occupies one slot on each key and one slot in the run. It holds
