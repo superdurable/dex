@@ -29,8 +29,39 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"github.com/superdurable/dex/cli/internal/command"
 )
+
+func TestLocalStackStartsFlowWithAndWithoutConfig(t *testing.T) {
+	cfg := testConfig(t)
+	startTestDev(t, cfg)
+	dexAddress := net.JoinHostPort(cfg.BindAddress, strconv.Itoa(cfg.DexPort))
+	configFile := filepath.Join(t.TempDir(), "flow.json")
+	require.NoError(t, os.WriteFile(configFile, []byte(`{"stepDurability":"sync"}`), 0o600))
+
+	for _, testCase := range []struct {
+		name  string
+		flags []string
+	}{
+		{name: "without-config"},
+		{name: "with-config", flags: []string{"--config", "@" + configFile}},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			flowID := "start-" + testCase.name
+			args := []string{"flow", "start", flowID, "--flow-type", "OrderFlow", "--start-step-type", "StartOrder", "--yes", "--server", dexAddress}
+			cliOutput := &bytes.Buffer{}
+			cliErrors := &bytes.Buffer{}
+			cliApp := command.NewApp(bytes.NewReader(nil), cliOutput, cliErrors)
+			err := cliApp.Execute(t.Context(), append(args, testCase.flags...))
+			require.NoError(t, err, "stderr=%s", cliErrors.String())
+			var result map[string]string
+			require.NoError(t, json.Unmarshal(cliOutput.Bytes(), &result))
+			require.Equal(t, flowID, result["flowId"])
+			require.NotEmpty(t, result["runId"])
+		})
+	}
+}
 
 func TestLocalStackStartsAndReleasesPorts(t *testing.T) {
 	ports := freePorts(t, 2)
