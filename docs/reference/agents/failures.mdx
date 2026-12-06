@@ -285,8 +285,9 @@ as a Connector or MCP tool, because the source classifies its own errors. See
 
 ## What the model sees for outcome_unknown {#outcome-unknown-text}
 
-Changed in 0.6.18 in Python and TypeScript. The text depends on how the tool
-Step's last attempt ended:
+Changed in 0.6.18 in Python and TypeScript, and in 0.6.20 in Go for records
+with **tool_step_threw** already set. The text depends on how the tool Step's
+last attempt ended:
 
 | Last attempt | What the model sees |
 | --- | --- |
@@ -316,12 +317,13 @@ Catch such an error and throw `ToolExecutionError` or
 
 The record's **tool_step_threw** field tells the two apart, because both store
 an error: the thrown message, or Dex's text, such as "Worker disconnected during
-pull dispatch: Worker stream disconnected". The session sets it when the
-recovery error carries a Worker error type, such as `TypeError` or
+pull dispatch: Worker stream disconnected". Python and TypeScript sessions set it
+when the recovery error carries a Worker error type, such as `TypeError` or
 `builtins.RuntimeError`. Dex's own failure types, a **FLOW_ERROR_TYPE_** name or
 a time limit such as **StartToClose**, leave it false. The cases are in
-[`tool_step_failures.json`][tool-step-failures]. The Go core keeps the field
-when it rewrites a record but always shows the second text.
+[`tool_step_failures.json`][tool-step-failures]. The Go core preserves the field
+when it rewrites a record. All three cores show the first text when the field
+is true and the record has an error value, including an empty string.
 
 Before 0.6.18 the model saw the second text for a thrown error too. A tool
 that threw a definite answer, such as "already refunded", then read as a call

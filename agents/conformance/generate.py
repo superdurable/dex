@@ -2409,9 +2409,13 @@ def build_texts() -> dict[str, Any]:
                 final_record(ToolCallStatus.SUCCEEDED, 0, output=None),
                 final_record(ToolCallStatus.FAILED, 0, error="smtp down"),
                 final_record(ToolCallStatus.FAILED, 0, error=None),
+                final_record(ToolCallStatus.FAILED, 0, error=""),
                 final_record(ToolCallStatus.REJECTED, 0, rejection_message="not today"),
                 final_record(ToolCallStatus.REJECTED, 0, rejection_message=None),
+                final_record(ToolCallStatus.REJECTED, 0, rejection_message=""),
                 final_record(ToolCallStatus.OUTCOME_UNKNOWN, 0),
+                final_record(ToolCallStatus.OUTCOME_UNKNOWN, 0, error=""),
+                final_record(ToolCallStatus.OUTCOME_UNKNOWN, 0, error="", tool_step_threw=True),
                 *thrown_error_outcome_records(),
             ]
         ],
