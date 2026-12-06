@@ -14,7 +14,7 @@ import asyncio
 import logging
 import threading
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from types import TracebackType
 from typing import Any
 
@@ -51,6 +51,9 @@ _LOGGER = logging.getLogger(__name__)
 
 # Lifecycle states that a failed start or a stop may move to "stopping".
 _STARTUP_STATES = ("starting", "uploading", "running")
+
+# How long stop waits for the task stream channel to close before it fails.
+_PULL_CHANNEL_CLOSE_TIMEOUT_SECONDS = 30.0
 
 
 class _ShutdownAttempt:
@@ -133,6 +136,11 @@ class Worker:
         self._lifecycle = threading.Condition()
         self._state = "created"
         self._pull_loop: asyncio.AbstractEventLoop | None = None
+        # Set on the pull loop once its channel is closed; the loop ends after it.
+        self._pull_channel_closed: asyncio.Event | None = None
+        # The one in-flight or last channel close; only a failed one is replaced.
+        self._pull_channel_close: Future[None] | None = None
+        self._pull_channel_close_timeout_seconds = _PULL_CHANNEL_CLOSE_TIMEOUT_SECONDS
         self._shutdown_attempt = _ShutdownAttempt()
         # The in-flight startup RPC; Stop cancels it under the lifecycle lock.
         self._startup_rpc: grpc.Future[Any] | None = None
@@ -240,7 +248,12 @@ class Worker:
            stopped during startup". A request that already failed keeps its
            own error. When ``start`` fails, it releases its resources and still
            raises its original error; a cleanup error is logged, and a later
-           ``stop`` or ``close`` retries the cleanup.
+           ``stop`` or ``close`` retries the cleanup. ``start`` returns only
+           after the task stream channel is closed. When a permanent stream
+           rejection ends the Worker and the channel fails to close, ``start``
+           retries the close once. If that retry also fails, ``start`` waits
+           until a later ``stop`` or ``close`` closes the channel. It still
+           raises the rejection error.
 
         Raises:
             PullRegistrationError: A permanent stream rejection stops this Worker.
@@ -422,17 +435,78 @@ class Worker:
         asyncio.run(self._run_pull_loop())
 
     async def _run_pull_loop(self) -> None:
+        pull_channel_closed = asyncio.Event()
         # Publishing the loop under the lifecycle lock is the handoff with stop.
         with self._lifecycle:
             if self._state != "running":
                 return
             self._pull_loop = asyncio.get_running_loop()
+            self._pull_channel_closed = pull_channel_closed
+        # A cancelled loop, for example on SIGINT, ends without waiting for the close.
         try:
-            await self._pull.run()
+            await self._pull.run(defer_outbound_close_failure=True)
+        except Exception:
+            await self._wait_until_pull_channel_closed(pull_channel_closed)
+            raise
+        else:
+            await self._wait_until_pull_channel_closed(pull_channel_closed)
         finally:
             with self._lifecycle:
                 self._pull_loop = None
                 self._lifecycle.notify_all()
+
+    async def _wait_until_pull_channel_closed(
+        self, pull_channel_closed: asyncio.Event
+    ) -> None:
+        """Keep the pull loop running until its channel closes on this loop."""
+        if not self._pull.has_unclosed_outbound_channel:
+            return
+        closing: Future[None] | None = None
+        with self._lifecycle:
+            if self._state in _STARTUP_STATES:
+                # No stop will close the channel, so the loop retries once itself.
+                closing = self._submit_pull_channel_close_locked(
+                    asyncio.get_running_loop()
+                )
+        if closing is not None:
+            try:
+                await asyncio.wrap_future(closing)
+            except Exception:
+                _LOGGER.warning(
+                    "dex: close the Worker task channel after the pull loop ended",
+                    exc_info=True,
+                )
+        # A failed close waits here until a later stop or close retries it.
+        await pull_channel_closed.wait()
+
+    def _submit_pull_channel_close_locked(
+        self, pull_loop: asyncio.AbstractEventLoop
+    ) -> Future[None]:
+        """Return the in-flight pull channel close, or start one on the pull loop.
+
+        A new close starts only when none ran yet or the last one failed.
+
+        Returns:
+            The Future of the shared close; it completes on the pull loop.
+        """
+        closing = self._pull_channel_close
+        if closing is not None and (
+            not closing.done()
+            or (not closing.cancelled() and closing.exception() is None)
+        ):
+            return closing
+        closing = asyncio.run_coroutine_threadsafe(
+            self._close_pull_channel_on_pull_loop(), pull_loop
+        )
+        closing.add_done_callback(lambda _: self._notify_lifecycle())
+        self._pull_channel_close = closing
+        return closing
+
+    async def _close_pull_channel_on_pull_loop(self) -> None:
+        await self._pull.close_outbound_channel()
+        pull_channel_closed = self._pull_channel_closed
+        if pull_channel_closed is not None:
+            pull_channel_closed.set()
 
     def _call_startup_rpc(self, start_rpc: Callable[[], grpc.Future[Any]]) -> Any:
         """Start one startup RPC as a Future that Stop can cancel, then wait for it.
@@ -525,11 +599,21 @@ class Worker:
            its failure as the cause, and a later ``stop`` or ``close`` retries
            the cleanup. A stop that arrives before the pull loop starts keeps
            it from opening task streams and no longer waits up to 10 seconds
-           for it.
+           for it. ``stop`` returns only after the task stream channel is
+           closed. If the first close fails, ``stop`` retries it once; when the
+           retry succeeds, ``stop`` returns and ``start`` raises the first close
+           error. ``stop`` raises when the retry also fails, or raises
+           ``TimeoutError`` when the channel is not closed within 30 seconds.
+           A later ``stop`` or ``close`` then waits for a close that is still
+           running, or retries a failed one.
 
         Raises:
             RuntimeError: If called on the pull Worker's ``start`` thread, or
                 if a concurrent shutdown that this call waited for failed.
+            TimeoutError: The task stream channel did not close within 30
+                seconds; call ``stop`` or ``close`` again to keep waiting.
+            Exception: A cleanup step, such as the task stream channel close,
+                failed; call ``stop`` or ``close`` again to retry it.
         """
         attempt = _ShutdownAttempt()
         failure: BaseException | None = None
@@ -608,6 +692,32 @@ class Worker:
             )
         if should_read_result:
             drained.result()
+        self._close_pull_channel(pull_loop)
+
+    def _close_pull_channel(self, pull_loop: asyncio.AbstractEventLoop) -> None:
+        """Close the pull channel on its own loop and wait a bounded time for it.
+
+        Raises:
+            TimeoutError: The close is still running; a later stop waits for it again.
+            Exception: The close failed; a later stop retries it.
+        """
+        timeout = self._pull_channel_close_timeout_seconds
+        with self._lifecycle:
+            if self._pull_loop is not pull_loop:
+                # The loop ends only after its channel closed, or when interrupted.
+                return
+            closing = self._submit_pull_channel_close_locked(pull_loop)
+            if not self._lifecycle.wait_for(
+                lambda: closing.done() or self._pull_loop is not pull_loop, timeout
+            ):
+                raise TimeoutError(
+                    f"Worker task stream channel did not close within {timeout} seconds"
+                )
+            should_read_result = closing.done() and (
+                not closing.cancelled() or self._pull_loop is pull_loop
+            )
+        if should_read_result:
+            closing.result()
 
     def _notify_lifecycle(self) -> None:
         with self._lifecycle:
@@ -625,11 +735,17 @@ class Worker:
 
         .. versionchanged:: 1.45.19
            If cleanup fails, ``close`` raises and leaves the Worker open, so a
-           later ``stop`` or ``close`` retries the cleanup.
+           later ``stop`` or ``close`` retries the cleanup. ``close`` returns
+           only after the task stream channel is closed. Channel close failures
+           and the 30-second close timeout follow the same rules as ``stop``.
 
         Raises:
             RuntimeError: If called on the pull Worker's ``start`` thread, or
                 if a concurrent shutdown that this call waited for failed.
+            TimeoutError: The task stream channel did not close within 30
+                seconds; call ``stop`` or ``close`` again to keep waiting.
+            Exception: A cleanup step, such as the task stream channel close,
+                failed; call ``stop`` or ``close`` again to retry it.
         """
         self.stop()
         with self._lifecycle:
