@@ -206,7 +206,7 @@ limits:
   maxFlowIdBytes: 1000
   maxChildFlowResultBytes: 16777216
 attributeStore:
-  # Empty disables Attribute synchronization. Keys match the Go Dex Server; only type postgres is supported:
+  # Empty disables Attribute synchronization. Only type postgres is supported.
   #   orders:
   #     type: postgres
   #     dsn: ""                       # empty reads DEX_ZD_ATTRIBUTE_STORE_DSN_ORDERS
