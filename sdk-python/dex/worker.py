@@ -113,6 +113,7 @@ class Worker:
         app_worker_id = resolve_app_worker_id(registry, self.options.pull)
         self._lock = threading.Lock()
         self._state = "created"
+        self._shutdown_completed = threading.Event()
         self._flow_channel = sync_channel(
             self.options.server_address,
             self.options.credential,
@@ -344,15 +345,19 @@ class Worker:
             self._state = "starting"
         try:
             self._negotiate_and_sync_attribute_indexes()
-        except Exception as failure:
+        except BaseException as failure:
             with self._lock:
-                is_stopped_by_caller = self._state != "starting"
-                if not is_stopped_by_caller:
-                    self._state = "stopped"
-            if is_stopped_by_caller:
-                raise RuntimeError("Worker stopped during startup") from failure
-            self._flow_channel.close()
-            self._executor.shutdown(wait=True, cancel_futures=True)
+                owns_shutdown = self._state == "starting"
+                if owns_shutdown:
+                    self._state = "stopping"
+            if not owns_shutdown:
+                if isinstance(failure, Exception):
+                    raise RuntimeError("Worker stopped during startup") from failure
+                raise
+            try:
+                self._release_resources()
+            finally:
+                self._finish_shutdown()
             raise
         with self._lock:
             if self._state != "starting":
@@ -431,6 +436,8 @@ class Worker:
         .. versionchanged:: 1.45.19
            A stop while ``start`` negotiates the Server protocol or synchronizes
            Attribute indexes ends those requests and no longer waits for them.
+           A ``stop`` or ``close`` that arrives while another shutdown is in
+           progress waits for that shutdown to finish instead of repeating it.
 
         Raises:
             RuntimeError: If called on the pull Worker's ``start`` thread.
@@ -442,18 +449,33 @@ class Worker:
                 raise RuntimeError(
                     "pull Worker.stop() must be called from another thread"
                 )
+            owns_shutdown = self._state != "stopping"
             was_created = self._state in ("created", "starting", "uploading")
-            self._state = "stopping"
-        self._pull.registration.record_stopping()
-        if not was_created:
-            self._pull.stop_threadsafe()
+            if owns_shutdown:
+                self._state = "stopping"
+        if not owns_shutdown:
+            # The first stop, or a failed start, owns cleanup; later calls wait for it.
+            self._shutdown_completed.wait()
+            return
+        try:
+            self._pull.registration.record_stopping()
+            if not was_created:
+                self._pull.stop_threadsafe()
+            self._release_resources()
+        finally:
+            self._finish_shutdown()
+
+    def _release_resources(self) -> None:
         self._flow_channel.close()
         self._executor.shutdown(wait=True, cancel_futures=True)
         if self._credential_runner is not None:
             self._credential_runner.close()
+
+    def _finish_shutdown(self) -> None:
         with self._lock:
             if self._state != "closed":
                 self._state = "stopped"
+        self._shutdown_completed.set()
 
     def close(self) -> None:
         """Stop the Worker and permanently mark it closed.

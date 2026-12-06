@@ -272,7 +272,100 @@ def test_worker_sync_failure_prevents_polling() -> None:
 def test_worker_stop_during_startup_rpc_cancels_start(rpc_name: str) -> None:
     service = SyncService(delayed_rpc=rpc_name)
     flow_server, flow_port = _start_flow_server(service)
-    worker = Worker(
+    try:
+        worker = _sync_worker(flow_port)
+        failures: list[BaseException] = []
+        start_thread = _start_worker_thread(worker, failures)
+        stop_thread = threading.Thread(target=worker.stop)
+        try:
+            assert service.rpc_started.wait(timeout=5)
+            stop_thread.start()
+            stop_thread.join(timeout=3)
+            assert not stop_thread.is_alive(), f"stop waited for the stalled {rpc_name}"
+            start_thread.join(timeout=3)
+            assert not start_thread.is_alive(), "start did not return after stop"
+            assert len(failures) == 1
+            assert isinstance(failures[0], RuntimeError)
+            assert "stopped during startup" in str(failures[0])
+            assert service.poll_calls == []
+        finally:
+            service.release_rpc.set()
+            _join_started_threads(stop_thread, start_thread)
+            worker.close()
+    finally:
+        flow_server.stop(grace=None).wait(timeout=5)
+
+
+@pytest.mark.parametrize("second_shutdown", ["stop", "close"])
+def test_worker_concurrent_shutdown_during_startup_waits_for_the_first(
+    second_shutdown: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = SyncService(delayed_rpc="GetServerInfo")
+    flow_server, flow_port = _start_flow_server(service)
+    try:
+        worker = _sync_worker(flow_port)
+        first_in_cleanup = threading.Event()
+        release_cleanup = threading.Event()
+        shutdown_executor = worker._executor.shutdown
+
+        def hold_first_cleanup(
+            wait: bool = True, *, cancel_futures: bool = False
+        ) -> None:
+            first_in_cleanup.set()
+            release_cleanup.wait(timeout=10)
+            shutdown_executor(wait=wait, cancel_futures=cancel_futures)
+
+        monkeypatch.setattr(worker._executor, "shutdown", hold_first_cleanup)
+        failures: list[BaseException] = []
+        start_thread = _start_worker_thread(worker, failures)
+        first = threading.Thread(target=worker.stop)
+        second = threading.Thread(target=getattr(worker, second_shutdown))
+        try:
+            assert service.rpc_started.wait(timeout=5)
+            first.start()
+            assert first_in_cleanup.wait(timeout=5)
+            second.start()
+            second.join(timeout=0.2)
+            assert second.is_alive(), "the second call waits for the first cleanup"
+            release_cleanup.set()
+            first.join(timeout=3)
+            second.join(timeout=3)
+            assert not first.is_alive() and not second.is_alive()
+            start_thread.join(timeout=3)
+            assert not start_thread.is_alive()
+            assert len(failures) == 1
+            assert "stopped during startup" in str(failures[0])
+            expected_state = "closed" if second_shutdown == "close" else "stopped"
+            assert worker._state == expected_state
+        finally:
+            release_cleanup.set()
+            service.release_rpc.set()
+            _join_started_threads(first, second, start_thread)
+            worker.close()
+    finally:
+        flow_server.stop(grace=None).wait(timeout=5)
+
+
+def test_worker_interrupted_startup_releases_resources(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = _sync_worker(1)
+
+    def interrupt(*_args: Any, **_kwargs: Any) -> pb.ServerInfo:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(worker._flow_service, "GetServerInfo", interrupt)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            worker.start()
+        assert worker._state == "stopped"
+        assert worker._executor._shutdown
+    finally:
+        worker.close()
+
+
+def _sync_worker(flow_port: int) -> Worker:
+    return Worker(
         Registry((IndexedFlow(),)),
         MemoryBlobCache(),
         WorkerOptions(
@@ -280,34 +373,26 @@ def test_worker_stop_during_startup_rpc_cancels_start(rpc_name: str) -> None:
             server_address=f"127.0.0.1:{flow_port}",
         ),
     )
-    failures: list[BaseException] = []
 
+
+def _start_worker_thread(
+    worker: Worker, failures: list[BaseException]
+) -> threading.Thread:
     def run_worker() -> None:
         try:
             worker.start()
         except BaseException as failure:
             failures.append(failure)
 
-    start_thread = threading.Thread(target=run_worker)
-    stop_thread = threading.Thread(target=worker.stop)
-    start_thread.start()
-    try:
-        assert service.rpc_started.wait(timeout=5)
-        stop_thread.start()
-        stop_thread.join(timeout=3)
-        assert not stop_thread.is_alive(), f"stop waited for the stalled {rpc_name}"
-        start_thread.join(timeout=3)
-        assert not start_thread.is_alive(), "start did not return after stop"
-        assert len(failures) == 1
-        assert isinstance(failures[0], RuntimeError)
-        assert "stopped during startup" in str(failures[0])
-        assert service.poll_calls == []
-    finally:
-        service.release_rpc.set()
-        stop_thread.join(timeout=15)
-        start_thread.join(timeout=15)
-        worker.close()
-        flow_server.stop(grace=None).wait(timeout=5)
+    thread = threading.Thread(target=run_worker)
+    thread.start()
+    return thread
+
+
+def _join_started_threads(*threads: threading.Thread) -> None:
+    for thread in threads:
+        if thread.ident is not None:
+            thread.join(timeout=15)
 
 
 @pytest.mark.parametrize(
