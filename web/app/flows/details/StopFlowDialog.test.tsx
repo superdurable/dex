@@ -10,6 +10,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { supportsCompleteStopTypes } from '@/lib/serverInfo';
 import type { FlowSummary } from '@/lib/types';
 import { StopFlowDialog } from './StopFlowDialog';
 
@@ -30,13 +31,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderDialog() {
+function renderDialog(serverProtocolVersion = 7) {
   const onStopped = vi.fn();
-  render(<StopFlowDialog open summary={summary} onClose={() => {}} onStopped={onStopped} />);
+  render(<StopFlowDialog open summary={summary} supportsCompleteStopTypes={supportsCompleteStopTypes(serverProtocolVersion)}
+    onClose={() => {}} onStopped={onStopped} />);
   return { onStopped, stopTypeSelect: screen.getByRole('combobox') };
 }
 
 describe('StopFlowDialog', () => {
+  it.each([0, 6, 7, 8])('offers compatible stop types at protocol %i', (serverProtocolVersion) => {
+    renderDialog(serverProtocolVersion);
+
+    const expectedStopTypes = ['Cancel', 'Terminate', 'Fail'];
+    if (serverProtocolVersion >= 7) expectedStopTypes.push('Graceful complete', 'Force complete');
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(expectedStopTypes);
+  });
+
   it('defaults to cancel and shows the output field only for the complete types', () => {
     const { stopTypeSelect } = renderDialog();
 
@@ -148,5 +158,5 @@ function okResponse(): Response {
 }
 
 function dialogAt(open: boolean, onClose: () => void = () => {}) {
-  return <StopFlowDialog open={open} summary={summary} onClose={onClose} onStopped={() => {}} />;
+  return <StopFlowDialog open={open} summary={summary} supportsCompleteStopTypes onClose={onClose} onStopped={() => {}} />;
 }

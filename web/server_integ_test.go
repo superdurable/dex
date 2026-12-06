@@ -46,6 +46,7 @@ type flowService struct {
 	loadBlobsError     error
 	streamRequests     chan *dexpb.ReadStreamRequest
 	stopRequests       chan *dexpb.StopFlowRequest
+	protocolVersion    uint32
 	timeTravelRequests chan *dexpb.ResetFlowRequest
 	publishRequests    chan *dexpb.PublishToChannelRequest
 	setRequests        chan *dexpb.SetAttributesRequest
@@ -876,7 +877,8 @@ func TestWebServerStopsFlow(t *testing.T) {
 
 func TestWebServerCompletesFlowWithStopOutput(t *testing.T) {
 	service := &flowService{
-		stopRequests: make(chan *dexpb.StopFlowRequest, 2),
+		stopRequests:    make(chan *dexpb.StopFlowRequest, 2),
+		protocolVersion: 7,
 	}
 	harness := newHarness(t, service)
 
@@ -927,6 +929,33 @@ func TestWebServerCompletesFlowWithStopOutput(t *testing.T) {
 				t.Fatalf("status = %d", response.StatusCode)
 			}
 		})
+	}
+}
+
+func TestWebServerRejectsCompleteStopsBeforeProtocol7(t *testing.T) {
+	service := &flowService{
+		stopRequests:    make(chan *dexpb.StopFlowRequest, 2),
+		protocolVersion: 6,
+	}
+	harness := newHarness(t, service)
+	for _, body := range []string{
+		`{"flowId":"checkout-1","stopType":4}`,
+		`{"flowId":"checkout-1","stopType":5}`,
+	} {
+		response := postJSON(t, harness.http.URL+"/api/flows/stop", body)
+		var result struct {
+			Code  string `json:"code"`
+			Error string `json:"error"`
+		}
+		decodeResponse(t, response, &result)
+		response.Body.Close()
+		if response.StatusCode != http.StatusBadRequest || result.Code != "SERVER_PROTOCOL_UNSUPPORTED" ||
+			!strings.Contains(result.Error, "requires protocol 7 (server-zd 0.1.34 or later)") {
+			t.Fatalf("%s: status = %d, response = %+v", body, response.StatusCode, result)
+		}
+	}
+	if len(service.stopRequests) != 0 {
+		t.Fatal("a complete stop reached a protocol 6 server")
 	}
 }
 
@@ -1018,6 +1047,13 @@ func (s *flowService) WaitForHistoryEvent(
 	<-ctx.Done()
 	close(s.waitCanceled)
 	return nil, ctx.Err()
+}
+
+func (s *flowService) GetServerInfo(_ context.Context, _ *emptypb.Empty) (*dexpb.ServerInfo, error) {
+	if s.protocolVersion == 0 {
+		return nil, status.Error(codes.Unimplemented, "GetServerInfo is not supported")
+	}
+	return &dexpb.ServerInfo{CurrentProtocolVersion: s.protocolVersion}, nil
 }
 
 func (s *flowService) StopFlow(

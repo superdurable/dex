@@ -28,6 +28,8 @@ const serverProtocolCacheTTL = 60 * time.Second
 // runHistoryForkProtocolVersion is the first server protocol with CloneForkFlow, EVENT_ID resets, and SubFlow reset policies.
 const runHistoryForkProtocolVersion = 6
 
+const completeStopProtocolVersion = 7
+
 // ServerEngineResolver reports the engine behind the FlowService and caches the first definitive answer.
 // It also reports the server's current protocol version, which it refreshes in the background after serverProtocolCacheTTL.
 type ServerEngineResolver struct {

@@ -37,11 +37,13 @@ function stopOutputError(text: string): string {
 export function StopFlowDialog({
   open,
   summary,
+  supportsCompleteStopTypes,
   onClose,
   onStopped,
 }: {
   open: boolean;
   summary: FlowSummary;
+  supportsCompleteStopTypes: boolean;
   onClose: () => void;
   onStopped: () => void;
 }) {
@@ -60,7 +62,8 @@ export function StopFlowDialog({
       setError('');
     }
   }
-  const selected = stopTypes.find((item) => item.value === stopType) || stopTypes[0];
+  const offeredStopTypes = supportsCompleteStopTypes ? stopTypes : stopTypes.filter((item) => !item.completes);
+  const selected = offeredStopTypes.find((item) => item.value === stopType) ?? offeredStopTypes[0];
   const reasonRequired = selected.needsReason;
   const outputError = selected.completes ? stopOutputError(output) : '';
   const canSubmit = !submitting && (!reasonRequired || reason.trim() !== '') && outputError === '';
@@ -86,7 +89,7 @@ export function StopFlowDialog({
         body: JSON.stringify({
           flowId: summary.flowId,
           runId: summary.runId,
-          stopType,
+          stopType: selected.value,
           reason: encodedReason,
           ...outputFields,
         }),
@@ -111,8 +114,8 @@ export function StopFlowDialog({
         <p>Stop ends the current run. The stop type decides how it ends.</p>
         <label>
           Stop type
-          <select value={stopType} onChange={(event) => setStopType(Number(event.target.value))}>
-            {stopTypes.map((item) => (
+          <select value={selected.value} onChange={(event) => setStopType(Number(event.target.value))}>
+            {offeredStopTypes.map((item) => (
               <option value={item.value} key={item.value}>{item.label}</option>
             ))}
           </select>

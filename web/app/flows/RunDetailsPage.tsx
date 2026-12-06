@@ -27,7 +27,7 @@ import { isTransientGatewayResponse, readResponseJSON } from '@/lib/http';
 import { buildSelectedTimelineRelations } from '@/lib/timeline';
 import { positiveRunAttempt, RUN_ATTEMPT_SEARCH_PARAM } from '@/lib/timeTravel';
 import { cloneForkSourceOf, type CloneForkSource } from '@/lib/cloneFork';
-import { supportsRunHistoryForks } from '@/lib/serverInfo';
+import { supportsCompleteStopTypes, supportsRunHistoryForks } from '@/lib/serverInfo';
 import { VALUE_BLOB_UNAVAILABLE } from '@/lib/unavailable';
 import type {
   FlowHistoryEvent,
@@ -391,8 +391,10 @@ export function RunDetailsPage({
   const [deletingChannelMessage, setDeletingChannelMessage] = useState('');
   const [error, setError] = useState('');
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const [timeTravelOpen, setTimeTravelOpen] = useState(false);
-  const [timeTravelEvent, setTimeTravelEvent] = useState<FlowHistoryEvent | null>(null);
+  const [timeTravelDialog, setTimeTravelDialog] = useState<{
+    runIdentity: string;
+    initialEvent: FlowHistoryEvent | null;
+  } | null>(null);
   const [cloneForkOpen, setCloneForkOpen] = useState(false);
   const [cloneForkEvent, setCloneForkEvent] = useState<FlowHistoryEvent | null>(null);
   const [stopOpen, setStopOpen] = useState(false);
@@ -655,6 +657,9 @@ export function RunDetailsPage({
   }, [flowId, needsCurrentRun, runId, summaryStatusCode]);
 
   const runIdentity = runIdentityOf(flowId, runId, summary?.runAttempt);
+  if (timeTravelDialog !== null && timeTravelDialog.runIdentity !== runIdentity) {
+    setTimeTravelDialog(null);
+  }
   useLayoutEffect(() => {
     currentRunIdentity.current = runIdentity;
   }, [runIdentity]);
@@ -1033,8 +1038,9 @@ export function RunDetailsPage({
 
   const openTimeTravel = useCallback((event: FlowHistoryEvent | null) => {
     const open = () => {
-      setTimeTravelEvent(event);
-      setTimeTravelOpen(true);
+      if (currentRunIdentity.current === runIdentity) {
+        setTimeTravelDialog({ runIdentity, initialEvent: event });
+      }
     };
     const refresh = refreshProtocolBeforeDialog();
     if (!refresh) {
@@ -1045,11 +1051,10 @@ export function RunDetailsPage({
     void refresh.then((read) => {
       if (read.isLatest()) open();
     });
-  }, [refreshProtocolBeforeDialog]);
+  }, [refreshProtocolBeforeDialog, runIdentity]);
 
   const closeTimeTravel = useCallback(() => {
-    setTimeTravelOpen(false);
-    setTimeTravelEvent(null);
+    setTimeTravelDialog(null);
   }, []);
 
   const openCloneFork = useCallback((event: FlowHistoryEvent | null) => {
@@ -1504,13 +1509,13 @@ export function RunDetailsPage({
         )}
       </div>
 
-      {summary && (
+      {summary && timeTravelDialog !== null && (
         <TimeTravelDialog
-          key={timeTravelEvent?.eventId ?? 'manual'}
-          open={timeTravelOpen}
+          key={timeTravelDialog.initialEvent?.eventId ?? 'manual'}
+          open
           summary={summary}
           events={historyWithFlowStart}
-          initialEvent={timeTravelEvent}
+          initialEvent={timeTravelDialog.initialEvent}
           runAttempt={isViewingEarlierRunAttempt ? displayedRunAttempt : 0}
           timezone={timezone}
           supportsRunHistoryForks={hasRunHistoryForks}
@@ -1539,6 +1544,7 @@ export function RunDetailsPage({
         <StopFlowDialog
           open={stopOpen}
           summary={summary}
+          supportsCompleteStopTypes={supportsCompleteStopTypes(webCatalog?.serverProtocolVersion ?? 0)}
           onClose={() => setStopOpen(false)}
           onStopped={() => void refresh()}
         />
