@@ -367,6 +367,53 @@ async fn a_stale_result_whose_cleanup_reads_fail_until_shutdown_is_cleaned_after
     second.shutdown().await;
 }
 
+/// Shutdown stops a cleanup retry blocked in a batch delete; the kept ledger recovers it.
+#[tokio::test(start_paused = true)]
+async fn shutdown_stops_a_cleanup_retry_blocked_in_object_deletion() {
+    let delete_delay = Duration::from_secs(3600);
+    let (durable, fault) = SwitchableFault::install_actions(
+        "",
+        vec![(
+            ObjectStoreOperation::Delete,
+            FaultAction::Delay(delete_delay),
+        )],
+    );
+    let first = EffectHarness::with_config(durable, EffectsConfig::default());
+    let run_id = complete_with_hard_delete(&first, true, usize::MAX).await;
+    fault.set_enabled(true);
+    first
+        .flow_effect_operations
+        .flow_state_reader_failures
+        .store(0, Ordering::SeqCst);
+    tokio::time::advance(first.effect_context().config.retry_initial_backoff).await;
+    first.settle().await;
+    assert_eq!(run_object_keys(&first, "order-1", run_id).await.len(), 1);
+    assert_eq!(
+        pending_upload_count(&first),
+        1,
+        "the retry waits in its delete"
+    );
+    let durable = first.durable.clone();
+    let shutdown_started = tokio::time::Instant::now();
+    first.shutdown().await;
+    assert!(
+        shutdown_started.elapsed() < delete_delay,
+        "shutdown does not wait for the pending delete"
+    );
+
+    fault.set_enabled(false);
+    let second = EffectHarness::with_config(durable, EffectsConfig::default());
+    assert_eq!(
+        pending_upload_count(&second),
+        1,
+        "the ledger kept the batch"
+    );
+    second.rebuild_all_partitions().await;
+    assert!(run_object_keys(&second, "order-1", run_id).await.is_empty());
+    assert_eq!(pending_upload_count(&second), 0);
+    second.shutdown().await;
+}
+
 /// A result proposed again after an unknown commit is ignored, yet its first commit keeps the
 /// uploaded object.
 #[tokio::test(start_paused = true)]

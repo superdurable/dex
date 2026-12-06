@@ -649,7 +649,7 @@ pub(crate) async fn finish_step_result_uploads(
     }
     let result_uploads = Arc::new(result_uploads);
     match finish_committed_uploads(context, flow, run, &result_uploads).await {
-        Ok(()) => {}
+        Ok(()) | Err(EffectError::Stopped) => {}
         Err(error) if error.is_retryable() => {
             log_unfinished_uploads(run, &error);
             let context = Arc::clone(context);
@@ -674,7 +674,7 @@ async fn retry_committed_uploads(
     let mut backoff = context.retry_backoff();
     while backoff.wait(&context.shutdown).await {
         match finish_committed_uploads(context, flow, run, result_uploads).await {
-            Ok(()) => return,
+            Ok(()) | Err(EffectError::Stopped) => return,
             Err(error) => {
                 log_unfinished_uploads(run, &error);
                 if !error.is_retryable() {
@@ -693,19 +693,39 @@ async fn finish_committed_uploads(
     run: RunLocation,
     result_uploads: &Arc<StepResultUploads>,
 ) -> Result<(), EffectError> {
+    let finished = delete_unreferenced_uploads(context, flow, run, result_uploads);
+    // Prefer cancellation for reproducible simulation. Interrupted deletes leave ledger records
+    // for the next start.
+    tokio::select! {
+        biased;
+        () = context.shutdown.cancelled() => Err(EffectError::Stopped),
+        finished = finished => finished,
+    }
+}
+
+async fn delete_unreferenced_uploads(
+    context: &Arc<EffectContext>,
+    flow: &FlowAddress,
+    run: RunLocation,
+    result_uploads: &Arc<StepResultUploads>,
+) -> Result<(), EffectError> {
     let read_slot = Arc::clone(&context.blocking_read_slots)
         .acquire_owned()
         .await
         .expect("the blocking read slots are never closed");
-    let reader = context
-        .flow_effect_operations
-        .flow_state_reader(flow, false)?;
+    let operations = Arc::clone(&context.flow_effect_operations);
+    let shutdown = context.shutdown.clone();
+    let read_flow = flow.clone();
     let read_uploads = Arc::clone(result_uploads);
     let read = context
         .config
         .blocking_work
         .run_tracked(&context.tracker, move || {
             let _read_slot = read_slot;
+            if shutdown.is_cancelled() {
+                return Err(EffectError::Stopped);
+            }
+            let reader = operations.flow_state_reader(&read_flow, false)?;
             unreferenced_upload_keys(reader.as_ref(), run, &read_uploads)
         });
     let unreferenced_keys = match read.await {
