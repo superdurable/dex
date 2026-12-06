@@ -242,6 +242,7 @@ async fn reserve_in_queue(
             return QueueReservation::ServerClosing;
         }
         let picked = dispatch.pick_worker(
+            &mut dispatch.lock_registry(),
             &mut queue_lease,
             task,
             is_sticky,

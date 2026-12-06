@@ -13,12 +13,12 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use dexzd_api::CLIENT_DEADLINE_ANSWER_MARGIN;
+use dexzd_api::{CLIENT_DEADLINE_ANSWER_MARGIN, CLIENT_DEADLINE_TRANSPORT_MARGIN};
 use tokio::time::Instant;
 use tonic::codegen::{Service, http};
 
 /// How long before the client's deadline the server answers, so it wins tonic's own timer.
-const DEADLINE_MARGIN: Duration = Duration::from_millis(100);
+const DEADLINE_MARGIN: Duration = CLIENT_DEADLINE_TRANSPORT_MARGIN;
 // Wait RPCs answer with their own timeout status before this fallback fires.
 const _: () = assert!(DEADLINE_MARGIN.as_nanos() < CLIENT_DEADLINE_ANSWER_MARGIN.as_nanos());
 

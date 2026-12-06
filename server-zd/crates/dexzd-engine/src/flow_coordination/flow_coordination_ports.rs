@@ -26,6 +26,7 @@ use dexzd_protocol::dex::{
     WorkerErrorResponse,
 };
 use dexzd_protocol::dexzd::v1::{HardDeleteObjectReference, HistorySegmentRecord, LogPosition};
+use dexzd_worker_dispatch::{DispatchCallerGate, DispatchHandOutRecord};
 use futures::future::BoxFuture;
 use tokio::time::Instant;
 
@@ -71,6 +72,12 @@ pub struct WorkerRpcInvocation {
     pub request: InvokeWorkerRpcRequest,
     /// The call fails with [`RpcInvokeError::DeadlineExceeded`] after this instant.
     pub deadline: Instant,
+    /// The first caller's transport cutoff, on the Tokio clock; hand-out admission refuses from then on.
+    pub caller_hand_out_by: Option<Instant>,
+    /// Closed once every caller left; hand-out admission refuses once it is closed.
+    pub caller_gate: Option<DispatchCallerGate>,
+    /// The caller's record of hand-outs; the invoker writes it at each enqueue for a Worker.
+    pub hand_out_record: DispatchHandOutRecord,
 }
 
 /// A Worker's successful RPC response.
@@ -114,11 +121,24 @@ pub enum RpcInvokeError {
     /// The deadline passed.
     #[error("worker RPC deadline exceeded")]
     DeadlineExceeded,
+    /// The caller's hand-out deadline passed while the RPC waited for a Worker.
+    #[error("the caller deadline passed while the RPC waited for a Worker")]
+    CallerDeadlineExceeded,
+    /// Every caller left while the RPC waited for a Worker.
+    #[error("every caller left while the RPC waited for a Worker")]
+    CallersLeft,
 }
 
 /// Calls RPC handlers on Workers. The Worker dispatch layer implements it.
+///
+/// Hand-out admission, the last check before each enqueue, refuses after the gate closes
+/// or the cutoff.
+///
+/// The same enqueue records the hand-out in `hand_out_record`; only an explicit decline revokes it.
 pub trait RpcWorkerInvoker: Send + Sync + 'static {
     /// Sends `invocation` to a Worker and waits for its response or the deadline.
+    ///
+    /// Once the returned future is dropped, the request goes to no further Worker.
     ///
     /// Returns the response, or [`RpcInvokeError`] when no Worker produced one.
     fn invoke_worker_rpc(

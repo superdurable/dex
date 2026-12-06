@@ -23,12 +23,23 @@ const TENANT_ID: u64 = 7;
 /// Each stream serves its sticky queue and all of these, as a reserved-slot SDK registers.
 const FLOW_TYPES: [&str; 6] = ["Audit", "Billing", "Flow", "Report", "Search", "Shipping"];
 
-type WorkerResponses = mpsc::UnboundedReceiver<Result<PollWorkerTaskResponse, Status>>;
+type WorkerResponses = mpsc::UnboundedReceiver<WorkerStreamOutput>;
+
+mod caller_gate_tests;
 
 /// Registers one idle reserved-slot stream the way a Worker registration does.
 fn connect_stream(
     dispatch: &WorkerDispatch,
     app_worker_id: &str,
+) -> (Arc<WorkerStream>, WorkerResponses) {
+    connect_stream_with_slot(dispatch, app_worker_id, StreamSlot::ReservedStepAndRpc)
+}
+
+/// Registers one idle stream of `slot` serving every test Flow type.
+fn connect_stream_with_slot(
+    dispatch: &WorkerDispatch,
+    app_worker_id: &str,
+    slot: StreamSlot,
 ) -> (Arc<WorkerStream>, WorkerResponses) {
     let (output, responses) = mpsc::unbounded_channel();
     let (close, _) = watch::channel(false);
@@ -48,7 +59,7 @@ fn connect_stream(
             .map(|flow_type| (*flow_type).to_owned())
             .collect(),
         app_worker_id: app_worker_id.to_owned(),
-        slot: StreamSlot::ReservedStepAndRpc,
+        slot,
         output,
         close,
         state: Mutex::new(WorkerState {
@@ -86,17 +97,20 @@ fn rpc_request(index: usize, sticky_app_worker_id: Option<String>) -> DispatchRe
         flow_type: flow_type.to_owned(),
         task_queue: String::new(),
         sticky_app_worker_id,
-        payload: DispatchTaskPayload::Rpc(InvokeWorkerRpcRequest {
+        payload: Arc::new(DispatchTaskPayload::Rpc(InvokeWorkerRpcRequest {
             flow_type: flow_type.to_owned(),
             rpc_name: "getStatus".to_owned(),
             ..Default::default()
-        }),
+        })),
         deadline: SystemTime::now() + Duration::from_secs(30),
         sticky_wait: Some(Duration::from_secs(5)),
         dispatch_wait: Some(Duration::from_secs(20)),
         partition: Some(PartitionId(
             u16::try_from(index % 8).expect("small partition"),
         )),
+        caller_hand_out_by: None,
+        caller_gate: None,
+        hand_out_record: None,
     }
 }
 
@@ -106,7 +120,7 @@ fn rpc_request(index: usize, sticky_app_worker_id: Option<String>) -> DispatchRe
 /// stream error status, which these tests never expect.
 async fn next_task_id(responses: &mut WorkerResponses) -> Option<String> {
     loop {
-        let response = match responses.recv().await? {
+        let response = match responses.recv().await?.into_response() {
             Ok(response) => response,
             Err(status) => panic!("the Worker stream failed: {status:?}"),
         };

@@ -135,17 +135,29 @@ pub trait FlowOperations: Send + Sync + 'static {
 
     /// Invokes a Flow RPC on a Worker.
     ///
-    /// The lock wait bounds only lock acquisition. `caller_answer_by`, the first caller's answer
-    /// time, also ends a contended lock wait. Once a locked RPC has queued for a lock, it reaches a
-    /// Worker only while a caller remains and before `caller_answer_by`; otherwise it fails with
-    /// `ABORTED`. A locked RPC that took free locks runs as without this bound. `None` sets no caller
-    /// deadline. A same-ID joiner never resets the bound. A dispatched RPC runs under its Worker
+    /// Two caller bounds apply before a Worker receives the RPC; `None` sets no bound.
+    ///
+    /// Lock wait: `caller_answer_by`, the first caller's answer time, also ends a contended lock
+    /// wait. Once a locked RPC has queued for a lock, it continues to dispatch only while a
+    /// caller remains and before `caller_answer_by`; otherwise it fails with `ABORTED`. A locked
+    /// RPC that took free locks waits as without this bound.
+    ///
+    /// Dispatch wait: any RPC, with or without locks, is handed to a Worker only before
+    /// `caller_hand_out_by`, the first caller's transport cutoff, and while a caller remains.
+    /// Otherwise the wait for a Worker fails with `DEADLINE_EXCEEDED`, or with `UNAVAILABLE` once
+    /// every caller left, and no Worker received the RPC. The server enqueues the task frame on
+    /// the Worker's stream before the cutoff; the network may deliver it later.
+    ///
+    /// A same-ID joiner never resets either bound. A same-ID caller that arrives after every
+    /// caller left waits for that call to end. It gets that call's result when a Worker received
+    /// the RPC, and otherwise starts the RPC again. A dispatched RPC runs under its Worker
     /// timeout.
     async fn invoke_rpc(
         &self,
         tenant_id: TenantId,
         request: InvokeRpcRequest,
         caller_answer_by: Option<Instant>,
+        caller_hand_out_by: Option<Instant>,
     ) -> Result<InvokeRpcResponse, FlowOperationError>;
 
     /// Fires a pending timer early.

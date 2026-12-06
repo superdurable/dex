@@ -31,7 +31,9 @@ pub use authentication::{
     AuthenticatedService, AuthenticationSetupError, CredentialAuthenticatorConfig,
     EndpointUrlError, JwtAuthenticatorConfig, PublicApiAuthenticator, check_endpoint_url,
 };
-pub use client_deadline::{CLIENT_DEADLINE_ANSWER_MARGIN, ClientDeadline};
+pub use client_deadline::{
+    CLIENT_DEADLINE_ANSWER_MARGIN, CLIENT_DEADLINE_TRANSPORT_MARGIN, ClientDeadline,
+};
 pub use flow_definitions::{FlowDefinitions, FlowDefinitionsConfig};
 pub use flow_operation_error::FlowOperationError;
 pub use flow_operations::FlowOperations;

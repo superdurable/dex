@@ -14,16 +14,20 @@ use dexzd_apply::{FlowStateReader, StateWrite};
 use dexzd_keyspace::row_keys::{RequestKind, request_dedup_key};
 use dexzd_keyspace::{ColumnFamily, RunId};
 use dexzd_protocol::dex::{
-    AttributeWrite, GetAttributesRequest, InvokeRpcRequest, InvokeWorkerRpcResponse,
+    AttributeWrite, GetAttributesRequest, InvokeRpcRequest, InvokeRpcResponse,
+    InvokeWorkerRpcResponse,
 };
 use futures::{future::join_all, poll};
 use tokio::sync::Notify;
 
 use super::fixtures::{TENANT, attributes_set_command, flow, start_flow, string_value};
-use super::test_support::FlowCoordinationHarness;
-use crate::flow_coordination::client_operations::rpc_requests::RpcRequestGuard;
+use super::test_support::{FlowCoordinationHarness, ScriptedRpcCall};
+use crate::flow_coordination::client_operations::rpc_requests::{
+    RpcCaller, RpcRequestAdmission, RpcRequestGuard,
+};
 use crate::flow_coordination::{
-    CommitUrgency, FlowCoordinationConfig, FlowCoordinationError, WorkerRpcResult, grpc_code,
+    CommitUrgency, FlowCoordinationConfig, FlowCoordinationError, RpcInvokeError, WorkerRpcResult,
+    grpc_code,
 };
 
 #[tokio::test(start_paused = true)]
@@ -153,7 +157,7 @@ async fn rpc_committed_replay_or_pending_entry_answers_a_different_input() {
             // The snapshot missed the commit, so the caller joins the pending entry by request ID.
             let mut joined = Box::pin(harness.registry.invoke_rpc(TENANT, request.clone()));
             assert!(poll!(joined.as_mut()).is_pending());
-            let guard = pending
+            let (_starter, guard) = pending
                 .lock()
                 .unwrap()
                 .take()
@@ -756,6 +760,302 @@ async fn rpc_tasks_finish_during_drain_after_long_polls_close() {
     assert_eq!(harness.rpc_invoker.invocations.lock().unwrap().len(), 1);
 }
 
+/// Starts the shared call of `request` on a held Worker, then drops its only caller.
+async fn abandon_held_call(harness: &FlowCoordinationHarness, request: &InvokeRpcRequest) {
+    let mut first = Box::pin(harness.registry.invoke_rpc(TENANT, request.clone()));
+    tokio::select! {
+        result = &mut first => panic!("Worker is gated: {result:?}"),
+        () = harness.rpc_invoker.entered.notified() => {}
+    }
+    drop(first);
+    let invocations = harness.rpc_invoker.invocations.lock().unwrap();
+    let caller_gate = invocations[0]
+        .caller_gate
+        .as_ref()
+        .expect("a shared call passes its caller gate");
+    assert!(caller_gate.is_closed(), "the last caller closed the gate");
+}
+
+fn release_worker(harness: &FlowCoordinationHarness, gate: &Notify) {
+    *harness.rpc_invoker.gate.lock().unwrap() = None;
+    gate.notify_one();
+}
+
+fn script_callers_left(harness: &FlowCoordinationHarness) {
+    harness
+        .rpc_invoker
+        .results
+        .lock()
+        .unwrap()
+        .push_back(Err(RpcInvokeError::CallersLeft));
+}
+
+/// A same-ID caller arriving after every caller left does not revive the abandoned call; once
+/// dispatch refused that call, the caller runs the RPC anew.
+#[tokio::test(start_paused = true)]
+async fn same_id_caller_after_every_caller_left_runs_the_rpc_anew() {
+    let harness = FlowCoordinationHarness::new();
+    harness
+        .applier
+        .uses_real_apply
+        .store(true, Ordering::SeqCst);
+    start_flow(&harness, "abandoned-rpc").await.unwrap();
+    let request = rpc_request("abandoned-rpc");
+    let gate = hold_worker(&harness);
+    script_callers_left(&harness);
+    script_result(&harness);
+    abandon_held_call(&harness, &request).await;
+
+    let mut retry = Box::pin(harness.registry.invoke_rpc(TENANT, request));
+    assert!(poll!(retry.as_mut()).is_pending());
+    assert_eq!(harness.rpc_invoker.invocations.lock().unwrap().len(), 1);
+    release_worker(&harness, &gate);
+    let response = harness.drive(retry).await.unwrap();
+    assert_eq!(response.output, Some(string_value("result")));
+    let invocations = harness.rpc_invoker.invocations.lock().unwrap();
+    assert_eq!(invocations.len(), 2, "the retry dispatched a new call");
+}
+
+/// A same-ID caller arriving after every caller left gets the abandoned call's reply when a
+/// Worker had already received it; the RPC runs once.
+#[tokio::test(start_paused = true)]
+async fn same_id_caller_after_every_caller_left_gets_the_handed_out_calls_reply() {
+    let harness = FlowCoordinationHarness::new();
+    harness
+        .applier
+        .uses_real_apply
+        .store(true, Ordering::SeqCst);
+    start_flow(&harness, "handed-out-rpc").await.unwrap();
+    let request = rpc_request("handed-out-rpc");
+    let gate = hold_worker(&harness);
+    script_result(&harness);
+    abandon_held_call(&harness, &request).await;
+
+    let mut retry = Box::pin(harness.registry.invoke_rpc(TENANT, request));
+    assert!(poll!(retry.as_mut()).is_pending());
+    release_worker(&harness, &gate);
+    let response = harness.drive(retry).await.unwrap();
+    assert_eq!(response.output, Some(string_value("result")));
+    assert_eq!(harness.rpc_invoker.invocations.lock().unwrap().len(), 1);
+}
+
+fn script_call(harness: &FlowCoordinationHarness, is_handed_out: bool, result: RpcResultScript) {
+    harness
+        .rpc_invoker
+        .scripted_calls
+        .lock()
+        .unwrap()
+        .push_back(ScriptedRpcCall {
+            is_handed_out,
+            result,
+        });
+}
+
+type RpcResultScript = Result<WorkerRpcResult, RpcInvokeError>;
+
+fn no_worker_available() -> RpcResultScript {
+    Err(RpcInvokeError::NoWorkerAvailable {
+        detail: "matching ended".to_owned(),
+    })
+}
+
+/// Abandons a held call scripted with `is_handed_out` and `NoWorkerAvailable`, then retries it.
+///
+/// Returns the same-ID retry's result and the number of Worker invocations.
+async fn retry_after_a_held_failure(flow_id: &str, is_handed_out: bool) -> (RpcResult, usize) {
+    let harness = FlowCoordinationHarness::new();
+    harness
+        .applier
+        .uses_real_apply
+        .store(true, Ordering::SeqCst);
+    start_flow(&harness, flow_id).await.unwrap();
+    let request = rpc_request(flow_id);
+    let gate = hold_worker(&harness);
+    script_call(&harness, is_handed_out, no_worker_available());
+    script_result(&harness);
+    abandon_held_call(&harness, &request).await;
+
+    let mut retry = Box::pin(harness.registry.invoke_rpc(TENANT, request));
+    assert!(poll!(retry.as_mut()).is_pending());
+    release_worker(&harness, &gate);
+    let result = harness.drive(retry).await;
+    let invocations = harness.rpc_invoker.invocations.lock().unwrap().len();
+    (result, invocations)
+}
+
+type RpcResult = Result<InvokeRpcResponse, FlowCoordinationError>;
+
+/// The same error reruns or is inherited by the hand-out record alone.
+#[tokio::test(start_paused = true)]
+async fn same_id_caller_reruns_a_failed_call_only_when_nothing_was_handed_out() {
+    let (rerun, invocations) = retry_after_a_held_failure("unhanded-rpc", false).await;
+    assert_eq!(rerun.unwrap().output, Some(string_value("result")));
+    assert_eq!(invocations, 2, "the retry dispatched a new call");
+
+    let (inherited, invocations) = retry_after_a_held_failure("handed-out-failure", true).await;
+    let error = inherited.unwrap_err();
+    assert_eq!(error.grpc_code(), grpc_code::UNAVAILABLE);
+    assert!(
+        error.to_string().contains("the outcome is unknown"),
+        "{error}"
+    );
+    assert_eq!(invocations, 1, "the retry inherited the old error");
+}
+
+/// A Worker dispatch failure with nothing handed out keeps its code and says no Worker ran it.
+#[tokio::test(start_paused = true)]
+async fn a_caller_deadline_before_any_hand_out_reports_that_no_worker_ran_it() {
+    let harness = FlowCoordinationHarness::new();
+    harness
+        .applier
+        .uses_real_apply
+        .store(true, Ordering::SeqCst);
+    start_flow(&harness, "late-rpc").await.unwrap();
+    script_call(&harness, false, Err(RpcInvokeError::CallerDeadlineExceeded));
+    let error = harness
+        .drive(harness.registry.invoke_rpc(TENANT, rpc_request("late-rpc")))
+        .await
+        .unwrap_err();
+    assert_eq!(error.grpc_code(), grpc_code::DEADLINE_EXCEEDED);
+    let detail = error.to_string();
+    assert!(detail.contains("no Worker ran the RPC handler"), "{detail}");
+    assert!(!detail.contains("the outcome is unknown"), "{detail}");
+}
+
+/// Abandons a held call, handed out when `is_handed_out`, lets the engine's timeout end it, and retries.
+///
+/// Returns the retry's result and the number of Worker invocations.
+async fn retry_after_an_outer_timeout(flow_id: &str, is_handed_out: bool) -> (RpcResult, usize) {
+    let harness = FlowCoordinationHarness::new();
+    harness
+        .applier
+        .uses_real_apply
+        .store(true, Ordering::SeqCst);
+    start_flow(&harness, flow_id).await.unwrap();
+    let request = rpc_request(flow_id);
+    let gate = hold_worker(&harness);
+    script_call(&harness, is_handed_out, no_worker_available());
+    script_result(&harness);
+    abandon_held_call(&harness, &request).await;
+
+    let mut retry = Box::pin(harness.registry.invoke_rpc(TENANT, request));
+    let retry_ended = harness
+        .drive(async {
+            tokio::select! {
+                result = &mut retry => Some(result),
+                () = harness.rpc_invoker.entered.notified() => None,
+            }
+        })
+        .await;
+    let result = match retry_ended {
+        Some(result) => result,
+        None => {
+            release_worker(&harness, &gate);
+            harness.drive(retry).await
+        }
+    };
+    let invocations = harness.rpc_invoker.invocations.lock().unwrap().len();
+    (result, invocations)
+}
+
+/// The engine's timeout cancels the call before it reads the record, so an unhanded call reruns.
+#[tokio::test(start_paused = true)]
+async fn an_outer_timeout_before_any_hand_out_lets_a_same_id_caller_rerun() {
+    let (rerun, invocations) = retry_after_an_outer_timeout("stuck-rpc", false).await;
+    assert_eq!(rerun.unwrap().output, Some(string_value("result")));
+    assert_eq!(invocations, 2, "the retry dispatched a new call");
+}
+
+/// An outer timeout after a hand-out gives a same-ID caller the old error with an unknown outcome.
+#[tokio::test(start_paused = true)]
+async fn an_outer_timeout_after_a_hand_out_gives_a_same_id_caller_the_unknown_outcome() {
+    let (inherited, invocations) = retry_after_an_outer_timeout("timed-out-rpc", true).await;
+    let error = inherited.unwrap_err();
+    assert_eq!(error.grpc_code(), grpc_code::DEADLINE_EXCEEDED);
+    assert!(
+        error.to_string().contains("the outcome is unknown"),
+        "{error}"
+    );
+    assert_eq!(invocations, 1, "the retry inherited the old error");
+}
+
+/// The original caller leaving while a same-ID joiner waits keeps the gate open for the joiner.
+#[tokio::test(start_paused = true)]
+async fn the_original_caller_leaving_with_a_joined_caller_keeps_the_gate_open() {
+    let harness = FlowCoordinationHarness::new();
+    harness
+        .applier
+        .uses_real_apply
+        .store(true, Ordering::SeqCst);
+    start_flow(&harness, "joined-rpc").await.unwrap();
+    let request = rpc_request("joined-rpc");
+    let gate = hold_worker(&harness);
+    script_result(&harness);
+    let mut first = Box::pin(harness.registry.invoke_rpc(TENANT, request.clone()));
+    tokio::select! {
+        result = &mut first => panic!("Worker is gated: {result:?}"),
+        () = harness.rpc_invoker.entered.notified() => {}
+    }
+    let mut joiner = Box::pin(harness.registry.invoke_rpc(TENANT, request));
+    assert!(poll!(joiner.as_mut()).is_pending());
+    drop(first);
+    let caller_gate = harness.rpc_invoker.invocations.lock().unwrap()[0]
+        .caller_gate
+        .clone()
+        .expect("a shared call passes its caller gate");
+    assert!(!caller_gate.is_closed(), "a joined caller still waits");
+
+    release_worker(&harness, &gate);
+    let response = harness.drive(joiner).await.unwrap();
+    assert_eq!(response.output, Some(string_value("result")));
+    assert_eq!(harness.rpc_invoker.invocations.lock().unwrap().len(), 1);
+}
+
+/// An abandoned call holds its in-flight slot only until dispatch refuses it.
+#[tokio::test(start_paused = true)]
+async fn an_abandoned_call_frees_its_in_flight_slot_when_dispatch_refuses_it() {
+    let config = FlowCoordinationConfig {
+        max_in_flight_rpcs_per_node: 1,
+        ..FlowCoordinationConfig::default()
+    };
+    let harness = FlowCoordinationHarness::with_config(&config);
+    harness
+        .applier
+        .uses_real_apply
+        .store(true, Ordering::SeqCst);
+    start_flow(&harness, "slot-rpc").await.unwrap();
+    let request = rpc_request("slot-rpc");
+    let another = InvokeRpcRequest {
+        request_id: "another".to_owned(),
+        ..request.clone()
+    };
+    let gate = hold_worker(&harness);
+    script_callers_left(&harness);
+    script_result(&harness);
+    script_result(&harness);
+    abandon_held_call(&harness, &request).await;
+    let error = harness
+        .registry
+        .invoke_rpc(TENANT, another.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(error.grpc_code(), grpc_code::RESOURCE_EXHAUSTED);
+
+    release_worker(&harness, &gate);
+    // A same-ID retry runs only after the abandoned call left the table.
+    let retried = harness
+        .drive(harness.registry.invoke_rpc(TENANT, request))
+        .await
+        .unwrap();
+    assert_eq!(retried.output, Some(string_value("result")));
+    let admitted = harness
+        .drive(harness.registry.invoke_rpc(TENANT, another))
+        .await
+        .unwrap();
+    assert_eq!(admitted.output, Some(string_value("result")));
+    assert_eq!(harness.rpc_invoker.invocations.lock().unwrap().len(), 3);
+}
+
 fn rpc_request(flow_id: &str) -> InvokeRpcRequest {
     InvokeRpcRequest {
         flow_id: flow_id.to_owned(),
@@ -802,7 +1102,7 @@ struct CommittedReplayRace {
     request: InvokeRpcRequest,
     record_key: Vec<u8>,
     record: Vec<u8>,
-    pending: Arc<Mutex<Option<RpcRequestGuard>>>,
+    pending: Arc<Mutex<Option<(RpcCaller, RpcRequestGuard)>>>,
 }
 
 impl CommittedReplayRace {
@@ -810,7 +1110,7 @@ impl CommittedReplayRace {
         self.harness
             .store
             .put(ColumnFamily::Flow, self.record_key, self.record);
-        let (_, guard) = self
+        let admission = self
             .harness
             .registry
             .inner
@@ -821,7 +1121,13 @@ impl CommittedReplayRace {
                 &self.request.request_id,
             )
             .unwrap();
-        *self.pending.lock().unwrap() =
-            Some(guard.expect("pending task inserted after the successful task finished"));
+        let RpcRequestAdmission::Waiting {
+            caller,
+            guard: Some(guard),
+        } = admission
+        else {
+            panic!("pending task inserted after the successful task finished");
+        };
+        *self.pending.lock().unwrap() = Some((caller, guard));
     }
 }

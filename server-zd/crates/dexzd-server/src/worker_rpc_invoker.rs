@@ -6,6 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use dexzd_engine::{RpcInvokeError, RpcWorkerInvoker, WorkerRpcInvocation, WorkerRpcResult};
@@ -46,11 +47,14 @@ impl PullWorkerRpcInvoker {
                 task_queue: task_queue.clone(),
                 sticky_app_worker_id: Some(sticky_app_worker_id.clone())
                     .filter(|worker| !worker.is_empty()),
-                payload: DispatchTaskPayload::Rpc(invocation.request),
+                payload: Arc::new(DispatchTaskPayload::Rpc(invocation.request)),
                 deadline: SystemTime::now() + remaining,
                 sticky_wait: None,
                 dispatch_wait: None,
                 partition: Some(invocation.partition),
+                caller_hand_out_by: invocation.caller_hand_out_by,
+                caller_gate: invocation.caller_gate,
+                hand_out_record: Some(invocation.hand_out_record),
             })
             .map_err(|status| RpcInvokeError::NoWorkerAvailable {
                 detail: status.message().to_owned(),
@@ -135,6 +139,8 @@ fn rpc_result(
         DispatchOutcome::ServerClosing => Err(RpcInvokeError::NoWorkerAvailable {
             detail: "matching server is closing".to_owned(),
         }),
+        DispatchOutcome::CallerDeadlineExceeded => Err(RpcInvokeError::CallerDeadlineExceeded),
+        DispatchOutcome::CallersLeft => Err(RpcInvokeError::CallersLeft),
     }
 }
 

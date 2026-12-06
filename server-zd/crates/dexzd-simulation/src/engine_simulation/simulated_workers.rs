@@ -28,8 +28,8 @@ use dexzd_protocol::dex::{
     invoke_wait_for_method_output, poll_worker_task_frame,
 };
 use dexzd_worker_dispatch::{
-    ClaimReply, DispatchOutcome, HeadsScanToken, QueuedTaskRef, ScannedQueueHead, StepTaskEvent,
-    StepTaskSendFailure, WorkerDispatch,
+    ClaimReply, DispatchCallerGate, DispatchOutcome, HeadsScanToken, QueuedTaskRef,
+    ScannedQueueHead, StepTaskEvent, StepTaskSendFailure, WorkerDispatch,
 };
 use futures::future::BoxFuture;
 use rand::{RngExt, SeedableRng};
@@ -45,6 +45,8 @@ use crate::engine_simulation::workload::{
 use simulated_task_queue::SimulatedTaskQueue;
 
 mod simulated_task_queue;
+#[cfg(test)]
+mod simulated_workers_tests;
 
 /// New Steps each run's Workers may create, so every run eventually closes.
 const STEPS_PER_RUN: u32 = 8;
@@ -940,11 +942,39 @@ impl StepQueueStatus for NodeWorkerPort {
     }
 }
 
+/// Applies Worker dispatch's hand-out admission, in its order on the Tokio clock, and records it.
+///
+/// Returns `CallersLeft` once every caller left, else `CallerDeadlineExceeded` once the caller's
+/// transport cutoff passed; either refusal records nothing.
+fn admit_rpc_hand_out(invocation: &WorkerRpcInvocation) -> Result<(), RpcInvokeError> {
+    if invocation
+        .caller_gate
+        .as_ref()
+        .is_some_and(DispatchCallerGate::is_closed)
+    {
+        return Err(RpcInvokeError::CallersLeft);
+    }
+    let is_past_cutoff = invocation
+        .caller_hand_out_by
+        .is_some_and(|hand_out_by| tokio::time::Instant::now() >= hand_out_by);
+    if is_past_cutoff {
+        return Err(RpcInvokeError::CallerDeadlineExceeded);
+    }
+    invocation.hand_out_record.record_hand_out();
+    Ok(())
+}
+
 impl RpcWorkerInvoker for NodeWorkerPort {
     fn invoke_worker_rpc(
         &self,
         invocation: WorkerRpcInvocation,
     ) -> BoxFuture<'_, Result<WorkerRpcResult, RpcInvokeError>> {
-        Box::pin(self.workers.invoke_rpc(&self.process_label, invocation))
+        Box::pin(async move {
+            // Admission runs before any random draw, so a refusal changes no later Worker behavior.
+            admit_rpc_hand_out(&invocation)?;
+            self.workers
+                .invoke_rpc(&self.process_label, invocation)
+                .await
+        })
     }
 }

@@ -31,7 +31,7 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 use tonic::{Request, Response, Status, Streaming};
 use uuid::Uuid;
 
-use crate::MatchingConfig;
+use crate::{DispatchHandOutRecord, MatchingConfig};
 mod backlog_matching;
 #[cfg(test)]
 mod dispatch_contention_tests;
@@ -48,19 +48,22 @@ use backlog_matching::QueueMatching;
 pub use backlog_matching::TaskClaim;
 pub use dispatch_handle::DispatchHandle;
 pub use dispatch_request::{DispatchEvent, DispatchOutcome, DispatchRequest, DispatchTaskPayload};
-use queue_state::{MatchingQueueKey, QueueWaiter, QueuedTaskMetric, SearchState};
+use queue_state::{AttemptOutcome, MatchingQueueKey, QueueWaiter, QueuedTaskMetric, SearchState};
 pub use step_reservation::{
     ReservedStepStream, StepStreamRequest, StepStreamReservation, StepTaskEvent, StepTaskHandle,
     StepTaskSendFailure,
 };
 use stream_registry::Registry;
 use task_frames::{
-    build_task, disconnected_outcome, is_final, system_time_micros, validate_dispatch,
-    validate_registration,
+    WorkerStreamOutput, build_task, disconnected_outcome, is_final, system_time_micros,
+    validate_dispatch, validate_registration,
 };
 use unsupported_types::{TaskKind, TaskTypeKey, UnsupportedTypeCache};
 pub use worker_protocol::WorkerTaskService;
-use worker_streams::{StepBackoff, StreamSlot, TaskSendError, send_task_frame};
+use worker_streams::{
+    AdmittedSendError, Assignment, AssignmentFrame, PreparedTaskFrame, StepBackoff, StreamSlot,
+    TaskSendError, send_picked_task_frame,
+};
 
 /// Shared in-memory matching owner. Clone it to give a tenant-scoped gRPC service access.
 #[derive(Clone)]
@@ -82,6 +85,12 @@ struct DispatchInner {
     /// Counts registry lock acquisitions so tests can bound them per dispatch.
     #[cfg(test)]
     registry_lock_acquisitions_for_test: AtomicU64,
+    /// Pauses the next search right before hand-out admission: (paused, resume).
+    #[cfg(test)]
+    hand_out_pause_for_test: Mutex<Option<Arc<(Notify, Notify)>>>,
+    /// Runs while an admitted hand-out holds its guards, right before the enqueue.
+    #[cfg(test)]
+    admitted_hand_out_hook_for_test: Mutex<Option<Box<dyn Fn() + Send>>>,
     shutdown: watch::Sender<bool>,
     stream_shutdown: watch::Sender<bool>,
 }
@@ -123,7 +132,7 @@ struct WorkerStream {
     backlog_flow_types: Vec<String>,
     app_worker_id: String,
     slot: StreamSlot,
-    output: mpsc::UnboundedSender<Result<PollWorkerTaskResponse, Status>>,
+    output: mpsc::UnboundedSender<WorkerStreamOutput>,
     close: watch::Sender<bool>,
     state: Mutex<WorkerState>,
 }
@@ -137,21 +146,6 @@ struct WorkerState {
     current: Option<Assignment>,
     /// Steps skip a stream without reserved-slot dispatch that declined for capacity.
     step_backoff: Option<StepBackoff>,
-}
-
-struct Assignment {
-    task_id: String,
-    task_type: TaskTypeKey,
-    frames: mpsc::Sender<AssignmentFrame>,
-    /// The Worker sent output for the task, so it may be running it.
-    has_output: bool,
-}
-
-enum AssignmentFrame {
-    Output(Box<PollWorkerTaskFrame>),
-    Reject(PollWorkerTaskRejectReason),
-    /// The Worker cleanly half-closed the stream after every earlier frame.
-    HalfClosed,
 }
 
 struct QueuePick {
@@ -231,6 +225,10 @@ impl WorkerDispatch {
                 next_waiter_sequence: AtomicU64::new(0),
                 #[cfg(test)]
                 registry_lock_acquisitions_for_test: AtomicU64::new(0),
+                #[cfg(test)]
+                hand_out_pause_for_test: Mutex::new(None),
+                #[cfg(test)]
+                admitted_hand_out_hook_for_test: Mutex::new(None),
                 shutdown,
                 stream_shutdown,
             }),
@@ -260,11 +258,13 @@ impl WorkerDispatch {
         let waiter_sequence = self.next_waiter_sequence()?;
         let (events_tx, events) = mpsc::channel(32);
         let (cancel, cancel_rx) = watch::channel(false);
+        let hand_outs = request.hand_out_record.clone().unwrap_or_default();
         let dispatch = self.clone();
+        let task_hand_outs = hand_outs.clone();
         let task = tokio::spawn(async move {
             let outcome = dispatch
                 .run_dispatch(
-                    request,
+                    (request, &task_hand_outs),
                     waiter_sequence,
                     scheduled_at,
                     &events_tx,
@@ -283,6 +283,7 @@ impl WorkerDispatch {
             events,
             cancel,
             task: Some(task),
+            hand_outs,
         })
     }
 
@@ -349,7 +350,7 @@ impl WorkerDispatch {
 
     async fn run_dispatch(
         &self,
-        request: DispatchRequest,
+        (request, hand_outs): (DispatchRequest, &DispatchHandOutRecord),
         waiter_sequence: u64,
         mut scheduled_at: Option<Instant>,
         events: &mpsc::Sender<DispatchEvent>,
@@ -389,7 +390,7 @@ impl WorkerDispatch {
         if let Some(queue) = sticky_queue
             && let Some(outcome) = self
                 .search_queue(
-                    &request,
+                    (&request, hand_outs),
                     &task,
                     queue,
                     &task_id,
@@ -407,7 +408,7 @@ impl WorkerDispatch {
         }
         if let Some(outcome) = self
             .search_queue(
-                &request,
+                (&request, hand_outs),
                 &task,
                 &request.flow_type,
                 &task_id,
@@ -425,21 +426,12 @@ impl WorkerDispatch {
         }
         let flow_type_queue =
             MatchingQueueKey::new(request.tenant_id, &request.task_queue, &request.flow_type);
-        let is_unsupported_everywhere =
-            search.unknown || self.has_only_unsupported_streams(&flow_type_queue, &task_type);
-        let reason = if is_unsupported_everywhere && !search.unavailable {
-            DispatchTaskErrorReason::UnknownName
-        } else {
-            DispatchTaskErrorReason::NoWorkerAvailable
-        };
-        DispatchOutcome::DispatchError {
-            reason,
-            detail: if reason == DispatchTaskErrorReason::UnknownName {
-                request.unknown_name_detail()
-            } else {
-                "no Worker accepted the task".to_owned()
-            },
-        }
+        let has_only_unsupported =
+            || self.has_only_unsupported_streams(&flow_type_queue, &task_type);
+        // A search timer may end the wait as the callers leave, so departure wins here too.
+        request
+            .abandoned_outcome()
+            .unwrap_or_else(|| search.no_worker_outcome(&request, has_only_unsupported))
     }
 
     #[expect(
@@ -448,7 +440,7 @@ impl WorkerDispatch {
     )]
     async fn search_queue(
         &self,
-        request: &DispatchRequest,
+        (request, hand_outs): (&DispatchRequest, &DispatchHandOutRecord),
         task: &TaskSearch<'_>,
         queue_name: &str,
         task_id: &str,
@@ -468,6 +460,7 @@ impl WorkerDispatch {
         let mut shutdown = self.inner.shutdown.subscribe();
         let search_timer = tokio::time::sleep_until(tokio::time::Instant::from_std(queue_end));
         tokio::pin!(search_timer);
+        let mut unsent_frame = None;
         while Instant::now() < queue_end {
             let is_removed = task
                 .partition_search
@@ -478,32 +471,58 @@ impl WorkerDispatch {
             if *cancel.borrow() {
                 return Some(DispatchOutcome::Cancelled);
             }
+            if let Some(outcome) = request.abandoned_outcome() {
+                return Some(outcome);
+            }
             let now = Instant::now();
             search.excluded_streams.retain(|_, until| *until > now);
-            let picked = self.pick_worker(
-                &mut queue_lease,
-                task,
-                is_sticky,
-                &search.excluded_worker_ids,
-                &search.excluded_streams,
-            );
-            if let Some(worker) = picked.worker {
-                let task_frame = build_task(task_id, &request.payload, request.deadline);
-                let mut frames =
-                    match send_task_frame(self, &worker, task_id, task.task_type, task_frame) {
-                        Ok(frames) => frames,
-                        Err(TaskSendError::LeaseInvalid) => {
-                            self.make_idle(&worker);
-                            return Some(DispatchOutcome::ServerClosing);
+            let prepare = || PreparedTaskFrame::for_dispatch(task_id, task.task_type, request);
+            unsent_frame.get_or_insert_with(prepare);
+            #[cfg(test)]
+            self.pause_before_hand_out_for_test().await;
+            let (picked, sent) = {
+                let mut registry = self.lock_registry();
+                let picked = self.pick_worker(
+                    &mut registry,
+                    &mut queue_lease,
+                    task,
+                    is_sticky,
+                    &search.excluded_worker_ids,
+                    &search.excluded_streams,
+                );
+                let sent = picked.worker.as_ref().map(|worker| {
+                    let prepared = unsent_frame.take().expect("the frame was prepared");
+                    let admit = || request.admit_hand_out(cancel, hand_outs);
+                    let flow = (&queue_lease.key, task.flow_id);
+                    send_picked_task_frame(self, &mut registry, worker, prepared, admit, flow)
+                });
+                (picked, sent)
+            };
+            if let (Some(worker), Some(sent)) = (picked.worker, sent) {
+                let mut frames = match sent {
+                    Ok(frames) => frames,
+                    Err(AdmittedSendError::Refused(outcome)) => {
+                        self.make_idle(&worker);
+                        return Some(*outcome);
+                    }
+                    Err(AdmittedSendError::Send(TaskSendError::LeaseInvalid)) => {
+                        self.make_idle(&worker);
+                        return Some(DispatchOutcome::ServerClosing);
+                    }
+                    Err(
+                        error @ (AdmittedSendError::OutputClosed
+                        | AdmittedSendError::Send(TaskSendError::NotDelivered)),
+                    ) => {
+                        if matches!(error, AdmittedSendError::OutputClosed) {
+                            self.disconnect(worker.id);
                         }
-                        Err(TaskSendError::NotDelivered) => {
-                            search.unavailable = true;
-                            if Instant::now() >= dispatch_end {
-                                return Some(disconnected_outcome("Worker stream disconnected"));
-                            }
-                            continue;
+                        search.unavailable = true;
+                        if Instant::now() >= dispatch_end {
+                            return Some(disconnected_outcome("Worker stream disconnected"));
                         }
-                    };
+                        continue;
+                    }
+                };
                 queued_task.set_waiting(false);
                 self.record_delivery(scheduled_at.take());
                 let assigned = DispatchEvent::Assigned {
@@ -522,12 +541,15 @@ impl WorkerDispatch {
                         task_id,
                         request.deadline,
                         dispatch_end,
-                        &request.payload,
+                        request.payload.as_ref(),
                         events,
                         cancel,
                         &mut frames,
                     )
                     .await;
+                if attempt.is_declined() {
+                    hand_outs.record_declined();
+                }
                 if !matches!(attempt, AttemptOutcome::Final(_))
                     && let Some(outcome) = self
                         .forward_event(DispatchEvent::Unassigned, request.deadline, events, cancel)
@@ -561,7 +583,7 @@ impl WorkerDispatch {
                             return None;
                         }
                     }
-                    AttemptOutcome::Disconnected => {
+                    AttemptOutcome::Disconnected | AttemptOutcome::LostBeforeOutput => {
                         queued_task.set_waiting(true);
                         search.unavailable = true;
                         search.excluded_streams.insert(worker.id, dispatch_end);
@@ -589,6 +611,7 @@ impl WorkerDispatch {
                 changed = cancel.changed() => { if changed.is_err() || *cancel.borrow() { return Some(DispatchOutcome::Cancelled); } },
                 changed = shutdown.changed() => { if changed.is_err() || *shutdown.borrow() { return Some(DispatchOutcome::ServerClosing); } },
                 () = backlog_matching::partition_removed(task.partition_search) => return Some(DispatchOutcome::ServerClosing),
+                () = request.abandoned() => {},
             }
         }
         None
@@ -660,7 +683,7 @@ impl WorkerDispatch {
                     }
                     Some(AssignmentFrame::HalfClosed) | None => {
                         if !has_output && Instant::now() < dispatch_end {
-                            return AttemptOutcome::Disconnected;
+                            return AttemptOutcome::LostBeforeOutput;
                         }
                         return AttemptOutcome::Final(Box::new(disconnected_outcome("Worker stream disconnected")));
                     }
@@ -722,13 +745,13 @@ impl WorkerDispatch {
     ) {
         if worker
             .output
-            .send(Ok(PollWorkerTaskResponse {
+            .send(WorkerStreamOutput::from(Ok(PollWorkerTaskResponse {
                 frame: Some(poll_worker_task_response::Frame::CancelTask(
                     PollWorkerTaskCancelTask {
                         task_id: task_id.to_owned(),
                     },
                 )),
-            }))
+            })))
             .is_err()
         {
             self.disconnect(worker.id);
@@ -754,14 +777,13 @@ impl WorkerDispatch {
     /// last Worker; otherwise registers the lease as a waiter.
     fn pick_worker(
         &self,
+        registry: &mut Registry,
         lease: &mut QueueLease,
         task: &TaskSearch<'_>,
         is_sticky: bool,
         excluded_worker_ids: &HashSet<String>,
         excluded_streams: &HashMap<Uuid, Instant>,
     ) -> QueuePick {
-        let mut guard = self.lock_registry();
-        let registry = &mut *guard;
         if is_sticky
             && !std::mem::replace(&mut lease.has_picked, true)
             && registry
@@ -842,11 +864,14 @@ impl WorkerDispatch {
             registry.pass_on_wakeup(woken_for, None, now);
             return QueuePick::without_worker(has_streams, next_backoff_end);
         };
-        queue.remember(
-            task.flow_id,
-            &worker.app_worker_id,
-            self.inner.config.affinity_duration,
-        );
+        // An RPC's Worker becomes the preference only once its frame is enqueued.
+        if is_step {
+            queue.remember(
+                task.flow_id,
+                &worker.app_worker_id,
+                self.inner.config.affinity_duration,
+            );
+        }
         registry.take_idle(&worker);
         registry.settle_waiting_user(&lease.key, was_waiting, false);
         let mut state = worker.state.lock().expect("Worker state lock poisoned");
@@ -968,11 +993,4 @@ impl WorkerDispatch {
         state.step_backoff = None;
         worker.close.send_replace(true);
     }
-}
-
-enum AttemptOutcome {
-    Final(Box<DispatchOutcome>),
-    Capacity,
-    UnknownName,
-    Disconnected,
 }

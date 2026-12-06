@@ -209,11 +209,17 @@ impl FlowOperations for FlowCoordinatorRegistry {
         tenant_id: TenantId,
         request: InvokeRpcRequest,
         caller_answer_by: Option<Instant>,
+        caller_hand_out_by: Option<Instant>,
     ) -> Result<InvokeRpcResponse, FlowOperationError> {
         let flow_id = request.flow_id.clone();
-        self.invoke_rpc_with_caller_deadline(tenant_id, request, caller_answer_by)
-            .await
-            .map_err(|error| flow_operation_error(&flow_id, error))
+        self.invoke_rpc_with_caller_deadlines(
+            tenant_id,
+            request,
+            caller_answer_by,
+            caller_hand_out_by,
+        )
+        .await
+        .map_err(|error| flow_operation_error(&flow_id, error))
     }
 
     async fn skip_timer(

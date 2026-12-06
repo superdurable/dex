@@ -284,9 +284,18 @@ impl FlowCoordinationEffectSink for RecordingEffectSink {
     }
 }
 
+/// One scripted Worker RPC call: whether it was handed out, recorded on entry, and its result.
+pub(crate) struct ScriptedRpcCall {
+    pub(crate) is_handed_out: bool,
+    pub(crate) result: Result<WorkerRpcResult, RpcInvokeError>,
+}
+
 /// Answers Worker RPCs from a script; optionally waits for a release signal first.
+///
+/// `scripted_calls` go first. A call answered from `results` is handed out only when a Worker answered.
 #[derive(Default)]
 pub(crate) struct FakeRpcInvoker {
+    pub(crate) scripted_calls: Mutex<VecDeque<ScriptedRpcCall>>,
     pub(crate) results: Mutex<VecDeque<Result<WorkerRpcResult, RpcInvokeError>>>,
     pub(crate) invocations: Mutex<Vec<WorkerRpcInvocation>>,
     pub(crate) entered: Notify,
@@ -312,6 +321,11 @@ impl RpcWorkerInvoker for FakeRpcInvoker {
         invocation: WorkerRpcInvocation,
     ) -> BoxFuture<'_, Result<WorkerRpcResult, RpcInvokeError>> {
         Box::pin(async move {
+            let hand_out_record = invocation.hand_out_record.clone();
+            let scripted = self.scripted_calls.lock().unwrap().pop_front();
+            if scripted.as_ref().is_some_and(|call| call.is_handed_out) {
+                hand_out_record.record_hand_out();
+            }
             self.invocations.lock().unwrap().push(invocation);
             self.entered.notify_one();
             let gate = self.gate.lock().unwrap().clone();
@@ -322,11 +336,18 @@ impl RpcWorkerInvoker for FakeRpcInvoker {
                 !self.should_panic.load(Ordering::SeqCst),
                 "scripted RPC panic"
             );
-            self.results.lock().unwrap().pop_front().unwrap_or(Err(
+            if let Some(call) = scripted {
+                return call.result;
+            }
+            let result = self.results.lock().unwrap().pop_front().unwrap_or(Err(
                 RpcInvokeError::NoWorkerAvailable {
                     detail: "no scripted result".to_owned(),
                 },
-            ))
+            ));
+            if matches!(result, Ok(_) | Err(RpcInvokeError::WorkerError { .. })) {
+                hand_out_record.record_hand_out();
+            }
+            result
         })
     }
 }

@@ -103,6 +103,26 @@ pub(super) enum TaskSendError {
     LeaseInvalid,
 }
 
+/// What an admitted hand-out holds until its task frame is enqueued.
+pub(super) trait HandOutAdmission {
+    /// Records that the task frame was enqueued on the Worker's stream.
+    fn record_enqueued(&mut self);
+}
+
+impl HandOutAdmission for () {
+    fn record_enqueued(&mut self) {}
+}
+
+/// Why a task frame that needed admission did not go out.
+pub(super) enum AdmittedSendError<E> {
+    /// The send failed as an unconditional send fails.
+    Send(TaskSendError),
+    /// The stream's output closed, so the Worker never got the task; disconnect it outside the registry lock.
+    OutputClosed,
+    /// The admission refused the hand-out; the stream stays with the caller.
+    Refused(E),
+}
+
 impl WorkerStream {
     /// Returns when the stream's Step backoff ends, or `None` when Steps may use it at `now`.
     pub(super) fn step_backoff_end(&self, now: Instant) -> Option<Instant> {
@@ -162,35 +182,148 @@ pub(super) fn send_task_frame(
     task_type: &TaskTypeKey,
     task_frame: dexzd_protocol::dex::PollWorkerTask,
 ) -> Result<mpsc::Receiver<AssignmentFrame>, TaskSendError> {
+    // RPC hand-outs must pass hand-out admission, which records them.
+    debug_assert_eq!(task_type.kind, TaskKind::Step, "an RPC skipped admission");
+    let admit_always = || Ok::<(), std::convert::Infallible>(());
+    let response = Ok(PollWorkerTaskResponse {
+        frame: Some(poll_worker_task_response::Frame::Task(task_frame)),
+    });
+    let prepared = PreparedTaskFrame::new(task_id, task_type, response.into());
+    send_admitted_task_frame(dispatch, worker, prepared, admit_always).map_err(
+        |error| match error {
+            AdmittedSendError::Send(error) => error,
+            // The only caller disconnects the stream on `NotDelivered`.
+            AdmittedSendError::OutputClosed => TaskSendError::NotDelivered,
+            AdmittedSendError::Refused(never) => match never {},
+        },
+    )
+}
+
+/// A task's stream output and its assignment, built before hand-out admission so admission is last.
+pub(super) struct PreparedTaskFrame {
+    assignment: Assignment,
+    output: WorkerStreamOutput,
+    receiver: mpsc::Receiver<AssignmentFrame>,
+}
+
+impl PreparedTaskFrame {
+    pub(super) fn new(task_id: &str, task_type: &TaskTypeKey, output: WorkerStreamOutput) -> Self {
+        let (sender, receiver) = mpsc::channel(32);
+        Self {
+            assignment: Assignment {
+                task_id: task_id.to_owned(),
+                task_type: task_type.clone(),
+                frames: sender,
+                has_output: false,
+            },
+            output,
+            receiver,
+        }
+    }
+
+    /// Prepares the task of `request` for a stream that is not picked yet. It shares the payload;
+    /// the stream's response side builds the frame.
+    pub(super) fn for_dispatch(
+        task_id: &str,
+        task_type: &TaskTypeKey,
+        request: &DispatchRequest,
+    ) -> Self {
+        let output = WorkerStreamOutput::Task {
+            task_id: task_id.to_owned(),
+            deadline: request.deadline,
+            payload: request.payload.clone(),
+        };
+        Self::new(task_id, task_type, output)
+    }
+}
+
+/// The task a stream runs.
+pub(super) struct Assignment {
+    pub(super) task_id: String,
+    pub(super) task_type: TaskTypeKey,
+    pub(super) frames: mpsc::Sender<AssignmentFrame>,
+    /// The Worker sent output for the task, so it may be running it.
+    pub(super) has_output: bool,
+}
+
+pub(super) enum AssignmentFrame {
+    Output(Box<PollWorkerTaskFrame>),
+    Reject(PollWorkerTaskRejectReason),
+    /// The Worker cleanly half-closed the stream after every earlier frame.
+    HalfClosed,
+}
+
+/// Sends like [`send_admitted_task_frame`] while the caller still holds `registry`'s lock from the pick.
+///
+/// Returns what [`send_admitted_task_frame`] returns. When that enqueued an RPC, the stream's
+/// Worker became the preference of `flow` (queue and Flow ID) under the same lock, so the
+/// preference follows hand-out order; a Step set its preference at the pick. The caller cleans
+/// up a failure after it releases the registry lock.
+pub(super) fn send_picked_task_frame<G: HandOutAdmission, E>(
+    dispatch: &WorkerDispatch,
+    registry: &mut Registry,
+    worker: &WorkerStream,
+    prepared: PreparedTaskFrame,
+    admit: impl FnOnce() -> Result<G, E>,
+    (queue_key, flow_id): (&MatchingQueueKey, &str),
+) -> Result<mpsc::Receiver<AssignmentFrame>, AdmittedSendError<E>> {
+    let is_rpc = prepared.assignment.task_type.kind == TaskKind::Rpc;
+    let sent = send_admitted_task_frame(dispatch, worker, prepared, admit);
+    if sent.is_ok()
+        && is_rpc
+        && let Some(queue) = registry.queues.get_mut(queue_key)
+    {
+        let affinity_duration = dispatch.inner.config.affinity_duration;
+        queue.remember(flow_id, &worker.app_worker_id, affinity_duration);
+    }
+    sent
+}
+
+/// Sends like [`send_task_frame`]; `admit` is the hand-out admission point, right before the enqueue.
+///
+/// The guard `admit` returns is held through the enqueue. The network may deliver the frame later.
+/// It takes no registry lock, so a caller may hold that lock around it.
+///
+/// Returns the receiver of the Worker's frames, [`AdmittedSendError::Refused`] with the error of
+/// `admit` (the stream stays with the caller), [`AdmittedSendError::OutputClosed`] when the
+/// enqueue failed because the stream's output closed (the caller disconnects the stream), or
+/// [`AdmittedSendError::Send`] as [`send_task_frame`] fails otherwise.
+pub(super) fn send_admitted_task_frame<G: HandOutAdmission, E>(
+    dispatch: &WorkerDispatch,
+    worker: &WorkerStream,
+    prepared: PreparedTaskFrame,
+    admit: impl FnOnce() -> Result<G, E>,
+) -> Result<mpsc::Receiver<AssignmentFrame>, AdmittedSendError<E>> {
     // Read before the state lock: stream readers hold this watch while taking that lock.
     let is_stream_shutdown = *dispatch.inner.stream_shutdown.borrow();
     let mut state = worker.state.lock().expect("Worker state lock poisoned");
     if state.is_send_stopped || state.is_closing || is_stream_shutdown {
-        return Err(TaskSendError::NotDelivered);
+        return Err(AdmittedSendError::Send(TaskSendError::NotDelivered));
     }
     if !dispatch.may_hand_out_tasks() {
-        return Err(TaskSendError::LeaseInvalid);
+        return Err(AdmittedSendError::Send(TaskSendError::LeaseInvalid));
     }
-    let (sender, receiver) = mpsc::channel(32);
-    state.current = Some(Assignment {
-        task_id: task_id.to_owned(),
-        task_type: task_type.clone(),
-        frames: sender,
-        has_output: false,
-    });
-    let is_sent = worker
-        .output
-        .send(Ok(PollWorkerTaskResponse {
-            frame: Some(poll_worker_task_response::Frame::Task(task_frame)),
-        }))
-        .is_ok();
+    let mut admission = admit().map_err(AdmittedSendError::Refused)?;
+    #[cfg(test)]
+    if let Some(hook) = &*dispatch
+        .inner
+        .admitted_hand_out_hook_for_test
+        .lock()
+        .unwrap()
+    {
+        hook();
+    }
+    state.current = Some(prepared.assignment);
+    let is_sent = worker.output.send(prepared.output).is_ok();
+    if is_sent {
+        admission.record_enqueued();
+    }
+    drop(admission);
     if !is_sent {
         state.current = None;
-        drop(state);
-        dispatch.disconnect(worker.id);
-        return Err(TaskSendError::NotDelivered);
+        return Err(AdmittedSendError::OutputClosed);
     }
-    Ok(receiver)
+    Ok(prepared.receiver)
 }
 
 /// How an assignment ended on its stream.
@@ -215,13 +348,11 @@ pub(super) fn finish_assignment(
     let mut state = worker.state.lock().expect("Worker state lock poisoned");
     let Some(assignment) = state
         .current
-        .as_ref()
-        .filter(|assignment| assignment.task_id == task_id)
+        .take_if(|assignment| assignment.task_id == task_id)
     else {
         return true;
     };
-    let task_type = assignment.task_type.clone();
-    state.current = None;
+    let task_type = assignment.task_type;
     state.is_busy = false;
     match end {
         // An RPC result says nothing about the Worker's Step capacity or Step types.
@@ -300,13 +431,16 @@ pub(super) fn record_protocol_error(dispatch: &WorkerDispatch, error: WorkerStre
 pub(super) fn send_reconnect(worker: &WorkerStream, reason: &str) {
     if worker
         .output
-        .send(Ok(PollWorkerTaskResponse {
-            frame: Some(poll_worker_task_response::Frame::Reconnect(
-                PollWorkerTaskReconnect {
-                    reason: reason.to_owned(),
-                },
-            )),
-        }))
+        .send(
+            Ok(PollWorkerTaskResponse {
+                frame: Some(poll_worker_task_response::Frame::Reconnect(
+                    PollWorkerTaskReconnect {
+                        reason: reason.to_owned(),
+                    },
+                )),
+            })
+            .into(),
+        )
         .is_err()
     {
         tracing::debug!("Worker response stream closed before reconnect");

@@ -342,15 +342,18 @@ fn rpc_request(rpc_name: &str) -> DispatchRequest {
         flow_type: "Flow".to_owned(),
         task_queue: String::new(),
         sticky_app_worker_id: None,
-        payload: DispatchTaskPayload::Rpc(InvokeWorkerRpcRequest {
+        payload: Arc::new(DispatchTaskPayload::Rpc(InvokeWorkerRpcRequest {
             flow_type: "Flow".to_owned(),
             rpc_name: rpc_name.to_owned(),
             ..InvokeWorkerRpcRequest::default()
-        }),
+        })),
         deadline: SystemTime::now() + Duration::from_secs(10),
         sticky_wait: None,
         dispatch_wait: Some(Duration::from_secs(2)),
         partition: None,
+        caller_hand_out_by: None,
+        caller_gate: None,
+        hand_out_record: None,
     }
 }
 

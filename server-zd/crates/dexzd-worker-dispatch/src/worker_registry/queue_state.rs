@@ -52,6 +52,27 @@ impl QueueWaiter {
     }
 }
 
+/// How one Worker attempt of a dispatch ended.
+pub(super) enum AttemptOutcome {
+    Final(Box<DispatchOutcome>),
+    Capacity,
+    UnknownName,
+    /// The Worker declined the task for another reason before any output.
+    Disconnected,
+    /// The Worker took the task and its stream ended before any output; it may have run it.
+    LostBeforeOutput,
+}
+
+impl AttemptOutcome {
+    /// Returns whether the Worker declined the task before running it.
+    pub(super) fn is_declined(&self) -> bool {
+        matches!(
+            self,
+            Self::Capacity | Self::UnknownName | Self::Disconnected
+        )
+    }
+}
+
 /// One dispatch's exclusions and failure reasons across its sticky and fallback queues.
 pub(super) struct SearchState {
     pub(super) excluded_worker_ids: HashSet<String>,
@@ -59,6 +80,27 @@ pub(super) struct SearchState {
     pub(super) capacity_backoffs: HashMap<Uuid, Duration>,
     pub(super) unavailable: bool,
     pub(super) unknown: bool,
+}
+
+impl SearchState {
+    /// Returns the outcome of a search that found no Worker to run `request`.
+    pub(super) fn no_worker_outcome(
+        &self,
+        request: &DispatchRequest,
+        has_only_unsupported_streams: impl FnOnce() -> bool,
+    ) -> DispatchOutcome {
+        let is_unsupported_everywhere = self.unknown || has_only_unsupported_streams();
+        if is_unsupported_everywhere && !self.unavailable {
+            return DispatchOutcome::DispatchError {
+                reason: DispatchTaskErrorReason::UnknownName,
+                detail: request.unknown_name_detail(),
+            };
+        }
+        DispatchOutcome::DispatchError {
+            reason: DispatchTaskErrorReason::NoWorkerAvailable,
+            detail: "no Worker accepted the task".to_owned(),
+        }
+    }
 }
 
 pub(super) struct QueuedTaskMetric {
@@ -307,11 +349,16 @@ mod tests {
                     flow_type: "Flow".to_owned(),
                     task_queue: String::new(),
                     sticky_app_worker_id: Some(format!("absent-{index}")),
-                    payload: DispatchTaskPayload::WaitFor(InvokeWaitForMethodRequest::default()),
+                    payload: Arc::new(DispatchTaskPayload::WaitFor(
+                        InvokeWaitForMethodRequest::default(),
+                    )),
                     deadline: SystemTime::now() + Duration::from_secs(1),
                     sticky_wait: Some(Duration::ZERO),
                     dispatch_wait: Some(Duration::from_millis(1)),
                     partition: None,
+                    caller_hand_out_by: None,
+                    caller_gate: None,
+                    hand_out_record: None,
                 })
                 .expect("dispatch starts");
             assert!(matches!(
@@ -445,6 +492,7 @@ mod tests {
             .collect();
         dispatch
             .pick_worker(
+                &mut dispatch.lock_registry(),
                 lease,
                 &TaskSearch {
                     task_type: &step_task_type(),
@@ -624,6 +672,7 @@ mod tests {
         assert!(has_pending_wakeup(&newer));
         let mut sticky = QueueLease::new(&dispatch, MatchingQueueKey::new(7, "", "Flow"), 3);
         let picked = dispatch.pick_worker(
+            &mut dispatch.lock_registry(),
             &mut sticky,
             &TaskSearch {
                 task_type: &step_task_type(),
@@ -653,7 +702,14 @@ mod tests {
             partition_search: None,
         };
         dispatch
-            .pick_worker(lease, &task, false, &HashSet::new(), &HashMap::new())
+            .pick_worker(
+                &mut dispatch.lock_registry(),
+                lease,
+                &task,
+                false,
+                &HashSet::new(),
+                &HashMap::new(),
+            )
             .worker
     }
 

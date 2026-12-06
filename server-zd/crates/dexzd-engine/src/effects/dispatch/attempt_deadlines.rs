@@ -216,7 +216,12 @@ pub(super) fn attempt_end(outcome: DispatchOutcome, deadline: &MethodDeadline) -
             ))
         }
         // A planned stop writes nothing; the successor dispatches the attempt (plan section 3.6).
-        DispatchOutcome::Cancelled | DispatchOutcome::ServerClosing => AttemptEnd::Canceled,
-        DispatchOutcome::DeadlineExceeded => AttemptEnd::Failure(deadline.timeout_failure()),
+        // Step dispatches set no caller bounds; these arms only keep the match total.
+        DispatchOutcome::Cancelled
+        | DispatchOutcome::ServerClosing
+        | DispatchOutcome::CallersLeft => AttemptEnd::Canceled,
+        DispatchOutcome::DeadlineExceeded | DispatchOutcome::CallerDeadlineExceeded => {
+            AttemptEnd::Failure(deadline.timeout_failure())
+        }
     }
 }
