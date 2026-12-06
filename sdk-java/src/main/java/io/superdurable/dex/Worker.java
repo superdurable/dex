@@ -432,7 +432,8 @@ public final class Worker implements AutoCloseable {
             if (state == State.STOPPED || state == State.CLOSED) {
                 return;
             }
-            if (state == State.STARTING) {
+            // isCancelled first adopts a cancelled caller Context's cause, so Stop never overwrites it.
+            if (state == State.STARTING && !startup.isCancelled()) {
                 startup.cancel(startupStoppedCause);
             }
             state = State.STOPPING;

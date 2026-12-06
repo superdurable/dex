@@ -185,15 +185,28 @@ final class FlowDefinitionUploadDeadlineTest {
 
     @Test
     void callerContextCancellationDuringServerInfoKeepsItsOwnStartError() throws Exception {
-        assertCallerCancellationKeepsItsOwnStartError(false);
+        assertCallerCancellationKeepsItsOwnStartError(CallerCancellationStop.NONE);
     }
 
     @Test
     void stopAfterCallerContextCancellationKeepsTheCallerStartError() throws Exception {
-        assertCallerCancellationKeepsItsOwnStartError(true);
+        assertCallerCancellationKeepsItsOwnStartError(CallerCancellationStop.AFTER_CANCELLATION);
     }
 
-    private static void assertCallerCancellationKeepsItsOwnStartError(final boolean shouldStopAfterCancellation)
+    @Test
+    void stopFromCallerCancellationListenerKeepsTheCallerStartError() throws Exception {
+        assertCallerCancellationKeepsItsOwnStartError(CallerCancellationStop.IN_CANCELLATION_LISTENER);
+    }
+
+    // When the test calls Worker.stop relative to the caller Context cancellation.
+    private enum CallerCancellationStop {
+        NONE,
+        AFTER_CANCELLATION,
+        // The caller's own listener runs before gRPC propagates the cancellation to child Contexts.
+        IN_CANCELLATION_LISTENER
+    }
+
+    private static void assertCallerCancellationKeepsItsOwnStartError(final CallerCancellationStop stop)
             throws Exception {
         final CountDownLatch serverInfoStarted = new CountDownLatch(1);
         final CountDownLatch serverInfoCancelled = new CountDownLatch(1);
@@ -204,9 +217,12 @@ final class FlowDefinitionUploadDeadlineTest {
         final CompletableFuture<Void> started = CompletableFuture.runAsync(() -> callerContext.run(worker::start));
         try {
             assertTrue(serverInfoStarted.await(10, TimeUnit.SECONDS));
+            if (stop == CallerCancellationStop.IN_CANCELLATION_LISTENER) {
+                callerContext.addListener(cancelled -> worker.stop(), Runnable::run);
+            }
             callerContext.cancel(null);
             assertTrue(serverInfoCancelled.await(10, TimeUnit.SECONDS));
-            if (shouldStopAfterCancellation) {
+            if (stop == CallerCancellationStop.AFTER_CANCELLATION) {
                 CompletableFuture.runAsync(worker::stop).get(10, TimeUnit.SECONDS);
             }
             final ExecutionException outcome = assertThrows(ExecutionException.class,
