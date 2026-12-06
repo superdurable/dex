@@ -90,6 +90,7 @@ func (a Attribute[T]) Get(ctx Context) (value T, err error) {
 
 // Set stages value for durable persistence when the current Step or RPC invocation succeeds.
 // It returns an error when ctx is not an SDK invocation or value cannot be encoded or indexed.
+// Goroutines of one handler may call it concurrently; see Context for the order of concurrent writes.
 func (a Attribute[T]) Set(ctx Context, value T) error {
 	invocation, ok := ctx.(attributeInvocation)
 	if !ok {
@@ -100,6 +101,7 @@ func (a Attribute[T]) Set(ctx Context, value T) error {
 
 // Delete stages removal of this Attribute. Deleting a missing value is valid.
 // It returns an error when ctx is not an SDK invocation.
+// Goroutines of one handler may call it concurrently; see Context for the order of concurrent writes.
 func (a Attribute[T]) Delete(ctx Context) error {
 	invocation, ok := ctx.(attributeInvocation)
 	if !ok {
@@ -212,6 +214,7 @@ func (a AttributeMap[T]) Get(
 
 // Set stages value for one map instance when the invocation succeeds.
 // It returns an error for an invalid context or a value that cannot be encoded or indexed.
+// Goroutines of one handler may call it concurrently; see Context for the order of concurrent writes.
 func (a AttributeMap[T]) Set(ctx Context, instance string, value T) error {
 	invocation, ok := ctx.(attributeInvocation)
 	if !ok {
@@ -222,6 +225,7 @@ func (a AttributeMap[T]) Set(ctx Context, instance string, value T) error {
 
 // Delete stages removal of one map instance. Deleting a missing instance is valid.
 // It returns an error when ctx is not an SDK invocation.
+// Goroutines of one handler may call it concurrently; see Context for the order of concurrent writes.
 func (a AttributeMap[T]) Delete(ctx Context, instance string) error {
 	invocation, ok := ctx.(attributeInvocation)
 	if !ok {

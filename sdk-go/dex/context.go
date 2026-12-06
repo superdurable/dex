@@ -156,6 +156,42 @@ func (info *RecoveryErrorInfo) hasCanonicalErrorType(canonicalErrorType string) 
 //
 // A Context belongs to one handler attempt and must not outlive it. Attribute writes, Channel
 // publications, locals, and events commit atomically only when the handler returns successfully.
+//
+// # Concurrent use
+//
+// A Context is safe for concurrent use by goroutines that the handler starts. They may read and
+// write Attributes and AttributeMaps, publish to and delete from Channels and ChannelMaps, set
+// Step execution locals, record events, and fork Joins at the same time.
+//
+// Each goroutine's own calls are staged and committed in the order that goroutine made them. For
+// example, two messages that one goroutine publishes to a Channel keep their order. The relative
+// order of calls from different goroutines is unspecified. Concurrent publications to one Channel
+// may interleave in any order. When two goroutines write the same Attribute or AttributeMap
+// instance, either value may win. Size, MapSize, and AllInstanceKeys return a point-in-time view
+// that a concurrent call can change right after it returns. When only one goroutine stages
+// writes, the commit order is the call order, as before.
+//
+// Wait for every goroutine before the handler returns. A write, publish, delete, local, or event
+// staged after the handler returns fails with an error and is not committed.
+//
+//	var waitGroup sync.WaitGroup
+//	errs := make([]error, 2)
+//	waitGroup.Add(2)
+//	go func() {
+//		defer waitGroup.Done()
+//		errs[0] = shippingQuote.Set(ctx, fetchShippingQuote(ctx))
+//	}()
+//	go func() {
+//		defer waitGroup.Done()
+//		errs[1] = taxQuote.Set(ctx, fetchTaxQuote(ctx))
+//	}()
+//	waitGroup.Wait()
+//	if err := errors.Join(errs...); err != nil {
+//		return nil, err
+//	}
+//
+// Changed in 1.45.18: concurrent calls that stage writes on one Context are safe. Earlier
+// releases could lose staged writes or crash the Worker when goroutines staged them concurrently.
 type Context interface {
 	// Context supports cancellation and deadlines for the active handler attempt.
 	// Deadline returns the Server-supplied absolute deadline and whether one exists.
