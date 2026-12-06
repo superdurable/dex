@@ -34,6 +34,7 @@
  * labelled box rather than disappearing. A silently dropped node is a lie about the flow.
  */
 
+import { countLabel } from '@/lib/countLabel'
 import type { FdgEdge, FdgNode, FlowDefinitionGraph } from './fdg'
 import type {
   Actor,
@@ -248,7 +249,7 @@ function groupBranches(raw: Branch[]): Branch[] {
     }
     seen.fullGuards.push(...b.fullGuards)
     // Multiple guards reaching an identical outcome: the count is the honest label.
-    if (seen.guard !== b.guard) seen.guard = `${seen.fullGuards.length} conditions`
+    if (seen.guard !== b.guard) seen.guard = countLabel(seen.fullGuards.length, 'condition')
   }
   return [...byKey.values()]
 }
@@ -420,7 +421,7 @@ export function decodeFlow(
       continue
     }
     prior.mergedGuards.push(...t.mergedGuards)
-    prior.guard = `${prior.mergedGuards.length} conditions`
+    prior.guard = countLabel(prior.mergedGuards.length, 'condition')
   }
 
   // Control and failure in-degree are counted separately, because they mean different

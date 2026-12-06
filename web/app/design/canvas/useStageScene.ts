@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { countLabel } from '@/lib/countLabel'
 import type { PocFlow } from './model/pocFlow'
 import type { RunOverlay } from './model/run'
 import { anchorOf, rectOf, shiftScene, type AnchorRef } from './views/anchor'
@@ -130,7 +131,7 @@ export function useStageScene({
         ...prior,
         open: new Set([...prior.open, group.id]),
         anchor: from
-          ? { from, to: { group: group.id }, opened: group, message: `${group.label} opened, ${count} steps` }
+          ? { from, to: { group: group.id }, opened: group, message: `${group.label} opened, ${countLabel(count, 'step')}` }
           : null,
         nonce: prior.nonce + 1,
       }))

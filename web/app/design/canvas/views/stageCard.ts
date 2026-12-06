@@ -6,6 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+import { countLabel } from '@/lib/countLabel'
 import { whoActs, type PocFlow, type StepModel } from '../model/pocFlow'
 import { cardStatus, isExecutedRun, isOpenStatus, runStateFor, type PhaseStatus } from '../model/run'
 import type { StepGroup } from './groups'
@@ -110,7 +111,7 @@ export function stageBox(
     h: STAGE_HEAD_H + (rows.length > 0 ? rows.length * CHIP_ROW_H + CHIPS_PAD : 0),
     kind: 'stage',
     title: group.label,
-    identity: `${members.length} steps: ${members.map((step) => step.stepType).join(', ')}`,
+    identity: `${countLabel(members.length, 'step')}: ${members.map((step) => step.stepType).join(', ')}`,
     stage: summary(flow, members, docked.loops),
     chips: rows,
     isStart: members.some((step) => step.isStart) || undefined,

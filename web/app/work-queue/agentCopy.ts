@@ -6,6 +6,8 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+import { countLabel } from '@/lib/countLabel';
+
 /** Every string the agent inbox can say, kept apart from Work Queue's so each can be audited. */
 export const AGENT_INBOX_COPY = {
   runsMode: 'Runs',
@@ -19,7 +21,7 @@ export const AGENT_INBOX_COPY = {
   /** A session is listed only when it opted into active Step search. */
   emptyWhy: 'Sessions are found by the Step they wait in. A session started without active Step search does not appear.',
   pageOnly(count: number): string {
-    return `Showing the first ${count} sessions. The deadline order covers these only.`;
+    return `Showing the first ${countLabel(count, 'session')}. The deadline order covers these only.`;
   },
   approval: 'Approval',
   question: 'Question',

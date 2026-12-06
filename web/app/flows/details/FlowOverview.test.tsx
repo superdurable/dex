@@ -13,7 +13,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StructuredValue } from '@/app/components/StructuredValue';
 import { PreferencesProvider } from '@/app/providers';
-import type { FlowHistoryEvent, FlowState, FlowSummary } from '@/lib/types';
+import type { ActiveStepExecution, FlowHistoryEvent, FlowState, FlowSummary } from '@/lib/types';
 import { FlowOverview } from './FlowOverview';
 
 function expectStrongLabelsInOrder(markup: string, labels: string[]): void {
@@ -635,7 +635,7 @@ describe('Active steps controls', () => {
     startTime: '2026-08-10T00:00:00Z',
     closeTime: null,
   };
-  const activeStep = (id: string) => ({
+  const activeStep = (id: string): ActiveStepExecution => ({
     stepExecutionId: id,
     fromStepExecutionId: '',
     stepType: 'ReviewStep',
@@ -672,6 +672,16 @@ describe('Active steps controls', () => {
     expect(activeStepMarkup).not.toContain('Execute routing');
     expect(activeStepMarkup).not.toContain('>From<');
     expect(activeStepMarkup).not.toContain('>—<');
+  });
+
+  it.each([
+    [1, '1 timer'],
+    [2, '2 timers'],
+  ])('labels an active Step with %i timers as "%s"', (count, label) => {
+    const timers = Array.from({ length: count }, (_, index) => ({ timerId: `timer-${index}` }));
+    render(<FlowOverview summary={summary} events={[]} state={state([{ ...activeStep('Review-1'), timers }])} />);
+
+    expect(screen.getByRole('button', { name: label })).toBeTruthy();
   });
 });
 

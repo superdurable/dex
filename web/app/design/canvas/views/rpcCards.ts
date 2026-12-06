@@ -6,6 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+import { countLabel } from '@/lib/countLabel'
 import type { EntryModel, EntryView, PocFlow, ResourceModel, ResourceRef } from '../model/pocFlow'
 import { resourceById } from '../model/pocFlow'
 import type { Box, BoxRow, Scene, ViewOpts } from './types'
@@ -211,7 +212,7 @@ export function rpcCardsLayout(flow: PocFlow, opts: ViewOpts): Scene {
   if (timeoutHandlers > 0) {
     notes.push(`${timeoutHandlers} timeout handler${timeoutHandlers === 1 ? ' is' : 's are'} not drawn.`)
   }
-  if (flow.dropped.length > 0) notes.push(`${flow.dropped.length} wire elements not modelled.`)
+  if (flow.dropped.length > 0) notes.push(`${countLabel(flow.dropped.length, 'wire element')} not modelled.`)
 
   return { boxes, links: [], bands: [], ...boundsOf(boxes, []), notes }
 }
