@@ -206,34 +206,41 @@ for (const stalledRpc of ["GetServerInfo", "SyncAttributeIndexes"] as const) {
   });
 }
 
-test("Worker close between GetServerInfo and SyncAttributeIndexes stops start before the next request", async () => {
-  const worker = new Worker(new Registry([new IndexedFlow()]), new MemoryBlobCache(), {
-    serverAddress: "127.0.0.1:1", attributeIndexSyncTimeoutMs: 60_000,
-  });
-  const flowService = Reflect.get(worker, "flowService") as Record<string, unknown>;
-  const calls: string[] = [];
-  let closed: Promise<void> | undefined;
-  flowService.getServerInfo = (_request: unknown, _metadata: unknown, _options: unknown,
-    callback: sendUnaryData<ServerInfo>) => {
-    calls.push("GetServerInfo");
-    setImmediate(() => {
-      closed = worker.close();
-      callback(null, compatibleServerInfo());
+for (const closeAfter of ["GetServerInfo", "SyncAttributeIndexes"] as const) {
+  test(`Worker close right after ${closeAfter} responds stops start before its next step`, async () => {
+    const worker = new Worker(new Registry([new IndexedFlow()]), new MemoryBlobCache(), {
+      serverAddress: "127.0.0.1:1", attributeIndexSyncTimeoutMs: 60_000,
     });
-    return { cancel() {} };
-  };
-  flowService.syncAttributeIndexes = () => {
-    calls.push("SyncAttributeIndexes");
-    throw new Error("start sent SyncAttributeIndexes after close");
-  };
-  try {
-    await assert.rejects(withinMs(worker.start(), 3_000, "start did not settle after close"), /Worker stopped during startup/);
-    assert.deepEqual(calls, ["GetServerInfo"]);
-  } finally {
-    await closed;
-    await worker.close();
-  }
-});
+    const flowService = Reflect.get(worker, "flowService") as Record<string, unknown>;
+    const pullWorker = Reflect.get(worker, "pullWorker") as Record<string, unknown>;
+    const calls: string[] = [];
+    let closed: Promise<void> | undefined;
+    // Responds, then closes in the same turn: after the call handle clears, before start resumes.
+    const respond = <T>(rpc: string, callback: sendUnaryData<T>, response: T) => {
+      calls.push(rpc);
+      setImmediate(() => {
+        callback(null, response);
+        if (rpc === closeAfter) closed = worker.close();
+      });
+      return { cancel() {} };
+    };
+    flowService.getServerInfo = (_request: unknown, _metadata: unknown, _options: unknown,
+      callback: sendUnaryData<ServerInfo>) => respond("GetServerInfo", callback, compatibleServerInfo());
+    flowService.syncAttributeIndexes = (_request: unknown, _metadata: unknown, _options: unknown,
+      callback: sendUnaryData<SyncAttributeIndexResponse>) => respond("SyncAttributeIndexes", callback, {});
+    pullWorker.start = () => {
+      calls.push("PullWorkerStart");
+      throw new Error("start opened task streams after close");
+    };
+    try {
+      await assert.rejects(withinMs(worker.start(), 3_000, "start did not settle after close"), /Worker stopped during startup/);
+      assert.deepEqual(calls, closeAfter === "GetServerInfo" ? ["GetServerInfo"] : ["GetServerInfo", "SyncAttributeIndexes"]);
+    } finally {
+      await closed;
+      await worker.close();
+    }
+  });
+}
 
 function withinMs<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
