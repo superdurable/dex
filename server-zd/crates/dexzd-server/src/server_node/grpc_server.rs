@@ -14,7 +14,7 @@ use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use dexzd_api::{
-    ActiveNodeAdministration, DexAdminService, DexFlowService, HealthStatus,
+    ActiveNodeAdministration, DexAdminService, DexFlowService, HealthStatus, InstancePublicCalls,
     PublicApiAuthenticator, RequestMetricsLayer,
 };
 use dexzd_cluster_metadata::LeaseValidityDeadline;
@@ -95,6 +95,8 @@ pub(super) struct GrpcServer {
     pub(super) health: HealthStatus,
     flow_service_gate: StartupService<FlowServiceServer<DexFlowService>>,
     worker_task_service_gate: StartupService<WorkerTaskServiceServer<WorkerTaskService>>,
+    /// This instance's readiness; the shared reporter may say SERVING for a newer serving instance.
+    public_calls: InstancePublicCalls,
     /// Cancelled once a newer instance takes new connections; existing ones keep running.
     stopped_accepting: CancellationToken,
     pub(super) stop: CancellationToken,
@@ -138,6 +140,7 @@ impl GrpcServer {
         };
         let admin_service =
             DexAdminService::authenticated_server(administration, settings.authenticator.clone());
+        let public_calls = InstancePublicCalls::new(phase == GrpcInstancePhase::Serving);
         let stop = CancellationToken::new();
         let stopped = stop.clone();
         let stopped_accepting = CancellationToken::new();
@@ -163,7 +166,7 @@ impl GrpcServer {
                 .layer(tower_layer::layer_fn(
                     client_deadline::client_deadline_layer,
                 ))
-                .add_service(settings.health.server(phase == GrpcInstancePhase::Serving))
+                .add_service(settings.health.server(public_calls.clone()))
                 .add_service(public_api_authentication::authenticated(
                     flow_service_gate.clone(),
                     settings.authenticator.as_ref(),
@@ -182,6 +185,7 @@ impl GrpcServer {
             health: settings.health.clone(),
             flow_service_gate,
             worker_task_service_gate,
+            public_calls,
             stopped_accepting,
             stop,
             task,
@@ -194,7 +198,10 @@ impl GrpcServer {
     }
 
     /// Makes FlowService and WorkerTaskService answer that this process stepped down; AdminService keeps answering.
+    ///
+    /// Readiness checks on this instance answer NOT_SERVING from now on, even after a take-back.
     pub(super) fn deactivate_public_services(&self) {
+        self.public_calls.stop_serving();
         self.flow_service_gate.set_state(GateState::SteppedDown);
         self.worker_task_service_gate
             .set_state(GateState::SteppedDown);

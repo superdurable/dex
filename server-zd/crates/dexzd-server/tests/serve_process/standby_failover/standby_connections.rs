@@ -23,6 +23,7 @@ use dexzd_protocol::dex::{
     DescribeActiveNodeRequest, GetFlowSummaryRequest, SearchFlowsRequest, StepDownActiveNodeRequest,
 };
 use hyper_util::rt::TokioIo;
+use tempfile::TempDir;
 use tokio::net::TcpStream;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
@@ -31,16 +32,23 @@ use tonic::Code;
 use tonic::codegen::Service;
 use tonic::codegen::http::Uri;
 use tonic::transport::{Channel, Endpoint};
+use tonic_health::pb::HealthCheckRequest;
+use tonic_health::pb::health_check_response::ServingStatus;
+use tonic_health::pb::health_client::HealthClient;
 
 use super::held_calls::{
     HELD_CALL_START_WINDOW, HeldCall, STOPPED_SERVING_REFUSAL,
     start_flow_with_hard_delete_attribute,
 };
+use super::node_group::NodeGroup;
 use super::object_store_endpoints::ObjectStoreFault;
 use super::{
     ACKNOWLEDGEMENTS_PER_PHASE, FIRST, FailoverScenario, HELD_READ_DELAY, HELD_READ_FLOW_ID,
-    HOT_SLOTS, HOT_TAKEOVER_AFTER_RELEASE_BOUND, SECOND, STANDBY_BUDGET, TAKEOVER_BUDGET,
+    HOT_SLOTS, HOT_TAKEOVER_AFTER_RELEASE_BOUND, SECOND, STANDBY_BUDGET, STARTUP_BUDGET,
+    TAKEOVER_BUDGET,
 };
+use crate::harness::free_loopback_address;
+use crate::robustness::workload::Workload;
 
 /// A standby instance's connection age, 3 s, plus its 1 s grace and a margin for a loaded host.
 const STANDBY_CONNECTION_REACH_BOUND: Duration = Duration::from_secs(8);
@@ -68,6 +76,10 @@ const STANDBY_INSTANCE_REFUSAL: &str = "the call reached a standby connection th
 const STANDBY_INSTANCE_REFUSAL_BOUND: Duration = Duration::from_secs(1);
 /// Well inside the 250 ms before a retired standby instance sends GOAWAY.
 const TAKEOVER_POLL_INTERVAL: Duration = Duration::from_millis(5);
+/// What a public call answers on a serving instance whose period stepped down.
+const STEPPED_DOWN_REFUSAL: &str = "this server process stepped down";
+/// The 250 ms answer grace before a retired instance's GOAWAY, plus a loaded host.
+const RETIRED_CONNECTION_CLOSE_BOUND: Duration = Duration::from_secs(5);
 
 /// A client whose first connection lands on a standby reaches the active, and later its successor.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -308,6 +320,108 @@ async fn step_down_through_a_retiring_standby_instance_is_answered() {
             ),
         )
         .await;
+}
+
+/// P9, no standby: a connection to the stepped-down instance never reads SERVING after the take-back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stepped_down_instance_stays_not_serving_after_a_take_back() {
+    let directory = TempDir::new().expect("a temporary test directory can be created");
+    let workload = Workload::new();
+    let [first, _] = HOT_SLOTS;
+    let mut group = NodeGroup::start(directory.path(), &workload, &[first]).await;
+    group.spawn(FIRST);
+    assert_eq!(group.wait_for_serving(STARTUP_BUDGET).await, FIRST);
+    // Redials fail, so every probe stays on the stepped-down instance's connection.
+    let channel = stale_endpoint_channel(
+        group.api_address(FIRST),
+        free_loopback_address(),
+        Arc::new(AtomicUsize::new(0)),
+    );
+    let mut health = HealthClient::new(channel.clone());
+    assert_eq!(
+        readiness(&mut health)
+            .await
+            .expect("the serving instance answers a readiness check"),
+        ServingStatus::Serving,
+        "the serving instance is ready before the step down"
+    );
+    let stop_probing = CancellationToken::new();
+    let probing = tokio::spawn(probe_readiness_across_a_step_down(
+        health,
+        FlowServiceClient::new(channel),
+        stop_probing.clone(),
+    ));
+    let outcome = group
+        .step_down_active(None, None)
+        .await
+        .expect("the active steps down");
+    assert!(
+        matches!(
+            outcome.lease_holder_after_step_down,
+            Some(LeaseHolderAfterStepDown::TakenBackByThisProcess(_))
+        ),
+        "without a standby the process takes the lease back: {outcome:?}"
+    );
+    assert_eq!(group.wait_for_serving(TAKEOVER_BUDGET).await, FIRST);
+    // The old instance closes its connection about 250 ms after the step down answer.
+    let probe = match tokio::time::timeout(RETIRED_CONNECTION_CLOSE_BOUND, probing).await {
+        Ok(probe) => probe.expect("the probe does not panic"),
+        Err(_) => panic!("the stepped-down instance kept its connection open"),
+    };
+    stop_probing.cancel();
+    assert!(
+        probe.stepped_down_answers > 0 && probe.serving_after_step_down == 0,
+        "readiness on the stepped-down instance must stay NOT_SERVING while its public calls \
+         answer stepped down: {probe:?}"
+    );
+    group.finish().await;
+}
+
+/// What readiness and public calls answered on one connection across a step down.
+#[derive(Debug, Default)]
+struct StepDownProbe {
+    stepped_down_answers: usize,
+    /// Readiness checks that answered SERVING after a public call answered stepped down.
+    serving_after_step_down: usize,
+}
+
+/// Alternates readiness checks and public reads on one connection until it closes.
+async fn probe_readiness_across_a_step_down(
+    mut health: HealthClient<Channel>,
+    mut flows: FlowServiceClient<Channel>,
+    stop_probing: CancellationToken,
+) -> StepDownProbe {
+    let mut probe = StepDownProbe::default();
+    while !stop_probing.is_cancelled() {
+        let status = match readiness(&mut health).await {
+            Ok(status) => status,
+            Err(status) if is_transport_failure(&status) => break,
+            Err(status) => panic!("a readiness check failed: {status}"),
+        };
+        if probe.stepped_down_answers > 0 && status == ServingStatus::Serving {
+            probe.serving_after_step_down += 1;
+        }
+        match flows.get_flow_summary(summary_request()).await {
+            Err(status) if status.message().contains(STEPPED_DOWN_REFUSAL) => {
+                probe.stepped_down_answers += 1;
+            }
+            Err(status) if is_transport_failure(&status) => break,
+            _ => {}
+        }
+        tokio::time::sleep(TAKEOVER_POLL_INTERVAL).await;
+    }
+    probe
+}
+
+/// Returns the readiness status of the default service name on `health`'s connection.
+async fn readiness(health: &mut HealthClient<Channel>) -> Result<ServingStatus, tonic::Status> {
+    let response = health
+        .check(HealthCheckRequest {
+            service: String::new(),
+        })
+        .await?;
+    Ok(ServingStatus::try_from(response.into_inner().status)
+        .expect("the health service answers a known status"))
 }
 
 /// Dials `first` once, like a client handed a stale endpoint, then `later` on every reconnect.
