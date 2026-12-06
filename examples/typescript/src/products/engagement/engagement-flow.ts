@@ -211,7 +211,7 @@ class ProcessTimeout implements Step<void> {
     let result = "timeout";
     if (finalStatus === Status.ACCEPTED) {
       result = "done";
-    } else {
+    } else if (finalStatus === Status.INITIATED) {
       finalStatus = Status.TIMED_OUT;
       this.flow.updateStatus(context, finalStatus, "");
     }

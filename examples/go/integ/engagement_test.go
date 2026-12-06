@@ -145,6 +145,15 @@ func TestEngagementStartChannelRPCAndSearch(t *testing.T) {
 }
 
 func TestEngagementTimeoutStopsReminders(t *testing.T) {
+	assertEngagementTimeout(t, engagement.StatusTimedOut)
+}
+
+func TestEngagementTimeoutPreservesDeclinedStatus(t *testing.T) {
+	assertEngagementTimeout(t, engagement.StatusDeclined)
+}
+
+func assertEngagementTimeout(t *testing.T, expectedStatus engagement.Status) {
+	t.Helper()
 	ctx := integrationContext(t)
 	flowID := newFlowID(t, "engagement-timeout")
 	_, err := integClient.StartFlow(ctx, registry.Engagement, flowID, engagement.EngagementInput{
@@ -159,6 +168,14 @@ func TestEngagementTimeoutStopsReminders(t *testing.T) {
 		dex.WaitForStepCompletionOptions{RequestTimeout: 20 * time.Second},
 	))
 	require.Equal(t, 1, engagementReminderEmails.countForRecipient(flowID))
+
+	if expectedStatus == engagement.StatusDeclined {
+		var status engagement.Status
+		require.NoError(t, integClient.InvokeRPC(
+			ctx, flowID, registry.Engagement.Decline, "declined in integration test", &status,
+		))
+		require.Equal(t, engagement.StatusDeclined, status)
+	}
 
 	require.Eventually(t, func() bool {
 		return integClient.SkipTimer(
@@ -180,7 +197,7 @@ func TestEngagementTimeoutStopsReminders(t *testing.T) {
 
 	var description engagement.EngagementDescription
 	require.NoError(t, integClient.InvokeRPC(ctx, flowID, registry.Engagement.Describe, nil, &description))
-	require.Equal(t, engagement.StatusTimedOut, description.CurrentStatus)
+	require.Equal(t, expectedStatus, description.CurrentStatus)
 	require.Equal(t, 1, engagementReminderEmails.countForRecipient(flowID))
 }
 

@@ -15,7 +15,7 @@
  */
 
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 
 import { AttributeMatch, StepExecutionId, TimerId, stringCodec } from "@superdurable/dex";
 
@@ -98,7 +98,10 @@ test("engagementStartChannelRpcAndStatus", async () => {
   assert.equal(output, "done");
 });
 
-test("engagementTimeoutStopsReminders", async (context) => {
+test("engagementTimeoutStopsReminders", (context) => assertEngagementTimeout(context, Status.TIMED_OUT));
+test("engagementTimeoutPreservesDeclinedStatus", (context) => assertEngagementTimeout(context, Status.DECLINED));
+
+async function assertEngagementTimeout(context: TestContext, expectedStatus: Status): Promise<void> {
   const environment = await acquireIntegEnvironment();
   const { client, engagementFlow: flow } = environment;
   const flowId = environment.newFlowId("engagement-timeout");
@@ -116,6 +119,10 @@ test("engagementTimeoutStopsReminders", async (context) => {
   await client.waitForStepCompletion(flowId, StepExecutionId.of("Reminder"), { requestTimeoutMs: 20_000 });
   assert.equal(countReminders(), 1);
 
+  if (expectedStatus === Status.DECLINED) {
+    assert.equal(await client.invokeRPC(flow.decline, flowId, "declined in integration test"), Status.DECLINED);
+  }
+
   await awaitCondition(
     async () => {
       try {
@@ -131,6 +138,6 @@ test("engagementTimeoutStopsReminders", async (context) => {
   );
   const result = await client.waitForFlow(flowId, 15_000);
   assert.equal(result.singleOutput(stringCodec), "timeout");
-  assert.equal((await client.invokeRPC(flow.describe, flowId)).currentStatus, Status.TIMED_OUT);
+  assert.equal((await client.invokeRPC(flow.describe, flowId)).currentStatus, expectedStatus);
   assert.equal(countReminders(), 1);
-});
+}

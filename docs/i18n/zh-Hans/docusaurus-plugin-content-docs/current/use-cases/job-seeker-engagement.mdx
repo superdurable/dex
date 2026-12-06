@@ -37,7 +37,7 @@ import flowDefinition from '@site/src/data/flow-definitions/job-seeker-engagemen
 
 **Initialize** 保存双方信息、状态 **Initiated** 和备注，然后启动三个并行分支：
 
-- **ProcessTimeout** 用 **AnyOf** 等待 60 天 Timer 或 **CompleteProcess** Channel 上的消息。**Accept** RPC 发布这条消息。已接受的流程以 **done** 完成。截止时间到达时如果还未接受，Step 将状态设为 **TimedOut**，并以 **timeout** 完成。
+- **ProcessTimeout** 用 **AnyOf** 等待 60 天 Timer 或 **CompleteProcess** Channel 上的消息。**Accept** RPC 发布这条消息。已接受的流程以 **done** 完成。到达截止时间时，尚未接受的流程以 **timeout** 完成。Step 将 **Initiated** 改为 **TimedOut**，并保留 **Declined**。
 - **Reminder** 等待五秒 Timer 或 `OptOutReminder` 上的消息。状态不再是 **Initiated** 时，它结束。否则，收到退订时它移到 `RecordReminderOptOut`；Timer 触发时它发送一封邮件，再移回自身。
 - `NotifyExternalSystem` 报告流程开始。**Accept** 和 **Decline** 会带着新状态再次启动它。
 
@@ -130,7 +130,7 @@ class ProcessTimeout(Step[None]):
         result = "timeout"
         if final_status == Status.ACCEPTED:
             result = "done"
-        else:
+        elif final_status == Status.INITIATED:
             final_status = Status.TIMED_OUT
             self.flow.update_status(context, final_status, "")
         self.flow.service.update_external_system(

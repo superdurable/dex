@@ -189,7 +189,7 @@ public class EngagementFlow implements Flow<EngagementInput> {
             String result = "timeout";
             if (finalStatus == Status.ACCEPTED) {
                 result = "done";
-            } else {
+            } else if (finalStatus == Status.INITIATED) {
                 finalStatus = Status.TIMED_OUT;
                 updateStatus(context, finalStatus, "");
             }

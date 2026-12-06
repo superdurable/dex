@@ -268,7 +268,7 @@ func (step processTimeout) Execute(
 	result := "timeout"
 	if description.CurrentStatus == StatusAccepted {
 		result = "done"
-	} else {
+	} else if description.CurrentStatus == StatusInitiated {
 		description.CurrentStatus = StatusTimedOut
 		if err := updateStatus(ctx, description.CurrentStatus, ""); err != nil {
 			return nil, err

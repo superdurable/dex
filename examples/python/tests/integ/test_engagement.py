@@ -38,11 +38,13 @@ from dex import (
 pytestmark = pytest.mark.integ
 
 
+@pytest.mark.parametrize("expected_status", [Status.TIMED_OUT, Status.DECLINED])
 async def test_engagement_timeout_stops_reminders(
     app: ExampleApp,
     client: AsyncClient,
     new_flow_id: Callable[[str], str],
     capsys: pytest.CaptureFixture[str],
+    expected_status: Status,
 ) -> None:
     flow_id = new_flow_id("engagement-timeout")
     await client.start_flow(
@@ -59,6 +61,11 @@ async def test_engagement_timeout_stops_reminders(
     reminder_email = f"sending an email to {flow_id}, title: Reminder: please respond"
     assert capsys.readouterr().out.count(reminder_email) == 1
 
+    if expected_status is Status.DECLINED:
+        assert await client.invoke_rpc(app.engagement.decline, flow_id, "not now") is (
+            Status.DECLINED
+        )
+
     async def skip_engagement_deadline() -> bool:
         try:
             await client.skip_timer(
@@ -74,7 +81,7 @@ async def test_engagement_timeout_stops_reminders(
     result = await client.wait_for_flow(flow_id, timedelta(seconds=15))
     assert result.single_output(str) == "timeout"
     description = await client.invoke_rpc(app.engagement.describe, flow_id)
-    assert description.current_status is Status.TIMED_OUT
+    assert description.current_status is expected_status
     assert reminder_email not in capsys.readouterr().out
 
 

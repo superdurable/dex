@@ -129,7 +129,7 @@ class ProcessTimeout(Step[None]):
         result = "timeout"
         if final_status == Status.ACCEPTED:
             result = "done"
-        else:
+        elif final_status == Status.INITIATED:
             final_status = Status.TIMED_OUT
             self.flow.update_status(context, final_status, "")
         self.flow.service.update_external_system(
