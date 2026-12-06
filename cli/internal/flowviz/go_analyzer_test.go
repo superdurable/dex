@@ -286,6 +286,7 @@ func TestGoAnalyzerEveryHiddenDecisionIsBlocking(t *testing.T) {
 		"bare return of error only":      {namedResults, recognizedFirst + "err = errors.New(\"not ready\")\n\treturn", 0, true, ""},
 		"parenthesized decision":         {"", "return (dex.ForceComplete(nil)), nil", 0, true, ""},
 		"typed nil with error":           {"", "if !input {\n\t\treturn (*dex.StepDecision)(nil), errors.New(\"not ready\")\n\t}\n\treturn dex.ForceComplete(nil), nil", 0, true, ""},
+		"only typed nil error returns":   {"", "return (*dex.StepDecision)(nil), errors.New(\"not ready\")", 0, false, ""},
 		"error return":                   {"", "if !input {\n\t\treturn nil, errors.New(\"not ready\")\n\t}\n\treturn dex.ForceComplete(nil), nil", 0, true, ""},
 		"nil decision without error":     {"", recognizedFirst + "return nil, nil", 1, true, "Execute returns a nil Dex decision without an error; return a Dex decision such as dex.GoTo, or a non-nil error"},
 		"function literal return":        {"", "helper := func() (*dex.StepDecision, error) { return chooseDecision() }\n\t_ = helper\n\treturn dex.ForceComplete(nil), nil", 0, true, ""},

@@ -1944,7 +1944,7 @@ func (analyzer *goAnalyzer) returnsStepDecisionCall(method *ast.FuncDecl) bool {
 		if !callOK {
 			return true
 		}
-		if typeAndValue, typeOK := analyzer.typeInfo.Types[call]; typeOK && typeAndValue.Type != nil && isStepDecisionType(typeAndValue.Type) {
+		if typeAndValue, typeOK := analyzer.typeInfo.Types[call]; typeOK && typeAndValue.Type != nil && isStepDecisionType(typeAndValue.Type) && !analyzer.isNilValue(call) {
 			found = true
 		}
 		return !found
