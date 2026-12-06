@@ -32,14 +32,14 @@ describe('loadRecentRunHistory', () => {
     }));
 
     const first = await loadRecentRunHistory('flow-1', 'run-1', 1);
-    expect(recentRunEvents(first).map((entry) => entry.eventId).slice(0, 2)).toEqual([1, 19_001]);
+    expect(recentRunEvents(first).map((entry) => entry.eventId).slice(0, 2)).toEqual([1n, 19_001n]);
     expect(recentRunEvents(first)).toHaveLength(1001);
-    expect(server.requests.map((request) => request.startInternalEventId)).toEqual([1, 19_001]);
+    expect(server.requests.map((request) => request.startInternalEventId)).toEqual([1n, 19_001n]);
 
     server.requests.length = 0;
     server.events.push(stepEvent(20_001, 'StepExecuteCompleted', { stepExecutionId: 'Step-10000' }));
     const next = await loadRecentRunHistory('flow-1', 'run-1', 1, first);
-    expect(next.historyWindow.events.at(-1)?.eventId).toBe(20_001);
-    expect(server.requests.map((request) => request.startInternalEventId)).toEqual([20_001]);
+    expect(next.historyWindow.events.at(-1)?.eventId).toBe(20_001n);
+    expect(server.requests.map((request) => request.startInternalEventId)).toEqual([20_001n]);
   });
 });

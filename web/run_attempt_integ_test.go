@@ -87,7 +87,7 @@ func TestWebServerReadsRunAttemptHistory(t *testing.T) {
 	}
 	var page struct {
 		Events []struct {
-			EventID    int64                  `json:"eventId"`
+			EventID    string                 `json:"eventId"`
 			Type       string                 `json:"type"`
 			RunAttempt int32                  `json:"runAttempt"`
 			Payload    map[string]interface{} `json:"payload"`

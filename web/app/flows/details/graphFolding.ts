@@ -8,6 +8,7 @@
 
 import { formatDuration } from '@/lib/format';
 import { stepDecision } from '@/lib/graph';
+import { compareHistoryEventIds, MAX_HISTORY_EVENT_ID, minHistoryEventId, type HistoryEventId } from '@/lib/historyEventId';
 import { decidingEventIdOf } from '@/lib/historyRelations';
 import type { FlowHistoryEvent, StepGraphEdge, StepGraphNode } from '@/lib/types';
 import { executeDecisionSummary } from './executeDecisionSummary';
@@ -251,10 +252,10 @@ export function unfoldedStepGraph(nodes: StepGraphNode[], edges: StepGraphEdge[]
 interface StepSpawnOrder {
   node: StepGraphNode;
   /** The deciding event that started the Step execution, loaded or not; else its first event. */
-  spawnEventID: number;
+  spawnEventID: HistoryEventId;
   /** The index in the deciding event's next Steps; see the constants below for the other cases. */
   nextStepIndex: number;
-  firstEventID: number;
+  firstEventID: HistoryEventId;
 }
 
 /** Sorts a Step without a deciding event before the Steps its own first event decides. */
@@ -282,23 +283,25 @@ export function stepsInExecutionOrder(nodes: StepGraphNode[], historyEvents: Flo
   for (const [key, siblings] of decidedSteps) {
     const indexes = nextStepIndexesByDecision.get(key);
     if (!indexes) continue;
-    siblings.sort((left, right) => compareStepExecutionIDs(left.id, right.id) || firstEventID(left) - firstEventID(right));
+    siblings.sort((left, right) => (
+      compareStepExecutionIDs(left.id, right.id) || compareHistoryEventIds(firstEventID(left), firstEventID(right))
+    ));
     siblings.forEach((sibling, occurrence) => {
       const order = orders.get(sibling);
       if (order && occurrence < indexes.length) order.nextStepIndex = indexes[occurrence];
     });
   }
   return [...orders.values()]
-    .sort((left, right) => compareNumbers(left.spawnEventID, right.spawnEventID)
+    .sort((left, right) => compareHistoryEventIds(left.spawnEventID, right.spawnEventID)
       || left.nextStepIndex - right.nextStepIndex
-      || compareNumbers(left.firstEventID, right.firstEventID)
+      || compareHistoryEventIds(left.firstEventID, right.firstEventID)
       || compareStepExecutionIDs(left.node.id, right.node.id))
     .map(({ node }) => node);
 }
 
 /** The next-Step indexes of each Step type in each loaded Step or RPC decision. */
 function nextStepIndexesByDecisionEvent(events: FlowHistoryEvent[]): Map<string, number[]> {
-  const decisionEventIDs = new Set<number>();
+  const decisionEventIDs = new Set<HistoryEventId>();
   const indexesByKey = new Map<string, number[]>();
   for (const event of events) {
     const decision = stepDecision(event);
@@ -318,7 +321,7 @@ function appendToList<Value>(listsByKey: Map<string, Value[]>, key: string, valu
   else listsByKey.set(key, [value]);
 }
 
-function decisionStepTypeKey(decisionEventID: number, stepType: string): string {
+function decisionStepTypeKey(decisionEventID: HistoryEventId, stepType: string): string {
   return `${decisionEventID}\u0000${stepType}`;
 }
 
@@ -327,19 +330,15 @@ function nextStepTypeOf(movement: unknown): string {
   return typeof stepType === 'string' ? stepType : '';
 }
 
-/** Compares numbers where two infinities are equal, unlike subtraction, which gives NaN. */
-function compareNumbers(left: number, right: number): number {
-  return left === right ? 0 : left < right ? -1 : 1;
-}
-
 /** Orders "Step-9" before "Step-10"; distinct IDs that compare equal numerically fall back to code points. */
 function compareStepExecutionIDs(left: string, right: string): number {
   return left.localeCompare(right, 'en', { numeric: true }) || (left < right ? -1 : left > right ? 1 : 0);
 }
 
-function firstEventID(node: StepGraphNode): number {
-  const ids = stepEvents(node).map((event) => event.eventId);
-  return ids.length > 0 ? Math.min(...ids) : Number.POSITIVE_INFINITY;
+function firstEventID(node: StepGraphNode): HistoryEventId {
+  const [first, ...rest] = stepEvents(node).map((event) => event.eventId);
+  // A Step without events sorts last.
+  return first === undefined ? MAX_HISTORY_EVENT_ID : minHistoryEventId(first, ...rest);
 }
 
 function stepEvents(node: StepGraphNode): FlowHistoryEvent[] {

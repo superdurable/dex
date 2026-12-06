@@ -32,7 +32,7 @@ export function AgentSessionTab({
 }: {
   entry: V2CatalogEntry;
   flowId: string;
-  reloadKey: number;
+  reloadKey: number | bigint;
   schema: AgentSessionSchema;
   workingAs: RunWorkingAs;
 }) {
@@ -72,7 +72,7 @@ export function RunActionsTab({
   entry: RenderedV2CatalogEntry;
   flowId: string;
   flowStatusCode?: number;
-  reloadKey: number;
+  reloadKey: number | bigint;
   workingAs: RunWorkingAs;
 }) {
   const hasActions = entry.definition.actions.length > 0;

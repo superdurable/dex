@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 import { ArrowRight, CircleX } from 'lucide-react';
+import type { HistoryEventId } from '@/lib/historyEventId';
 import { stepMethodInvocationPhaseLabel, stepMethodPendingReasonLabel } from '@/lib/semantic';
 import { soonestPendingStepTimer } from '@/lib/stepTransitions';
 import { formatTimelineOffset } from '@/lib/timeline';
@@ -16,7 +17,7 @@ import { eventTitle } from './EventDetails';
 /** Why a closed run failed, and the event to read first. */
 export interface RunFailure {
   message: string;
-  eventId: number;
+  eventId: HistoryEventId;
 }
 
 const FAILED_STEP_EVENT_TYPES = new Set(['StepExecuteFailed', 'StepWaitForFailed']);
@@ -41,7 +42,7 @@ export function RunFailureBody({ failure }: { failure: RunFailure }) {
 }
 
 /** The run line's button that selects the event it names. */
-export function RunLineJump({ eventId, onJumpToEvent }: { eventId: number; onJumpToEvent: (eventId: number) => void }) {
+export function RunLineJump({ eventId, onJumpToEvent }: { eventId: HistoryEventId; onJumpToEvent: (eventId: HistoryEventId) => void }) {
   return (
     <button className="run-failure-jump" onClick={() => onJumpToEvent(eventId)} type="button">
       Event #{eventId}
@@ -55,7 +56,7 @@ export interface RunState {
   isOpen: boolean;
   title: string;
   stepType: string;
-  eventId: number;
+  eventId: HistoryEventId;
   /** The soonest pending timer for the Step named by the newest WaitFor. */
   timer?: { conditionId: string; firesAtMs: number };
 }

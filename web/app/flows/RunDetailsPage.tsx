@@ -23,6 +23,7 @@ import {
   withFlowStart,
   type HistoryPageSize,
 } from '@/lib/history';
+import { positiveHistoryEventIdOf, type HistoryEventId } from '@/lib/historyEventId';
 import { isTransientGatewayResponse, readResponseJSON } from '@/lib/http';
 import { nextStepTransitionAt } from '@/lib/stepTransitions';
 import { buildSelectedTimelineRelations } from '@/lib/timeline';
@@ -404,7 +405,8 @@ export function RunDetailsPage({
   const [stateWriteKind, setStateWriteKind] = useState<StateWriteKind | null>(null);
   const [waitCycle, setWaitCycle] = useState(0);
   const [runDataRequest, setRunDataRequest] = useState(0);
-  const [rawHydratedEvents, setHydratedEvents] = useState<Record<number, FlowHistoryEvent>>({});
+  // Keyed by the decimal event ID.
+  const [rawHydratedEvents, setHydratedEvents] = useState<Record<string, FlowHistoryEvent>>({});
   const [dataWarnings, setDataWarnings] = useState<string[]>([]);
   const [sidebarWidths, setSidebarWidths] = useState<Record<SidebarKind, number>>(() => ({
     graph: storedSidebarWidth('graph'),
@@ -418,8 +420,8 @@ export function RunDetailsPage({
   const publishedStateLoad = useRef(0);
   const checkedStepTransitions = useRef<{ runIdentity: string; throughMs: number } | null>(null);
   const blobCache = useRef(new Map<string, unknown>());
-  const hydratingEventIDs = useRef(new Set<number>());
-  const hydratedEventIDs = useRef(new Set<number>());
+  const hydratingEventIDs = useRef(new Set<HistoryEventId>());
+  const hydratedEventIDs = useRef(new Set<HistoryEventId>());
   // Every Events view shares one panel, so switching views keeps its width.
   const sidebarKind: SidebarKind = isEventsViewShown ? 'timeline' : 'graph';
   const sidebarWidth = sidebarWidths[sidebarKind];
@@ -554,7 +556,7 @@ export function RunDetailsPage({
     hydratingEventIDs.current.add(event.eventId);
     try {
       const hydrated = await hydrateBlobs(flowId, event, blobCache.current);
-      setHydratedEvents((current) => ({ ...current, [event.eventId]: hydrated.value }));
+      setHydratedEvents((current) => ({ ...current, [String(event.eventId)]: hydrated.value }));
       hydratedEventIDs.current.add(event.eventId);
       if (hydrated.error) addDataWarning(hydrated.error);
     } catch {
@@ -672,7 +674,7 @@ export function RunDetailsPage({
     ? savedHistorySettings.values
     : undefined;
 
-  const nextInternalEventId = runHistory.newest?.nextInternalEventId ?? 0;
+  const nextInternalEventId = runHistory.newest?.nextInternalEventId ?? 0n;
   const showsLiveStepState = shownTab === 'overview' || shownTab === 'timeline';
   const stepTransitionAt = useMemo(() => {
     const checked = checkedStepTransitions.current;
@@ -706,7 +708,7 @@ export function RunDetailsPage({
       !autoRefresh
       || !summary
       || terminalStatuses.has(summary.flowStatusCode)
-      || nextInternalEventId <= 0
+      || nextInternalEventId <= 0n
       || isViewingEarlierRunAttempt
     ) return;
 
@@ -805,15 +807,15 @@ export function RunDetailsPage({
   const selectedRaw = selectedEventInView
     ?? (isEventsViewShown ? failedEventOnPage ?? timelineEvents.at(-1) : failedEvent ?? latestEvent)
     ?? null;
-  const selected = selectedRaw ? hydratedEvents[selectedRaw.eventId] ?? selectedRaw : null;
+  const selected = selectedRaw ? hydratedEvents[String(selectedRaw.eventId)] ?? selectedRaw : null;
   // Views outside Timeline read the newest window, with FlowStart for start details and routing.
   const historyWithFlowStart = useMemo(() => withFlowStart(history, flowStartEvent), [flowStartEvent, history]);
   const displayedHistory = useMemo(
-    () => historyWithFlowStart.map((event) => hydratedEvents[event.eventId] ?? event),
+    () => historyWithFlowStart.map((event) => hydratedEvents[String(event.eventId)] ?? event),
     [historyWithFlowStart, hydratedEvents],
   );
   const displayedTimelineEvents = useMemo(
-    () => timelineEvents.map((event) => hydratedEvents[event.eventId] ?? event),
+    () => timelineEvents.map((event) => hydratedEvents[String(event.eventId)] ?? event),
     [hydratedEvents, timelineEvents],
   );
   // The Timeline, the Execution graph and the Design share one event page.
@@ -867,7 +869,7 @@ export function RunDetailsPage({
   }, [selectTab]);
 
 
-  const jumpToEvent = useCallback(async (eventId: number) => {
+  const jumpToEvent = useCallback(async (eventId: HistoryEventId) => {
     setError('');
     // A jump stays in the Events view on screen; other tabs open the Timeline.
     if (!isEventsTab(shownTab)) selectTab('timeline');
@@ -882,16 +884,16 @@ export function RunDetailsPage({
   }, [jumpInTimeline, selectTab, selectedEvent, shownTab]);
 
   // The selected event lives in the URL, so a link or a reload opens the same event.
-  const requestedEventId = Number(searchParams.get(RUN_EVENT_PARAM)) || 0;
+  const requestedEventId = positiveHistoryEventIdOf(searchParams.get(RUN_EVENT_PARAM)) ?? 0n;
   const hasOpenedRequestedEvent = useRef(false);
   useEffect(() => {
-    if (hasOpenedRequestedEvent.current || requestedEventId <= 0 || history.length === 0) return;
+    if (hasOpenedRequestedEvent.current || requestedEventId <= 0n || history.length === 0) return;
     hasOpenedRequestedEvent.current = true;
     if (isEventsTab(shownTab)) void jumpToEvent(requestedEventId);
   }, [history.length, jumpToEvent, requestedEventId, shownTab]);
   useEffect(() => {
     if (selectedEventIsOutsidePage) setSelectedEvent(null);
-    if (!selectedEvent || (!hasOpenedRequestedEvent.current && requestedEventId > 0)) return;
+    if (!selectedEvent || (!hasOpenedRequestedEvent.current && requestedEventId > 0n)) return;
     const selectedEventId = selectedEventInView ? String(selectedEventInView.eventId) : null;
     if (searchParams.get(RUN_EVENT_PARAM) === selectedEventId) return;
     hasOpenedRequestedEvent.current = true;
@@ -908,7 +910,7 @@ export function RunDetailsPage({
     setSelectedEvent(event);
   }, [highlightEvent]);
 
-  const selectRelatedEvent = useCallback((eventId: number) => {
+  const selectRelatedEvent = useCallback((eventId: HistoryEventId) => {
     const target = selectionEvents.find((event) => event.eventId === eventId);
     if (!target) return;
     setSelectedEvent(target);
@@ -963,13 +965,13 @@ export function RunDetailsPage({
       onNewerPage: () => navigateTimeline(runHistory.showNewer),
       onOlderPage: () => navigateTimeline(runHistory.showOlder),
       onOldestPage: () => navigateTimeline(() => runHistory.showOldest(
-        pagePosition && pagePosition.pageCount > 1 ? pagePosition.oldestPageLastEventId + 1 : undefined,
+        pagePosition && pagePosition.pageCount > 1 ? pagePosition.oldestPageLastEventId + 1n : undefined,
       )),
     };
 
   // Blob loading reads the events as loaded, so placeholders shown while decrypting are never stored.
   const loadedEvents = useMemo(() => {
-    const byId = new Map<number, FlowHistoryEvent>();
+    const byId = new Map<HistoryEventId, FlowHistoryEvent>();
     for (const event of [...(runHistory.newest?.events ?? []), ...(timelineWindow?.events ?? [])]) byId.set(event.eventId, event);
     if (runHistory.flowStartEvent) byId.set(runHistory.flowStartEvent.eventId, runHistory.flowStartEvent);
     return byId;
@@ -1624,7 +1626,7 @@ function runStepDurabilityOf(flowStartEvent: FlowHistoryEvent | null | undefined
 
 /** Whether event IDs are missing between FlowStart and the next event of a page. */
 function hasGapAfterFlowStart(events: FlowHistoryEvent[]): boolean {
-  return events[0]?.eventId === 1 && events.length > 1 && events[1].eventId > 2;
+  return events[0]?.eventId === 1n && events.length > 1 && events[1].eventId > 2n;
 }
 
 /** The current time, ticking each second only while isTicking, so an open run's duration counts up. */

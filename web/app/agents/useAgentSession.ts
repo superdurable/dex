@@ -57,7 +57,7 @@ export function sessionReadSequence(): number {
  * Encrypted values decrypt in this browser through the codec endpoint, and the session reads again when the endpoint
  * changes. Values it cannot decrypt show locked.
  */
-export function useAgentSession(flowId: string, reloadKey: number) {
+export function useAgentSession(flowId: string, reloadKey: number | bigint) {
   const { store } = usePayloadCodec();
   const [slot, setSlot] = useState<HeldSessionSlot>(() => ({ flowId, store, held: nothingHeld() }));
   const [includeChunks, setIncludeChunks] = useState(false);

@@ -8,13 +8,14 @@
 
 // The only reader of optional retained-history and related-event history fields.
 
+import { positiveHistoryEventIdOf, type HistoryEventId } from './historyEventId';
 import { positiveRunAttempt } from './timeTravel';
 import type { FlowHistoryEvent } from './types';
 
 /** An inclusive range of event IDs. */
 export interface EventIdRange {
-  firstEventId: number;
-  lastEventId: number;
+  firstEventId: HistoryEventId;
+  lastEventId: HistoryEventId;
 }
 
 /** What a history page response reports about the retained history window. */
@@ -45,22 +46,22 @@ export function prunedEventIdRangeOf(
 export function reportedRetainedHistoryOf(page: unknown): ReportedRetainedHistory | undefined {
   const response = record(page);
   const range = record(response.prunedEventIdRange);
-  const firstEventId = eventIdValue(range.startEventId ?? range.start);
-  const lastEventId = eventIdValue(range.endEventId ?? range.end);
+  const firstEventId = positiveHistoryEventIdOf(range.startEventId ?? range.start);
+  const lastEventId = positiveHistoryEventIdOf(range.endEventId ?? range.end);
   if (firstEventId !== undefined && lastEventId !== undefined && firstEventId <= lastEventId) {
     return { prunedEventIdRange: { firstEventId, lastEventId } };
   }
-  const firstRetainedEventId = eventIdValue(response.firstRetainedEventId);
+  const firstRetainedEventId = positiveHistoryEventIdOf(response.firstRetainedEventId);
   if (firstRetainedEventId === undefined) return undefined;
   // FlowStart (event 1) is always retained, so only a later first event implies a gap.
-  return firstRetainedEventId > 2
-    ? { prunedEventIdRange: { firstEventId: 2, lastEventId: firstRetainedEventId - 1 } }
+  return firstRetainedEventId > 2n
+    ? { prunedEventIdRange: { firstEventId: 2n, lastEventId: firstRetainedEventId - 1n } }
     : {};
 }
 
 /** The event ID of the WaitFor completion that an Execute event consumed. */
-export function waitForCompletedEventIdOf(event: FlowHistoryEvent): number | undefined {
-  return eventIdValue(record(event.payload.context).waitForCompletedEventId);
+export function waitForCompletedEventIdOf(event: FlowHistoryEvent): HistoryEventId | undefined {
+  return positiveHistoryEventIdOf(record(event.payload.context).waitForCompletedEventId);
 }
 
 /** The time of the WaitFor completion that an Execute event consumed. */
@@ -70,8 +71,8 @@ export function waitForCompletedTimeOf(event: FlowHistoryEvent): string | undefi
 }
 
 /** The event ID of the decision that started the Step execution of its first event. */
-export function decidingEventIdOf(event: FlowHistoryEvent): number | undefined {
-  return eventIdValue(record(event.payload.context).fromEventId);
+export function decidingEventIdOf(event: FlowHistoryEvent): HistoryEventId | undefined {
+  return positiveHistoryEventIdOf(record(event.payload.context).fromEventId);
 }
 
 /**
@@ -84,23 +85,17 @@ export function decidingEventIdOf(event: FlowHistoryEvent): number | undefined {
 export function inferPrunedEventIdRange(oldestEvents: FlowHistoryEvent[]): EventIdRange | undefined {
   const [flowStart, nextEvent] = oldestEvents;
   if (!flowStart || !nextEvent) return undefined;
-  if (flowStart.eventId !== 1 || flowStart.type !== 'FlowStartedOrContinued') return undefined;
+  if (flowStart.eventId !== 1n || flowStart.type !== 'FlowStartedOrContinued') return undefined;
   const flowStartRunAttempt = positiveRunAttempt(flowStart.runAttempt);
   if (flowStartRunAttempt === 0 || positiveRunAttempt(nextEvent.runAttempt) !== flowStartRunAttempt) {
     return undefined;
   }
-  if (nextEvent.type === 'TimeTravelFork' || nextEvent.eventId <= 2) return undefined;
-  return { firstEventId: 2, lastEventId: nextEvent.eventId - 1 };
+  if (nextEvent.type === 'TimeTravelFork' || nextEvent.eventId <= 2n) return undefined;
+  return { firstEventId: 2n, lastEventId: nextEvent.eventId - 1n };
 }
 
-export function isEventIdInRange(range: EventIdRange | undefined, eventId: number): boolean {
+export function isEventIdInRange(range: EventIdRange | undefined, eventId: HistoryEventId): boolean {
   return range !== undefined && eventId >= range.firstEventId && eventId <= range.lastEventId;
-}
-
-/** protojson sends int64 event IDs as strings; Go structs send numbers. */
-function eventIdValue(value: unknown): number | undefined {
-  const parsed = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
-  return typeof parsed === 'number' && Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
 function record(value: unknown): Record<string, unknown> {

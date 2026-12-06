@@ -197,10 +197,13 @@ func TestMapHistoryPagePassesPrunedRangeAndRelatedEventIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	pruned := decoded["prunedEventIdRange"].(map[string]interface{})
-	if pruned["startEventId"] != float64(2) || pruned["endEventId"] != float64(8) {
+	if pruned["startEventId"] != "2" || pruned["endEventId"] != "8" || decoded["nextInternalEventId"] != "13" {
 		t.Fatalf("pruned range: %s", encoded)
 	}
 	event := decoded["events"].([]interface{})[0].(map[string]interface{})
+	if event["eventId"] != "12" {
+		t.Fatalf("event ID: %s", encoded)
+	}
 	context := event["payload"].(map[string]interface{})["context"].(map[string]interface{})
 	if context["fromEventId"] != "4" || context["waitForCompletedEventId"] != "9" || context["waitForCompletedTime"] != "2026-10-30T12:00:00Z" {
 		t.Fatalf("related event IDs: %s", encoded)

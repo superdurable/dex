@@ -626,7 +626,7 @@ func (h *handler) cloneForkFlow(response http.ResponseWriter, request *http.Requ
 		RunID:            result.GetRunId(),
 		SourceRunID:      result.GetSourceRunId(),
 		SourceRunAttempt: result.GetSourceRunAttempt(),
-		SourceEventID:    result.GetSourceEventId(),
+		SourceEventID:    historyEventID(result.GetSourceEventId()),
 	})
 }
 

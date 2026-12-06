@@ -129,14 +129,14 @@ func mapHistoryPage(response *dexpb.GetHistoryEventsResponse) (historyPage, erro
 	var prunedEventIDRange *historyEventIDRange
 	if pruned := response.GetPrunedEventIdRange(); pruned != nil {
 		prunedEventIDRange = &historyEventIDRange{
-			StartEventID: pruned.GetStartEventId(),
-			EndEventID:   pruned.GetEndEventId(),
+			StartEventID: historyEventID(pruned.GetStartEventId()),
+			EndEventID:   historyEventID(pruned.GetEndEventId()),
 		}
 	}
 	return historyPage{
 		Events:              events,
 		NextPageToken:       base64.StdEncoding.EncodeToString(response.GetNextPageToken()),
-		NextInternalEventID: response.GetNextInternalEventId(),
+		NextInternalEventID: historyEventID(response.GetNextInternalEventId()),
 		PrunedEventIDRange:  prunedEventIDRange,
 	}, nil
 }
@@ -179,7 +179,7 @@ func mapHistoryEvent(event *dexpb.FlowHistoryEvent) (historyEvent, error) {
 		return historyEvent{}, fmt.Errorf("map history event %d: %w", event.GetEventId(), err)
 	}
 	return historyEvent{
-		EventID:    event.GetEventId(),
+		EventID:    historyEventID(event.GetEventId()),
 		EventTime:  timestamp(event.GetEventTime()),
 		Type:       eventType,
 		Payload:    mappedPayload,

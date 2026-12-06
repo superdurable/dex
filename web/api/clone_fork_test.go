@@ -122,6 +122,78 @@ func TestTimeTravelRejectsAnEventIDPointWithoutAnEventID(t *testing.T) {
 	}
 }
 
+// historyEventIDsTestClient serves one history page whose event ID exceeds 2^53.
+type historyEventIDsTestClient struct {
+	runHistoryOperationsTestClient
+	historyRequests []*dexpb.GetHistoryEventsRequest
+}
+
+func (c *historyEventIDsTestClient) GetHistoryEvents(
+	_ context.Context,
+	request *dexpb.GetHistoryEventsRequest,
+	_ ...grpc.CallOption,
+) (*dexpb.GetHistoryEventsResponse, error) {
+	c.historyRequests = append(c.historyRequests, request)
+	return &dexpb.GetHistoryEventsResponse{
+		Events: []*dexpb.FlowHistoryEvent{{
+			EventId: 9007199254740993,
+			Payload: &dexpb.FlowHistoryEvent_StepExecuteCompleted{StepExecuteCompleted: &dexpb.StepExecuteCompletedEvent{
+				Context: &dexpb.StepMethodEventContext{StepExecutionId: "ReviewStep-1", FromEventId: 9007199254740991},
+			}},
+		}},
+		NextInternalEventId: 9007199254740994,
+		PrunedEventIdRange:  &dexpb.HistoryEventIDRange{StartEventId: 2, EndEventId: 9007199254740992},
+	}, nil
+}
+
+func TestHistoryEventIDAboveTwoToThe53RoundTripsIntoTimeTravelAndCloneFork(t *testing.T) {
+	client := &historyEventIDsTestClient{}
+	mux := http.NewServeMux()
+	RegisterHandlers(mux, client)
+	historyResponse := httptest.NewRecorder()
+	mux.ServeHTTP(historyResponse, httptest.NewRequest(http.MethodGet,
+		"/api/flows/history?flowId=order-1&runId=run-1&startInternalEventId=9007199254740993", nil))
+	if historyResponse.Code != http.StatusOK {
+		t.Fatalf("history status = %d body=%q", historyResponse.Code, historyResponse.Body.String())
+	}
+	if got := client.historyRequests[0].GetStartInternalEventId(); got != 9007199254740993 {
+		t.Fatalf("startInternalEventId = %d", got)
+	}
+	body := historyResponse.Body.String()
+	for _, want := range []string{
+		`"eventId":"9007199254740993"`,
+		`"nextInternalEventId":"9007199254740994"`,
+		`"startEventId":"2"`,
+		`"endEventId":"9007199254740992"`,
+		`"fromEventId":"9007199254740991"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("history body lacks %s: %s", want, body)
+		}
+	}
+
+	// The browser sends back the event ID text it read.
+	var page struct {
+		Events []struct {
+			EventID json.RawMessage `json:"eventId"`
+		} `json:"events"`
+	}
+	if err := json.Unmarshal(historyResponse.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	eventIDJSON := string(page.Events[0].EventID)
+	timeTravelResponse := performRunHistoryOperation(&client.runHistoryOperationsTestClient, "/api/flows/time-travel",
+		`{"flowId":"order-1","runId":"run-1","timeTravelType":6,"eventId":`+eventIDJSON+`,"reason":"replay"}`)
+	if timeTravelResponse.Code != http.StatusOK || client.resetRequests[0].GetEventId() != 9007199254740993 {
+		t.Fatalf("time travel status = %d requests = %+v", timeTravelResponse.Code, client.resetRequests)
+	}
+	cloneForkResponse := performRunHistoryOperation(&client.runHistoryOperationsTestClient, "/api/flows/clone-fork",
+		`{"sourceFlowId":"order-1","flowId":"order-1-fork","pointType":6,"eventId":`+eventIDJSON+`,"reason":"branch"}`)
+	if cloneForkResponse.Code != http.StatusOK || client.cloneForkRequests[0].GetEventId() != 9007199254740993 {
+		t.Fatalf("clone fork status = %d requests = %+v", cloneForkResponse.Code, client.cloneForkRequests)
+	}
+}
+
 func TestCloneForkSendsTheEventPointAndOptions(t *testing.T) {
 	client := &runHistoryOperationsTestClient{}
 	response := performRunHistoryOperation(client, "/api/flows/clone-fork", `{
@@ -145,6 +217,9 @@ func TestCloneForkSendsTheEventPointAndOptions(t *testing.T) {
 	workerTarget := request.GetFlowConfigOverride().GetWorkerTarget()
 	if !workerTarget.GetIsPullMode() || workerTarget.GetTaskQueue() != "fork-queue" {
 		t.Fatalf("worker target override = %+v", workerTarget)
+	}
+	if !strings.Contains(response.Body.String(), `"sourceEventId":"12"`) {
+		t.Fatalf("clone fork body = %s", response.Body.String())
 	}
 	var result cloneForkFlowResponse
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {

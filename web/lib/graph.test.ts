@@ -16,7 +16,7 @@ function event(
   context: Record<string, unknown> = {},
   payload: Record<string, unknown> = {},
 ): FlowHistoryEvent {
-  return { eventId, eventTime: null, type, payload: { ...payload, context } };
+  return { eventId: BigInt(eventId), eventTime: null, type, payload: { ...payload, context } };
 }
 
 describe('step graph', () => {
@@ -472,7 +472,7 @@ describe('step graph', () => {
 
 describe('buildStepGraph for a partial history window', () => {
   const boundaryStep: FlowHistoryEvent = {
-    eventId: 5001,
+    eventId: 5001n,
     eventTime: null,
     type: 'StepExecuteCompleted',
     payload: { context: { stepExecutionId: 'Review-9', fromStepExecutionId: 'Intake-9', stepType: 'Review' } },

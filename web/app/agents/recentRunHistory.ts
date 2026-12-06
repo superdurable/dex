@@ -36,7 +36,7 @@ export async function loadRecentRunHistory(
   if (previous && previous.runId === runId && previous.runAttempt === runAttempt) {
     return {
       ...previous,
-      historyWindow: await appendToNewestHistoryWindow(loadPage, previous.historyWindow, 0),
+      historyWindow: await appendToNewestHistoryWindow(loadPage, previous.historyWindow, 0n),
     };
   }
   const [latestEventIdHint, oldest] = await Promise.all([

@@ -30,22 +30,22 @@ import {
 import { laneIndexToPageIndex, pageIndexToLaneIndex } from './timelineOverview';
 
 function step(eventId: number, type: FlowHistoryEvent['type'], stepType: string): FlowHistoryEvent {
-  return { eventId, eventTime: '', type, payload: { context: { stepType, stepExecutionId: `${stepType}-${eventId}` } } };
+  return { eventId: BigInt(eventId), eventTime: '', type, payload: { context: { stepType, stepExecutionId: `${stepType}-${eventId}` } } };
 }
 
 function rpc(eventId: number, rpcName: string): FlowHistoryEvent {
-  return { eventId, eventTime: '', type: 'RpcExecutionCompleted', payload: { rpcName } };
+  return { eventId: BigInt(eventId), eventTime: '', type: 'RpcExecutionCompleted', payload: { rpcName } };
 }
 
 const pageEvents: FlowHistoryEvent[] = [
-  { eventId: 1, eventTime: '', type: 'FlowStartedOrContinued', payload: {} },
+  { eventId: 1n, eventTime: '', type: 'FlowStartedOrContinued', payload: {} },
   step(2, 'StepWaitForCompleted', 'Charge'),
   step(3, 'StepExecuteCompleted', 'Charge'),
   step(4, 'StepExecuteCompleted', 'Refund'),
   rpc(5, 'getStatus'),
   rpc(6, 'cancelOrder'),
   rpc(7, 'getStatus'),
-  { eventId: 8, eventTime: '', type: 'ChannelExternalPublish', payload: { messages: [{ channelName: 'orders' }, { channelName: 'audit' }] } },
+  { eventId: 8n, eventTime: '', type: 'ChannelExternalPublish', payload: { messages: [{ channelName: 'orders' }, { channelName: 'audit' }] } },
 ];
 
 function optionsFor(filter: TimelineEventFilter, events: readonly FlowHistoryEvent[]) {
@@ -53,7 +53,7 @@ function optionsFor(filter: TimelineEventFilter, events: readonly FlowHistoryEve
 }
 
 function shownIds(filter: TimelineEventFilter): number[] {
-  return pageEvents.filter((event) => isTimelineEventShown(filter, event)).map((event) => event.eventId);
+  return pageEvents.filter((event) => isTimelineEventShown(filter, event)).map((event) => Number(event.eventId));
 }
 
 function memoryStorage(entries: Record<string, string> = {}): Storage {

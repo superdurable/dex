@@ -96,7 +96,8 @@ export type HistoryEventType =
   | 'TimeTravelFork';
 
 export interface FlowHistoryEvent {
-  eventId: number;
+  /** The int64 event ID; the Web API sends it as decimal text. */
+  eventId: bigint;
   eventTime: string | null;
   type: HistoryEventType;
   payload: Record<string, unknown>;
@@ -107,7 +108,7 @@ export interface FlowHistoryEvent {
 export interface HistoryPage {
   events: FlowHistoryEvent[];
   nextPageToken: string;
-  nextInternalEventId: number;
+  nextInternalEventId: bigint;
 }
 
 export interface StreamMessage {

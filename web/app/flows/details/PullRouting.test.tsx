@@ -38,7 +38,7 @@ describe('pull routing', () => {
     expect(markup).toContain('>Sticky Worker ID<');
   });
   it('shows the Task queue and restores closed-run sticky data from Step history', () => {
-    const routing = flowRoutingData(null, [{ eventId: 1, eventTime: null, type: 'FlowStartedOrContinued', payload: { flowConfig: { workerTarget: { isPullMode: true } } } }, { eventId: 2, eventTime: null, type: 'StepExecuteCompleted', payload: { context: { pullRouting: { servedByAppWorkerId: 'last-worker' } } } }]);
+    const routing = flowRoutingData(null, [{ eventId: 1n, eventTime: null, type: 'FlowStartedOrContinued', payload: { flowConfig: { workerTarget: { isPullMode: true } } } }, { eventId: 2n, eventTime: null, type: 'StepExecuteCompleted', payload: { context: { pullRouting: { servedByAppWorkerId: 'last-worker' } } } }]);
     const markup = renderToStaticMarkup(<FlowRouting flowType="PaymentFlow" routing={routing} />);
     expect(markup).toMatch(/<dt>Task queue<\/dt><dd[^>]*>default<\/dd>/);
     expect(markup).not.toContain('PaymentFlow');
@@ -58,9 +58,9 @@ describe('pull routing', () => {
   });
   it('uses closed-run sticky state after an RPC and ignores failed method Workers', () => {
     const routing = flowRoutingData(null, [
-      { eventId: 1, eventTime: null, type: 'FlowStartedOrContinued', payload: { flowConfig: { workerTarget: { isPullMode: true } } } },
-      { eventId: 2, eventTime: null, type: 'StepExecuteFailed', payload: { context: { pullRouting: { servedByAppWorkerId: 'failed-worker' } } } },
-      { eventId: 3, eventTime: null, type: 'FlowClosed', payload: { stickyAppWorkerId: 'rpc-worker' } },
+      { eventId: 1n, eventTime: null, type: 'FlowStartedOrContinued', payload: { flowConfig: { workerTarget: { isPullMode: true } } } },
+      { eventId: 2n, eventTime: null, type: 'StepExecuteFailed', payload: { context: { pullRouting: { servedByAppWorkerId: 'failed-worker' } } } },
+      { eventId: 3n, eventTime: null, type: 'FlowClosed', payload: { stickyAppWorkerId: 'rpc-worker' } },
     ]);
     expect(routing.stickyAppWorkerId).toBe('rpc-worker');
   });

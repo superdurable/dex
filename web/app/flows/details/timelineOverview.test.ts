@@ -25,7 +25,7 @@ const baseMs = Date.parse('2026-11-09T10:00:00Z');
 
 function eventAt(eventId: number, offsetMs: number | null, type: FlowHistoryEvent['type'] = 'StepExecuteCompleted', context: Record<string, unknown> = {}): FlowHistoryEvent {
   return {
-    eventId,
+    eventId: BigInt(eventId),
     eventTime: offsetMs === null ? '' : new Date(baseMs + offsetMs).toISOString(),
     type,
     payload: { context: { stepType: 'Tick', stepExecutionId: `Tick-${eventId}`, ...context } },

@@ -242,7 +242,7 @@ describe('blob-referenced history and Step input Values', () => {
 
 describe('the latest history write of a tool record', () => {
   const writes = (...values: unknown[]) => values.map((value, index) => ({
-    ...historyEvent(value), eventId: 7 + index,
+    ...historyEvent(value), eventId: BigInt(7 + index),
   }) as FlowHistoryEvent);
   const awaiting = jsonValue({ ...callRecord, status: 'awaiting_approval', output: null });
 

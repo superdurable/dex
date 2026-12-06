@@ -142,7 +142,7 @@ describe('readSession', () => {
   it('reads running and backoff with attempt n of m from the Step options or history', () => {
     const running = activeToolStep('c1', { phase: 'STEP_METHOD_INVOCATION_PHASE_RUNNING', attempt: 2 }, 'CallTool');
     const history: FlowHistoryEvent = {
-      eventId: 9, eventTime: null, type: 'StepExecuteCompleted',
+      eventId: 9n, eventTime: null, type: 'StepExecuteCompleted',
       payload: { context: { stepType: 'CallTool', methodOptions: { retryPolicy: { maximumAttempts: 3 } } } },
     };
     expect(callsOf([state(), requestOf(1, 'c1'), toolCall('c1', 'approved')], [running], [history])[0])
@@ -196,7 +196,7 @@ describe('readSession', () => {
     };
     const payload = btoa(JSON.stringify(record));
     const event: FlowHistoryEvent = {
-      eventId: 20, eventTime: null, type: 'StepExecuteCompleted',
+      eventId: 20n, eventTime: null, type: 'StepExecuteCompleted',
       payload: {
         context: { stepExecutionId: 'AwaitToolApproval-1' },
         output: { upsertAttributes: [{ key: 'AgentToolCalls/old', value: { objValue: { encoding: 'json', payload } } }] },
@@ -208,7 +208,7 @@ describe('readSession', () => {
 
   it('marks only the message whose Step moved the session to AwaitUserMessage as a turn end', () => {
     const written = (eventId: number, sequences: number[], nextStepType: string): FlowHistoryEvent => ({
-      eventId, eventTime: null, type: 'StepExecuteCompleted',
+      eventId: BigInt(eventId), eventTime: null, type: 'StepExecuteCompleted',
       payload: {
         context: { stepExecutionId: `RunModel-${eventId}` },
         output: {
@@ -232,9 +232,9 @@ describe('readSession', () => {
     expect(view.latestTurnEndEventId).toBe('14');
   });
 
-  it('keeps an int64 turn-end event ID read as text, and finds the latest turn end without a message', () => {
-    const turnEnd = (eventId: number | string, upsertAttributes: unknown[]): FlowHistoryEvent => ({
-      eventId: eventId as number, eventTime: null, type: 'StepExecuteCompleted',
+  it('keeps an int64 turn-end event ID exactly, and finds the latest turn end without a message', () => {
+    const turnEnd = (eventId: string, upsertAttributes: unknown[]): FlowHistoryEvent => ({
+      eventId: BigInt(eventId), eventTime: null, type: 'StepExecuteCompleted',
       payload: { output: { upsertAttributes, stepDecision: { nextSteps: [{ stepType: 'AwaitUserMessage' }] } } },
     });
     const view = readSession({

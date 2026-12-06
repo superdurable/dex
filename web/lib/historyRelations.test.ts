@@ -19,7 +19,7 @@ import { stepEvent } from './historyTestServer';
 import type { FlowHistoryEvent } from './types';
 
 const flowStart: FlowHistoryEvent = {
-  eventId: 1,
+  eventId: 1n,
   eventTime: '2026-10-24T17:00:00Z',
   type: 'FlowStartedOrContinued',
   payload: {},
@@ -32,9 +32,9 @@ describe('retained history fields', () => {
     expect(reportedRetainedHistoryOf({
       firstRetainedEventId: '1',
       prunedEventIdRange: { startEventId: '2', endEventId: '4000' },
-    })).toEqual({ prunedEventIdRange: { firstEventId: 2, lastEventId: 4000 } });
+    })).toEqual({ prunedEventIdRange: { firstEventId: 2n, lastEventId: 4000n } });
     expect(reportedRetainedHistoryOf({ firstRetainedEventId: 4001 }))
-      .toEqual({ prunedEventIdRange: { firstEventId: 2, lastEventId: 4000 } });
+      .toEqual({ prunedEventIdRange: { firstEventId: 2n, lastEventId: 4000n } });
     expect(reportedRetainedHistoryOf({ firstRetainedEventId: 1, prunedEventIdRange: {} })).toEqual({});
   });
 
@@ -49,14 +49,14 @@ describe('retained history fields', () => {
 
   it('prefers a reported range and keeps an inferred gap over a report of no gap', () => {
     const oldest = [flowStart, stepEvent(4001, 'StepWaitForCompleted', { stepExecutionId: 'Step-2000' })];
-    const inferred = { firstEventId: 2, lastEventId: 4000 };
+    const inferred = { firstEventId: 2n, lastEventId: 4000n };
 
     expect(prunedEventIdRangeOf(undefined, oldest)).toEqual(inferred);
     expect(prunedEventIdRangeOf(reportedRetainedHistoryOf({ firstRetainedEventId: 1 }), oldest)).toEqual(inferred);
     expect(prunedEventIdRangeOf(
       reportedRetainedHistoryOf({ firstRetainedEventId: 5001, prunedEventIdRange: { startEventId: 2, endEventId: 5000 } }),
       oldest,
-    )).toEqual({ firstEventId: 2, lastEventId: 5000 });
+    )).toEqual({ firstEventId: 2n, lastEventId: 5000n });
     expect(prunedEventIdRangeOf(reportedRetainedHistoryOf({ firstRetainedEventId: 2 }), [flowStart])).toBeUndefined();
   });
 
@@ -67,9 +67,9 @@ describe('retained history fields', () => {
       waitForCompletedTime: '2026-10-24T17:00:12Z',
       fromEventId: 9,
     });
-    expect(waitForCompletedEventIdOf(execute)).toBe(12);
+    expect(waitForCompletedEventIdOf(execute)).toBe(12n);
     expect(waitForCompletedTimeOf(execute)).toBe('2026-10-24T17:00:12Z');
-    expect(decidingEventIdOf(execute)).toBe(9);
+    expect(decidingEventIdOf(execute)).toBe(9n);
     const legacy = stepEvent(31, 'StepExecuteCompleted', { stepExecutionId: 'Review-4' });
     expect(waitForCompletedEventIdOf(legacy)).toBeUndefined();
     expect(waitForCompletedTimeOf(legacy)).toBeUndefined();
@@ -78,14 +78,14 @@ describe('retained history fields', () => {
 
   it('infers pruning only from a gap after FlowStart within one run attempt', () => {
     const retained = stepEvent(4001, 'StepWaitForCompleted', { stepExecutionId: 'Step-2000' });
-    expect(inferPrunedEventIdRange([flowStart, retained])).toEqual({ firstEventId: 2, lastEventId: 4000 });
-    expect(inferPrunedEventIdRange([flowStart, { ...retained, eventId: 2 }])).toBeUndefined();
+    expect(inferPrunedEventIdRange([flowStart, retained])).toEqual({ firstEventId: 2n, lastEventId: 4000n });
+    expect(inferPrunedEventIdRange([flowStart, { ...retained, eventId: 2n }])).toBeUndefined();
     expect(inferPrunedEventIdRange([flowStart])).toBeUndefined();
   });
 
   it('does not infer pruning from the gap a Time Travel fork leaves', () => {
     const fork: FlowHistoryEvent = {
-      eventId: 4,
+      eventId: 4n,
       eventTime: '2026-10-24T17:00:05Z',
       type: 'TimeTravelFork',
       payload: { previousRunAttempt: 1, targetRunAttempt: 1, targetEventId: '1' },

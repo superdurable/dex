@@ -163,7 +163,7 @@ const foldedRangeID = '__group:rounds:Step-1';
 /** A settled chain of Step executions, each returning the given Step decision. */
 function decidedChainHistory(steps: Array<[stepType: string, stepDecision: unknown]>): FlowHistoryEvent[] {
   const events: FlowHistoryEvent[] = [{
-    eventId: 1,
+    eventId: 1n,
     eventTime: '2026-10-24T17:00:00Z',
     type: 'FlowStartedOrContinued',
     payload: { initialStart: { startStepType: steps[0][0] } },
@@ -175,7 +175,7 @@ function decidedChainHistory(steps: Array<[stepType: string, stepDecision: unkno
     counts.set(stepType, count);
     const context = { stepExecutionId: `${stepType}-${count}`, fromStepExecutionId, stepType };
     events.push({
-      eventId: events.length + 1,
+      eventId: BigInt(events.length + 1),
       eventTime: '2026-10-24T17:00:01Z',
       type: 'StepExecuteCompleted',
       payload: { context, output: { stepDecision } },
@@ -416,8 +416,8 @@ describe('Folded Graph', () => {
 
   it('reopens a hidden group when another event of the same Step is selected', async () => {
     storedValues.set(graphViewStorageKeys.isFolded, 'true');
-    const waitFor10 = loopEvents.find((event) => event.eventId === 20)!;
-    const execute10 = loopEvents.find((event) => event.eventId === 21)!;
+    const waitFor10 = loopEvents.find((event) => event.eventId === 20n)!;
+    const execute10 = loopEvents.find((event) => event.eventId === 21n)!;
     const { rerender } = render(graph(loopEvents, waitFor10));
     await waitFor(() => expect(shownNodeIDs()).toContain('Step-10'));
     fireEvent.click(screen.getByRole('button', { name: /Hide Steps/ }));
@@ -539,7 +539,7 @@ describe('Folded Graph', () => {
 
   it('opens the folded group that holds the selected Step', async () => {
     storedValues.set(graphViewStorageKeys.isFolded, 'true');
-    const selected = loopEvents.find((event) => event.eventId === 20)!;
+    const selected = loopEvents.find((event) => event.eventId === 20n)!;
     render(graph(loopEvents, selected));
     await waitFor(() => expect(shownNodeIDs()).toContain('Step-10'));
     expect(shownNodeIDs()).not.toContain(foldedRangeID);

@@ -556,7 +556,7 @@ export function historyRecords(events: readonly FlowHistoryEvent[]): HistoryReco
   const latestWrites = new Map<string, { key: string; value: unknown }>();
   let latestTurnEndEventId: string | null = null;
   for (const event of events) {
-    const turnEndEventId = isTurnEnd(event) ? historyEventIdText(event.eventId) : null;
+    const turnEndEventId = isTurnEnd(event) && event.eventId > 0n ? String(event.eventId) : null;
     if (turnEndEventId !== null) latestTurnEndEventId = turnEndEventId;
     const payload = asData(event.payload);
     const upserts = asData(payload.output).upsertAttributes;
@@ -595,15 +595,6 @@ export function historyRecords(events: readonly FlowHistoryEvent[]): HistoryReco
     if (record) calls.set(record.toolCallId, record);
   }
   return { calls, messageWriters, turnEndEvents, latestTurnEndEventId, locked, unavailable };
-}
-
-/**
- * Returns a history event ID as its decimal text, or null when it is not a positive integer.
- * Text passes through unchanged, so an int64 ID read as a string keeps every digit.
- */
-function historyEventIdText(eventId: unknown): string | null {
-  if (typeof eventId === 'string') return /^[1-9]\d*$/.test(eventId) ? eventId : null;
-  return typeof eventId === 'number' && Number.isSafeInteger(eventId) && eventId > 0 ? String(eventId) : null;
 }
 
 /** A completed Step whose decision waits for the next user message: the session is between turns after it. */

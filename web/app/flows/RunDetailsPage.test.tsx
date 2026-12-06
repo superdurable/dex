@@ -14,6 +14,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { PreferencesProvider } from '@/app/providers';
 import { useWebCatalog, WebCatalogProvider } from '@/app/catalog/WebCatalogProvider';
 import {
+  historyPageResponseJSON,
   historyTestServer,
   historyTestServerResponse,
   sequentialStepHistory,
@@ -61,7 +62,7 @@ function summary(runAttempt: number): FlowSummary {
 }
 
 function historyEvent(eventId: number, runAttempt: number, type: FlowHistoryEvent['type']): FlowHistoryEvent {
-  return { eventId, eventTime: '2026-10-24T17:00:00Z', type, payload: {}, runAttempt };
+  return { eventId: BigInt(eventId), eventTime: '2026-10-24T17:00:00Z', type, payload: {}, runAttempt };
 }
 
 const firstAttemptLineage = [
@@ -84,16 +85,18 @@ interface FakeDex {
 }
 
 /** Serves a lineage with server-zd paging: events at or after the cursor, at most one page. */
-function lineagePage(lineage: FlowHistoryEvent[], params: URLSearchParams): HistoryPage {
-  const start = Math.max(1, Number(params.get('startInternalEventId')));
+function lineagePage(lineage: FlowHistoryEvent[], params: URLSearchParams): unknown {
+  const requested = BigInt(params.get('startInternalEventId') ?? '0');
+  const start = requested > 1n ? requested : 1n;
   const size = Number(params.get('estimatePageSize') || '100');
   const matching = lineage.filter((event) => event.eventId >= start);
   const events = matching.slice(0, size);
-  return {
+  const page: HistoryPage = {
     events,
     nextPageToken: matching.length > size ? String(events[events.length - 1].eventId) : '',
-    nextInternalEventId: events.length > 0 ? events[events.length - 1].eventId + 1 : start,
+    nextInternalEventId: events.length > 0 ? events[events.length - 1].eventId + 1n : start,
   };
+  return historyPageResponseJSON(page);
 }
 
 function isNewestEventProbe(url: URL): boolean {
@@ -359,7 +362,7 @@ describe('run attempts on the run page', () => {
       if (url.pathname === '/api/flows/state') return new Response(JSON.stringify(emptyState));
       if (url.pathname === '/api/flows/history') {
         historyRequests.push(url.searchParams);
-        return new Response(JSON.stringify({ events: firstAttemptLineage.map((event) => ({ ...event, runAttempt: 0 })), nextPageToken: '', nextInternalEventId: 0 }));
+        return new Response(JSON.stringify(historyPageResponseJSON({ events: firstAttemptLineage.map((event) => ({ ...event, runAttempt: 0 })), nextPageToken: '', nextInternalEventId: 0n })));
       }
       // This Server cannot report the newest event, so the page falls back to reading forward.
       if (isNewestEventProbe(url)) return new Response(JSON.stringify({ error: 'wait is not supported' }), { status: 501 });
@@ -564,7 +567,7 @@ describe('time travel on the run page', () => {
       if (url.pathname === '/api/flows/summary') return json({ ...summary(0), runAttempt: undefined });
       if (url.pathname === '/api/flows/state') return json(emptyState);
       if (url.pathname === '/api/flows/history') {
-        return json({ events: firstAttemptLineage.map((event) => ({ ...event, runAttempt: 0 })), nextPageToken: '', nextInternalEventId: 4 });
+        return json(historyPageResponseJSON({ events: firstAttemptLineage.map((event) => ({ ...event, runAttempt: 0 })), nextPageToken: '', nextInternalEventId: 4n }));
       }
       if (isNewestEventProbe(url)) return json({ eventAvailable: true, availableInternalEventId: '3' });
       if (url.pathname === '/api/flows/wait') {
@@ -1184,7 +1187,7 @@ function crossPageHistory(waitForEventId: number, executeEventId: number, lastEv
         payload: { context: { ...review, waitForCompletedEventId: String(waitForEventId) }, input: { conditionResults: {} } },
       };
     }
-    return { eventId, eventTime: '2026-10-24T18:00:00Z', type: 'ChannelExternalPublish', payload: { messages: [] }, runAttempt: 1 };
+    return { eventId: BigInt(eventId), eventTime: '2026-10-24T18:00:00Z', type: 'ChannelExternalPublish', payload: { messages: [] }, runAttempt: 1 };
   });
 }
 
@@ -1221,7 +1224,7 @@ describe('paged Timeline on the run page', { timeout: 30_000 }, () => {
     expect(timelineRowIDs().at(-1)).toBe('19001');
     expect(timelineRow(19_500).querySelector('.event-id')?.textContent).toBe('#19500');
     expect(server.requests.map((request) => [request.startInternalEventId, request.estimatePageSize]))
-      .toEqual([[1, 2], [19_001, 1000]]);
+      .toEqual([[1n, 2], [19_001n, 1000]]);
   });
 
   it('pages to older and newer events', async () => {
@@ -1276,7 +1279,7 @@ describe('paged Timeline on the run page', { timeout: 30_000 }, () => {
     await waitFor(() => expect(timelineRowIDs()[0]).toBe('500'));
     expect(timelineRowIDs().at(-1)).toBe('1');
     // Oldest page reads from the window start and stops where Older page would have started page 3.
-    expect(server.requests.map((request) => [request.startInternalEventId, request.estimatePageSize])).toEqual([[1, 1001]]);
+    expect(server.requests.map((request) => [request.startInternalEventId, request.estimatePageSize])).toEqual([[1n, 1001]]);
     expect(eventsRange()).toBe('Showing #1–#500');
     expect(selectedEventId()).toBe('#500');
     expect(pageButtonsDisabled()).toEqual([false, false, true, true]);
@@ -1335,7 +1338,7 @@ describe('paged Timeline on the run page', { timeout: 30_000 }, () => {
     // The Newer page read sees #501 to #1500 as the end; Live then appends #1501 before it returns.
     const releasePrevPage = dex.holdNextHistoryRead();
     fireEvent.click(pageButton('Newer page'));
-    await waitFor(() => expect(server.requests.at(-1)?.startInternalEventId).toBe(501));
+    await waitFor(() => expect(server.requests.at(-1)?.startInternalEventId).toBe(501n));
     server.events.push(stepEvent(1501, 'StepWaitForCompleted', { stepExecutionId: 'Step-751' }));
     dex.releaseLiveWait();
     await waitFor(() => expect(latestEventNumber()).toBe('#1501'));
@@ -1349,7 +1352,7 @@ describe('paged Timeline on the run page', { timeout: 30_000 }, () => {
   it('shows event ranges when the Server reports no run attempts', async () => {
     // The gap after FlowStart lies outside the newest page, and these event IDs prove nothing.
     const retained = sequentialStepHistory(5500)
-      .filter((event) => event.eventId === 1 || event.eventId >= 4001)
+      .filter((event) => event.eventId === 1n || event.eventId >= 4001n)
       .map((event) => ({ ...event, runAttempt: 0 }));
     const server = historyTestServer(retained);
     vi.stubGlobal('fetch', pagedDex(server, 0).fetch);
@@ -1399,7 +1402,7 @@ describe('paged Timeline on the run page', { timeout: 30_000 }, () => {
 
   it('shows the whole retained history on one page when it fits', async () => {
     // The manual case: FlowStart and events #1001 to #1502 are retained.
-    const retained = sequentialStepHistory(1502).filter((event) => event.eventId === 1 || event.eventId >= 1001);
+    const retained = sequentialStepHistory(1502).filter((event) => event.eventId === 1n || event.eventId >= 1001n);
     const server = historyTestServer(retained);
     vi.stubGlobal('fetch', pagedDex(server).fetch);
     renderRun();
@@ -1416,7 +1419,7 @@ describe('paged Timeline on the run page', { timeout: 30_000 }, () => {
   it('jumps from a cross-page stub to the far end, highlights it, and goes back', async () => {
     const review = { stepExecutionId: 'Review-1', fromStepExecutionId: '__start__', stepType: 'Review' };
     const filler = Array.from({ length: 2997 }, (_, offset): FlowHistoryEvent => ({
-      eventId: offset + 3,
+      eventId: BigInt(offset + 3),
       eventTime: '2026-10-24T18:00:00Z',
       type: 'ChannelExternalPublish',
       payload: { messages: [] },
@@ -1462,7 +1465,7 @@ describe('paged Timeline on the run page', { timeout: 30_000 }, () => {
     }));
     const review = { stepExecutionId: 'Review-1', fromStepExecutionId: '__start__', stepType: 'Review' };
     const filler = Array.from({ length: 2997 }, (_, offset): FlowHistoryEvent => ({
-      eventId: offset + 3,
+      eventId: BigInt(offset + 3),
       eventTime: '2026-10-24T18:00:00Z',
       type: 'ChannelExternalPublish',
       payload: { messages: [] },
@@ -1603,7 +1606,7 @@ describe('paged Timeline on the run page', { timeout: 30_000 }, () => {
     }));
     const review = { stepExecutionId: 'Review-1', fromStepExecutionId: '__start__', stepType: 'Review' };
     const filler = Array.from({ length: 2997 }, (_, offset): FlowHistoryEvent => ({
-      eventId: offset + 3,
+      eventId: BigInt(offset + 3),
       eventTime: '2026-10-24T18:00:00Z',
       type: 'ChannelExternalPublish',
       payload: { messages: [] },
@@ -1642,7 +1645,7 @@ describe('paged Timeline on the run page', { timeout: 30_000 }, () => {
   });
 
   it('shows the pruned range banner and a muted pruned stub on the oldest retained page', async () => {
-    const retained = sequentialStepHistory(5000).filter((event) => event.eventId === 1 || event.eventId >= 4001);
+    const retained = sequentialStepHistory(5000).filter((event) => event.eventId === 1n || event.eventId >= 4001n);
     const server = historyTestServer(retained);
     vi.stubGlobal('fetch', pagedDex(server).fetch);
     renderRun();
@@ -1679,18 +1682,18 @@ describe('paged Timeline on the run page', { timeout: 30_000 }, () => {
     await waitFor(() => expect(timelineRowIDs()[0]).toBe('1501'));
     expect(timelineRowIDs()).toHaveLength(1000);
     expect(latestEventNumber()).toBe('#1501');
-    expect(server.requests).toEqual([{ startInternalEventId: 1501, estimatePageSize: 1000, nextPageToken: '' }]);
+    expect(server.requests).toEqual([{ startInternalEventId: 1501n, estimatePageSize: 1000, nextPageToken: '' }]);
     await waitFor(() => expect(dex.liveWaits.at(-1)?.get('nextInternalEventId')).toBe('1502'));
   });
 
   it('refreshes a stale pruned range when a window that starts at FlowStart loads', async () => {
-    const server = historyTestServer(sequentialStepHistory(6000).filter((event) => event.eventId === 1 || event.eventId >= 4001));
+    const server = historyTestServer(sequentialStepHistory(6000).filter((event) => event.eventId === 1n || event.eventId >= 4001n));
     vi.stubGlobal('fetch', pagedDex(server).fetch);
     renderRun();
 
     await waitFor(() => expect(timelineRowIDs()[0]).toBe('6000'));
     // server-zd prunes another chunk after the run page inferred events #2 to #4000.
-    server.events = server.events.filter((event) => event.eventId === 1 || event.eventId >= 5001);
+    server.events = server.events.filter((event) => event.eventId === 1n || event.eventId >= 5001n);
     fireEvent.click(pageButton('Older page'));
 
     await screen.findByText('Events #2 to #5000 were removed by the history window; FlowStart is kept.');
@@ -1698,14 +1701,14 @@ describe('paged Timeline on the run page', { timeout: 30_000 }, () => {
   });
 
   it('reclassifies a jump target that was pruned after the page loaded', async () => {
-    const server = historyTestServer(crossPageHistory(4500, 6000, 6000).filter((event) => event.eventId === 1 || event.eventId >= 4001));
+    const server = historyTestServer(crossPageHistory(4500, 6000, 6000).filter((event) => event.eventId === 1n || event.eventId >= 4001n));
     vi.stubGlobal('fetch', pagedDex(server).fetch);
     renderRun();
 
     await waitFor(() => expect(timelineRowIDs()[0]).toBe('6000'));
     fireEvent.click(timelineRow(6000));
     const stub = await screen.findByRole('button', { name: '↓ From Review-1 · WaitFor completed · #4500 (older page)' });
-    server.events = server.events.filter((event) => event.eventId === 1 || event.eventId >= 5001);
+    server.events = server.events.filter((event) => event.eventId === 1n || event.eventId >= 5001n);
     fireEvent.click(stub);
 
     const prunedStub = await screen.findByText('↓ From Review-1 · WaitFor completed · #4500 (removed by the history window)');
@@ -1731,12 +1734,12 @@ describe('paged Timeline on the run page', { timeout: 30_000 }, () => {
 
     await waitFor(() => expect(timelineRowIDs()[0]).toBe('2000'));
     expect(timelineRow(1500).className).toContain('selected');
-    expect(server.requests.map((request) => request.startInternalEventId)).toEqual([1001]);
+    expect(server.requests.map((request) => request.startInternalEventId)).toEqual([1001n]);
   });
 
   it('reads the reported pruned range, retained boundary, and string context IDs', async () => {
     const events = crossPageHistory(3000, 6000, 6000)
-      .filter((event) => event.eventId === 1 || event.eventId >= 4001)
+      .filter((event) => event.eventId === 1n || event.eventId >= 4001n)
       .map((event) => {
         const context = event.payload.context as Record<string, unknown> | undefined;
         return context ? { ...event, payload: { ...event.payload, context: { ...context, fromEventId: '1' } } } : event;
@@ -1766,7 +1769,7 @@ describe('paged Timeline on the run page', { timeout: 30_000 }, () => {
       const eventId = 9001 + offset;
       if (eventId === 9001) {
         return {
-          eventId,
+          eventId: BigInt(eventId),
           eventTime: '2026-10-24T18:00:00Z',
           type: 'TimeTravelFork',
           payload: { previousRunAttempt: 1, targetRunAttempt: 1, targetEventId: '1' },
@@ -1780,7 +1783,7 @@ describe('paged Timeline on the run page', { timeout: 30_000 }, () => {
           runAttempt: 2,
         };
       }
-      return { eventId, eventTime: '2026-10-24T18:00:00Z', type: 'ChannelExternalPublish', payload: { messages: [] }, runAttempt: 2 };
+      return { eventId: BigInt(eventId), eventTime: '2026-10-24T18:00:00Z', type: 'ChannelExternalPublish', payload: { messages: [] }, runAttempt: 2 };
     });
     const server = historyTestServer([sequentialStepHistory(1)[0], ...secondAttempt]);
     server.responseFields = { firstRetainedEventId: 5001, prunedEventIdRange: { startEventId: 2, endEventId: 5000 } };

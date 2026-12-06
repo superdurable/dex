@@ -9,12 +9,13 @@
 import { ChevronLeft, ChevronRight, ListOrdered, Undo2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { HISTORY_PAGE_SIZES, type HistoryPageSize } from '@/lib/history';
+import { formatHistoryEventId, type HistoryEventId } from '@/lib/historyEventId';
 
 /** The event page that the Execution graph and the Timeline share, and its page buttons. */
 export interface RunEventsPaging {
   /** The oldest and newest event IDs on the page. */
-  firstEventId: number;
-  lastEventId: number;
+  firstEventId: HistoryEventId;
+  lastEventId: HistoryEventId;
   hasOlder: boolean;
   hasNewer: boolean;
   /** Whether the page is the newest page, which Live extends. */
@@ -44,7 +45,7 @@ export function RunEventsTile({
   status?: ReactNode;
   /** Controls of the view the tile heads, after the page controls. */
   children?: ReactNode;
-  latestEventId: number | null;
+  latestEventId: HistoryEventId | null;
   paging: RunEventsPaging | null;
   /** How many events one page holds; changing it reloads the Latest page. */
   pageSize?: HistoryPageSize;
@@ -57,10 +58,10 @@ export function RunEventsTile({
       <div className="run-events-line">
         {paging && (
           <span className="run-events-range">
-            Showing #{paging.firstEventId.toLocaleString('en-US')}–#{paging.lastEventId.toLocaleString('en-US')}
+            Showing #{formatHistoryEventId(paging.firstEventId)}–#{formatHistoryEventId(paging.lastEventId)}
           </span>
         )}
-        <span className="run-events-latest">{latestEventId === null ? 'None yet' : `Latest #${latestEventId.toLocaleString('en-US')}`}</span>
+        <span className="run-events-latest">{latestEventId === null ? 'None yet' : `Latest #${formatHistoryEventId(latestEventId)}`}</span>
         {status}
       </div>
       <div className="run-events-controls">
@@ -88,9 +89,9 @@ function hasOtherPages(paging: RunEventsPaging): boolean {
 }
 
 /** A run whose whole history fits the smallest page has no use for a page size. */
-function fitsSmallestPage(latestEventId: number | null, paging: RunEventsPaging | null): boolean {
+function fitsSmallestPage(latestEventId: HistoryEventId | null, paging: RunEventsPaging | null): boolean {
   if (latestEventId === null || (paging && hasOtherPages(paging))) return false;
-  return latestEventId <= Math.min(...HISTORY_PAGE_SIZES);
+  return latestEventId <= BigInt(Math.min(...HISTORY_PAGE_SIZES));
 }
 
 /** The page buttons in words, with older pages on the left like the lane. */

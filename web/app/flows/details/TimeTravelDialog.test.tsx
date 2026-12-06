@@ -13,12 +13,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PreferencesProvider } from '@/app/providers';
+import { historyPageOf } from '@/lib/historyEventId';
 import type { FlowHistoryEvent, FlowSummary } from '@/lib/types';
 import { FlowStatePanel } from './FlowStatePanel';
 import { TimeTravelDialog } from './TimeTravelDialog';
 
 const event: FlowHistoryEvent = {
-  eventId: 42,
+  eventId: 42n,
   eventTime: '2026-08-15T12:00:00Z',
   type: 'StepExecuteCompleted',
   payload: { context: { stepExecutionId: 'ChargeOrder-2' } },
@@ -253,6 +254,40 @@ describe('time travel requests', () => {
       skipWritesReapply: false,
       subFlowResetPolicy: 4,
     });
+  });
+
+  it('sends the event ID of a history event above 2^53 unchanged', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(
+      JSON.stringify({ runId: 'run-1', runAttempt: 2 }),
+      { status: 200 },
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+    const [largeEvent] = historyPageOf(JSON.parse(
+      '{"events":[{"eventId":"9007199254740993","eventTime":null,"type":"StepExecuteCompleted","payload":{}}]}',
+    )).events;
+    const onTimeTraveled = vi.fn();
+    render(
+      <TimeTravelDialog
+        open
+        summary={{ ...summary, runAttempt: 1 }}
+        events={[largeEvent]}
+        initialEvent={null}
+        runAttempt={0}
+        timezone="UTC"
+        supportsRunHistoryForks
+        onClose={() => {}}
+        onTimeTraveled={onTimeTraveled}
+      />,
+    );
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Time travel point' }), { target: { value: '6' } });
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'replay' } });
+    fireEvent.change(screen.getByLabelText('Target'), { target: { value: String(largeEvent.eventId) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Time travel' }));
+
+    await waitFor(() => expect(onTimeTraveled).toHaveBeenCalled());
+    expect(JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string))
+      .toMatchObject({ timeTravelType: 6, eventId: '9007199254740993' });
   });
 
   it('sends an event ID point and the chosen SubFlow reset policy', async () => {

@@ -13,12 +13,13 @@ import {
   waitForCompletedTimeOf,
   type EventIdRange,
 } from './historyRelations';
+import { compareHistoryEventIds, type HistoryEventId } from './historyEventId';
 import type { FlowHistoryEvent } from './types';
 
 export interface TimelineStepLink {
   stepExecutionId: string;
-  waitForEventId: number;
-  executeEventId: number;
+  waitForEventId: HistoryEventId;
+  executeEventId: HistoryEventId;
   conditionWaitDurationMs: number | null;
   lane: number;
 }
@@ -26,8 +27,8 @@ export interface TimelineStepLink {
 export interface TimelineLink {
   kind: 'lineage' | 'condition-wait';
   stepExecutionId: string;
-  fromEventId: number;
-  toEventId: number;
+  fromEventId: HistoryEventId;
+  toEventId: HistoryEventId;
   label: string;
   elapsedDurationMs: number | null;
   lane: number;
@@ -53,7 +54,7 @@ export interface TimelineRelatedEvent {
   stepExecutionId: string;
   /** Names the related event, such as "ReviewStep-3 · WaitFor completed". */
   description: string;
-  eventId?: number;
+  eventId?: HistoryEventId;
   location: TimelineEventLocation;
   elapsedDurationMs: number | null;
 }
@@ -73,7 +74,7 @@ type UnassignedTimelineLink = Omit<TimelineLink, 'lane'>;
 
 interface TimelineEventIndex {
   chronological: FlowHistoryEvent[];
-  byId: Map<number, FlowHistoryEvent>;
+  byId: Map<HistoryEventId, FlowHistoryEvent>;
   stepEventsByExecution: Map<string, FlowHistoryEvent[]>;
   decisionsByExecutionAndStepType: Map<string, FlowHistoryEvent[]>;
   rpcCompletionsByName: Map<string, FlowHistoryEvent[]>;
@@ -94,7 +95,7 @@ const emptyRelations: TimelineSelectedRelations = { links: [], stubs: [], relate
 const timelineEventIndexes = new WeakMap<FlowHistoryEvent[], TimelineEventIndex>();
 
 export function newestTimelineEvents(events: FlowHistoryEvent[]): FlowHistoryEvent[] {
-  return [...events].sort((left, right) => right.eventId - left.eventId);
+  return [...events].sort((left, right) => compareHistoryEventIds(right.eventId, left.eventId));
 }
 
 export function buildTimelineStepLinks(events: FlowHistoryEvent[]): TimelineStepLink[] {
@@ -107,7 +108,7 @@ export function buildTimelineLinks(events: FlowHistoryEvent[]): TimelineLink[] {
 
 export function buildSelectedTimelineLinks(
   events: FlowHistoryEvent[],
-  selectedEventId: number | undefined,
+  selectedEventId: HistoryEventId | undefined,
 ): TimelineLink[] {
   if (selectedEventId === undefined) return [];
   return assignTimelineLinkLanes(
@@ -226,7 +227,7 @@ export function rowsShowingAbsoluteTime(events: readonly FlowHistoryEvent[]): bo
 function timelineEventIndex(events: FlowHistoryEvent[]): TimelineEventIndex {
   const cached = timelineEventIndexes.get(events);
   if (cached) return cached;
-  const chronological = [...events].sort((left, right) => left.eventId - right.eventId);
+  const chronological = [...events].sort((left, right) => compareHistoryEventIds(left.eventId, right.eventId));
   const index: TimelineEventIndex = {
     chronological,
     byId: new Map(),
@@ -267,7 +268,7 @@ function unassignedTimelineLinks(index: TimelineEventIndex): UnassignedTimelineL
   return index.links;
 }
 
-function selectedLinks(links: UnassignedTimelineLink[], selectedEventId: number): UnassignedTimelineLink[] {
+function selectedLinks(links: UnassignedTimelineLink[], selectedEventId: HistoryEventId): UnassignedTimelineLink[] {
   return links.filter((link) => (
     link.kind === 'lineage'
       ? link.toEventId === selectedEventId
@@ -410,7 +411,7 @@ function sourceRelation(
     return undefined;
   }
   // FlowStart is event 1 and is always retained.
-  const reportedEventId = decidingEventIdOf(selected) ?? (sourceExecutionId === '__start__' ? 1 : undefined);
+  const reportedEventId = decidingEventIdOf(selected) ?? (sourceExecutionId === '__start__' ? 1n : undefined);
   return {
     ...base,
     description: sourceRelationDescription(sourceExecutionLabel(sourceExecutionId)),
@@ -463,7 +464,7 @@ function startedRelations(
   if (!position.hasNewer) return started;
   const unmatchedStepTypes = decidedStepTypes(selected);
   for (const link of started) {
-    const target = index.byId.get(link.eventId ?? 0);
+    const target = index.byId.get(link.eventId ?? 0n);
     const matched = target ? unmatchedStepTypes.indexOf(stepType(target)) : -1;
     if (matched >= 0) unmatchedStepTypes.splice(matched, 1);
   }
@@ -485,7 +486,7 @@ function startedRelations(
 /** Classifies an older related event by ID, or by page position when its ID is unknown. */
 function olderFarEnd(
   index: TimelineEventIndex,
-  eventId: number | undefined,
+  eventId: HistoryEventId | undefined,
   position: TimelinePagePosition,
 ): Pick<TimelineRelatedEvent, 'eventId' | 'location'> {
   if (eventId !== undefined) {
@@ -585,7 +586,7 @@ function appendTo<K>(map: Map<K, FlowHistoryEvent[]>, key: K, event: FlowHistory
 }
 
 /** Returns the newest event below an event ID from events in ascending order. */
-function lastEventBefore(events: FlowHistoryEvent[], eventId: number): FlowHistoryEvent | undefined {
+function lastEventBefore(events: FlowHistoryEvent[], eventId: HistoryEventId): FlowHistoryEvent | undefined {
   let low = 0;
   let high = events.length;
   while (low < high) {
@@ -610,7 +611,7 @@ function elapsedMilliseconds(start: string | null, end: string | null): number |
 }
 
 function assignTimelineStepLinkLanes(links: Omit<TimelineStepLink, 'lane'>[]): TimelineStepLink[] {
-  const sorted = [...links].sort((left, right) => left.waitForEventId - right.waitForEventId);
+  const sorted = [...links].sort((left, right) => compareHistoryEventIds(left.waitForEventId, right.waitForEventId));
   const lanes = assignLowestFreeLanes(
     sorted.map((link) => [link.waitForEventId, link.executeEventId]),
     (laneEndEventId, startEventId) => laneEndEventId < startEventId,
@@ -620,7 +621,8 @@ function assignTimelineStepLinkLanes(links: Omit<TimelineStepLink, 'lane'>[]): T
 
 function assignTimelineLinkLanes(links: UnassignedTimelineLink[]): TimelineLink[] {
   const sorted = [...links].sort((left, right) => (
-    left.fromEventId - right.fromEventId || left.toEventId - right.toEventId
+    compareHistoryEventIds(left.fromEventId, right.fromEventId)
+    || compareHistoryEventIds(left.toEventId, right.toEventId)
   ));
   const lanes = assignLowestFreeLanes(
     sorted.map((link) => [link.fromEventId, link.toEventId]),
@@ -635,11 +637,11 @@ function assignTimelineLinkLanes(links: UnassignedTimelineLink[]): TimelineLink[
  * Returns one lane per interval.
  */
 function assignLowestFreeLanes(
-  intervals: Array<[startEventId: number, endEventId: number]>,
-  canFollow: (laneEndEventId: number, startEventId: number) => boolean,
+  intervals: Array<[startEventId: HistoryEventId, endEventId: HistoryEventId]>,
+  canFollow: (laneEndEventId: HistoryEventId, startEventId: HistoryEventId) => boolean,
 ): number[] {
-  const busyLanes = new MinHeap<[endEventId: number, lane: number]>(
-    (left, right) => left[0] - right[0] || left[1] - right[1],
+  const busyLanes = new MinHeap<[endEventId: HistoryEventId, lane: number]>(
+    (left, right) => compareHistoryEventIds(left[0], right[0]) || left[1] - right[1],
   );
   const freeLanes = new MinHeap<number>((left, right) => left - right);
   let laneCount = 0;

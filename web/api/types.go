@@ -14,8 +14,14 @@ import (
 	"strings"
 )
 
+// historyEventID is an int64 history event ID; JSON carries it as decimal text so browsers keep every digit.
 type historyEventID int64
 
+func (id historyEventID) MarshalJSON() ([]byte, error) {
+	return []byte(strconv.Quote(strconv.FormatInt(int64(id), 10))), nil
+}
+
+// UnmarshalJSON accepts decimal text or a JSON number, which older browsers send.
 func (id *historyEventID) UnmarshalJSON(value []byte) error {
 	decimal := string(value)
 	if strings.HasPrefix(decimal, `"`) {
@@ -105,19 +111,19 @@ type flowSummary struct {
 type historyPage struct {
 	Events              []historyEvent `json:"events"`
 	NextPageToken       string         `json:"nextPageToken"`
-	NextInternalEventID int64          `json:"nextInternalEventId"`
+	NextInternalEventID historyEventID `json:"nextInternalEventId"`
 	// PrunedEventIDRange is the event ID range the history window removed; omitted when none.
 	PrunedEventIDRange *historyEventIDRange `json:"prunedEventIdRange,omitempty"`
 }
 
 // historyEventIDRange is an inclusive range of history event IDs.
 type historyEventIDRange struct {
-	StartEventID int64 `json:"startEventId"`
-	EndEventID   int64 `json:"endEventId"`
+	StartEventID historyEventID `json:"startEventId"`
+	EndEventID   historyEventID `json:"endEventId"`
 }
 
 type historyEvent struct {
-	EventID   int64                  `json:"eventId"`
+	EventID   historyEventID         `json:"eventId"`
 	EventTime *string                `json:"eventTime"`
 	Type      string                 `json:"type"`
 	Payload   map[string]interface{} `json:"payload"`
@@ -260,11 +266,11 @@ type cloneForkFlowRequest struct {
 }
 
 type cloneForkFlowResponse struct {
-	FlowID           string `json:"flowId"`
-	RunID            string `json:"runId"`
-	SourceRunID      string `json:"sourceRunId"`
-	SourceRunAttempt int32  `json:"sourceRunAttempt"`
-	SourceEventID    int64  `json:"sourceEventId"`
+	FlowID           string         `json:"flowId"`
+	RunID            string         `json:"runId"`
+	SourceRunID      string         `json:"sourceRunId"`
+	SourceRunAttempt int32          `json:"sourceRunAttempt"`
+	SourceEventID    historyEventID `json:"sourceEventId"`
 }
 
 type stopFlowRequest struct {
