@@ -60,6 +60,10 @@ jobs:
               exit 1
             fi
           done
+      - name: Build all Go example packages
+        env:
+          GOWORK: "off"
+        run: go build ./...
       - name: Build
         env:
           GOWORK: "off"
