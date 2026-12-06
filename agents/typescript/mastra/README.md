@@ -254,7 +254,10 @@ the core's unknown-outcome text. Each such invocation is stored in state
 complete conversation. A steered or cancelled turn stores no note. A failed
 turn also stores the core's turn-failure note, built with `buildUserMessage`,
 as its last message. It is an ordinary Mastra user message, so the next turn's
-model reads which tools already ran and does not repeat a write.
+model reads which tools already ran and does not repeat a write. The note shows
+the core's `omittedOutputToolResult` for a succeeded call, never its recorded
+output: your input processors may hide a tool result from the model, and they
+may leave a user message unchanged.
 
 ## Images
 

@@ -237,7 +237,8 @@ func TestTurnFailureAfterAWriteLeavesTheNote(t *testing.T) {
 	require.Equal(t, "charged 5", *snapshot.Messages[2].ToolOutput)
 	require.Equal(t, strings.Join([]string{
 		dexagents.TurnFailureNoteHeader,
-		`- charge_card {"amount":5} -> succeeded: charged 5`,
+		// The agent has a Handler, which may hide a tool result from the model, so the note omits it.
+		`- charge_card {"amount":5} -> succeeded: ` + dexagents.OmittedOutputToolResult,
 		dexagents.TurnFailureNoteFooter,
 	}, "\n"), *snapshot.Messages[3].Text)
 	require.Equal(t, []string{"StartAgentSession", "RunModel", "CallSingleAttemptTool", "ResumeTurn", "RunModel", "RecordTurnFailure"},

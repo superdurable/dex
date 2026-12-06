@@ -321,7 +321,10 @@ replay of an earlier turn therefore answers a tool call without a result with
 A failed turn is replayed as it is stored: its messages, the results above,
 and, when it ran tools, the core's turn-failure note, which
 `build_user_message` stores as one more user prompt. The next turn's model
-therefore sees what already ran and does not repeat a write. Every model Step also includes Pydantic AI's
+therefore sees what already ran and does not repeat a write. The note shows
+`OMITTED_OUTPUT_TOOL_RESULT` for a succeeded call, never its recorded output:
+your history processors and capabilities may hide a tool return from the
+model, and they may leave a user prompt unchanged. Every model Step also includes Pydantic AI's
 `ReinjectSystemPrompt` capability. It does nothing when the replayed history
 holds the agent's system prompts, and adds them when it does not, such as
 after a failed first turn.

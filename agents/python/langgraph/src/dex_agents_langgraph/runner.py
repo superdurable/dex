@@ -442,11 +442,14 @@ class LangGraphAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
             # The session accepts images only from a runner that has this method.
             self.build_user_message_with_images = self._build_user_message_with_images
 
-    def describe_model_visible_tool_output(self, tool_call: AgentToolCall) -> str:
-        """Return the result text the model sees for a succeeded call, for tool call notes.
+    def describe_model_visible_tool_output(self, tool_call: AgentToolCall) -> str | None:
+        """Return ``None`` for every succeeded call, so tool call notes omit its output.
 
-        The tool Step records the tool message's content, and each resumed
-        model call sends it as ``describe_tool_call_outcome`` gives it.
+        The application's graph nodes may change a tool message before the
+        model reads it, and the runner cannot tell which ones do. A note is a
+        user message, which such a node may leave unchanged, so it never
+        copies the recorded output. Stored tool messages still pass through
+        the graph at every model call.
 
         .. versionadded:: 0.6.20
 
@@ -454,9 +457,9 @@ class LangGraphAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
             tool_call: A ``SUCCEEDED`` record.
 
         Returns:
-            ``describe_tool_call_outcome(tool_call)``.
+            ``None``.
         """
-        return describe_tool_call_outcome(tool_call)
+        return None
 
     def build_user_message(self, text: str) -> FrameworkMessage:
         """Store user text as a LangChain ``HumanMessage``.

@@ -15,6 +15,7 @@ import json
 import pytest
 from dex_agents import (
     FRAMEWORK_RUN_STATE,
+    OMITTED_OUTPUT_TOOL_RESULT,
     PENDING_INTERRUPTS,
     TURN_FAILURE_NOTE_FOOTER,
     TURN_FAILURE_NOTE_HEADER,
@@ -224,7 +225,7 @@ async def test_a_turn_that_fails_after_a_write_leaves_a_note_for_the_next_turn(
     expected_note = "\n".join(
         [
             TURN_FAILURE_NOTE_HEADER,
-            f'- charge {{"amount": 5}} -> succeeded: charged 5 with key {idempotency_key}',
+            f'- charge {{"amount": 5}} -> succeeded: {OMITTED_OUTPUT_TOOL_RESULT}',
             TURN_FAILURE_NOTE_FOOTER,
         ]
     )

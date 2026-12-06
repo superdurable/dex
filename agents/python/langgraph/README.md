@@ -484,7 +484,9 @@ If the turn already has final tool call records, the session first stores a
 turn-failure note built with this runner's `build_user_message`: a
 `HumanMessage` listing each call and its result. The next turn replays it to
 the model like any other user message, so the model does not repeat a write
-that already ran.
+that already ran. The note shows `OMITTED_OUTPUT_TOOL_RESULT` for a succeeded
+call, never its recorded output: your graph's nodes may hide a tool message
+from the model, and they may leave a user message unchanged.
 
 The turn's messages stay in the checkpoint until the graph finishes. When a
 failure, `steer_user_message`, or `cancel_turn` ends the turn first,

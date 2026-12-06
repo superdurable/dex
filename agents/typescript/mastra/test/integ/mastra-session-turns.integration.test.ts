@@ -17,6 +17,7 @@ import { SpanKind } from "@opentelemetry/api";
 import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
 import {
   messageSequenceKey,
+  omittedOutputToolResult,
   outcomeUnknownThrownErrorToolResult,
   turnFailureNoteFooter,
   turnFailureNoteHeader,
@@ -416,7 +417,7 @@ describe("Mastra agent sessions in Step mode with an in-process Worker", () => {
     const note =
       `${turnFailureNoteHeader}\n` +
       '- send_email {"requested_by":"call send_email then fail"} -> succeeded: ' +
-      `email sent for ${sessionId}/turn-1/call-1-send_email\n` +
+      `${omittedOutputToolResult}\n` +
       turnFailureNoteFooter;
     const snapshot = await sessions.getAgentSnapshot(sessionId);
     assert.deepEqual(snapshot.messages.map(describeMessage), [

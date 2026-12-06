@@ -336,14 +336,18 @@ export class MastraAgentRunner implements AgentFrameworkRunner {
   }
 
   /**
-   * Returns the result text the model sees for a succeeded call: its recorded output. Each resumed model call sends
-   * the result as {@link describeToolCallOutcome} gives it, so the session's tool call notes may show it.
-   * @param toolCall - A `succeeded` record.
-   * @returns `describeToolCallOutcome(toolCall)`.
+   * Returns `null` for every succeeded call, so the session's tool call notes show the core's omitted-output text.
+   *
+   * The agent's input processors may change a tool result before each model call, and the runner cannot list them
+   * here: they may depend on the turn's `RequestContext`, and listing them is asynchronous. A note is a user message,
+   * which such a processor may leave unchanged, so it never copies the recorded output. Stored tool results still
+   * pass through the processors at every model call.
+   * @param _toolCall - A `succeeded` record.
+   * @returns `null`.
    * @since 0.6.20
    */
-  public describeModelVisibleToolOutput(toolCall: AgentToolCall): string {
-    return describeToolCallOutcome(toolCall);
+  public describeModelVisibleToolOutput(_toolCall: AgentToolCall): string | null {
+    return null;
   }
 
   /**

@@ -15,6 +15,7 @@ import json
 from dex_agents import (
     APPROVAL_DEADLINE_PASSED,
     FRAMEWORK_RUN_STATE,
+    OMITTED_OUTPUT_TOOL_RESULT,
     OUTCOME_UNKNOWN_THROWN_ERROR_TOOL_RESULT,
     PENDING_INTERRUPTS,
     TURN_FAILURE_NOTE_FOOTER,
@@ -289,7 +290,7 @@ async def test_failed_turn_after_a_write_leaves_a_note_that_the_next_model_input
     note = "\n".join(
         [
             TURN_FAILURE_NOTE_HEADER,
-            f'- charge {{"amount":5}} -> succeeded: {charge_output}',
+            f'- charge {{"amount":5}} -> succeeded: {OMITTED_OUTPUT_TOOL_RESULT}',
             TURN_FAILURE_NOTE_FOOTER,
         ]
     )
