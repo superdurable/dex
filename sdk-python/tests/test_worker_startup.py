@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections.abc import AsyncIterator, Awaitable, Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -641,6 +641,79 @@ def test_worker_waiter_reports_the_failed_attempt_it_waited_on(
         worker.close()
 
 
+class _WaiterCountingCondition(threading.Condition):
+    """Signals ``two_waiters`` once two threads have waited on the lifecycle."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.waiter_ids: set[int] = set()
+        self.two_waiters = threading.Event()
+
+    def wait(self, timeout: float | None = None) -> bool:
+        self.waiter_ids.add(threading.get_ident())
+        if len(self.waiter_ids) >= 2:
+            self.two_waiters.set()
+        return super().wait(timeout)
+
+
+def test_worker_cancelled_drain_on_a_live_loop_fails_and_stays_retryable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = SyncService()
+    flow_server, flow_port = _start_flow_server(service)
+    try:
+        worker = _sync_worker(flow_port)
+        lifecycle = _WaiterCountingCondition()
+        worker._lifecycle = lifecycle
+        drain_entered = threading.Event()
+        release_drain = threading.Event()
+        drain_pull = worker._pull.stop
+        drains: list[None] = []
+
+        async def cancel_first_drain() -> None:
+            drains.append(None)
+            if len(drains) == 1:
+                drain_entered.set()
+                await asyncio.to_thread(release_drain.wait, 10)
+                raise asyncio.CancelledError
+            await drain_pull()
+
+        failures: list[BaseException] = []
+        stop_failures: list[BaseException] = []
+        waiter_failures: list[BaseException] = []
+        start_thread = _start_worker_thread(worker, failures)
+        first = _call_in_thread(worker.stop, stop_failures)
+        waiter = _call_in_thread(worker.close, waiter_failures)
+        try:
+            worker.wait_pull_registered(timeout=5)
+            monkeypatch.setattr(worker._pull, "stop", cancel_first_drain)
+            first.start()
+            assert drain_entered.wait(timeout=5)
+            waiter.start()
+            assert lifecycle.two_waiters.wait(timeout=5), "close waits for the stop"
+            release_drain.set()
+            _join_started_threads(first, waiter)
+            assert not first.is_alive() and not waiter.is_alive()
+            assert [type(failure) for failure in stop_failures] == [CancelledError]
+            assert len(waiter_failures) == 1
+            assert isinstance(waiter_failures[0], RuntimeError)
+            assert isinstance(waiter_failures[0].__cause__, CancelledError)
+            assert worker._state == "stop_failed"
+            assert start_thread.is_alive(), "the pull loop still runs"
+            worker.stop()
+            start_thread.join(timeout=5)
+            assert not start_thread.is_alive()
+            assert failures == []
+            assert worker._state == "stopped"
+        finally:
+            release_drain.set()
+            _join_started_threads(first, waiter)
+            worker.close()
+            _join_started_threads(start_thread)
+    finally:
+        flow_server.stop(grace=None).wait(timeout=5)
+
+
 def test_worker_start_keeps_a_protocol_error_that_precedes_stop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -838,7 +911,8 @@ def _start_worker_thread(
         except BaseException as failure:
             failures.append(failure)
 
-    thread = threading.Thread(target=run_worker)
+    # Daemon, so a start that never returns fails its test instead of hanging the run.
+    thread = threading.Thread(target=run_worker, daemon=True)
     thread.start()
     return thread
 

@@ -602,8 +602,11 @@ class Worker:
             self._lifecycle.wait_for(
                 lambda: drained.done() or self._pull_loop is not pull_loop
             )
-        # A loop that ended on its own cancels the pending drain; that needs no cleanup.
-        if drained.done() and not drained.cancelled():
+            # Only an ended loop makes a cancelled drain harmless; on a live loop it failed.
+            should_read_result = drained.done() and (
+                not drained.cancelled() or self._pull_loop is pull_loop
+            )
+        if should_read_result:
             drained.result()
 
     def _notify_lifecycle(self) -> None:
