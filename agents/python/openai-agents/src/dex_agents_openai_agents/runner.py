@@ -74,7 +74,6 @@ from dex_agents import (
     build_context_summary_note,
     build_context_summary_prompt,
     collect_turn_images,
-    describe_stored_message,
     describe_stored_message_without_tool_output,
     describe_tool_call_outcome,
     estimate_stored_input_tokens,
@@ -666,16 +665,13 @@ class OpenAIAgentsRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         ``AgentEvents``, and encrypted items, which no model can read as text,
         are left out of the prompt.
 
-        When the run config has a ``call_model_input_filter`` or a
-        ``handoff_input_filter``, or a reachable handoff has an
-        ``input_filter``, the prompt shows
-        ``CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT`` instead of each tool output:
-        the filters see tool result items in each model call, not the
-        summary's user message.
+        The prompt shows ``CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT`` instead of
+        each tool output. Tool output guardrails, input filters, and handoff
+        input filters may change tool results in each model call, and a
+        stored message cannot prove that the model saw its recorded output.
 
         .. versionchanged:: 0.6.20
-           With a model input filter or a handoff input filter, the prompt
-           omits every tool output.
+           The prompt omits every tool output.
 
         Args:
             request: The previous summary and the messages to summarize.
@@ -703,16 +699,9 @@ class OpenAIAgentsRunner(AgentFrameworkRunner[DeferredToolOutcome]):
                 starting_agent.model_settings, tool_choice=None, parallel_tool_calls=None
             ),
         )
-        # Input filters see tool result items in model calls, not the summary's user message.
-        hides_tool_outputs = (
-            self._run_config is not None and self._run_config.call_model_input_filter is not None
-        ) or self._has_handoff_input_filter()
         result = await Runner.run(
             summary_agent,
-            build_context_summary_prompt(
-                request,
-                describe_message=lambda message: _describe_for_summary(message, hides_tool_outputs),
-            ),
+            build_context_summary_prompt(request, describe_message=_describe_for_summary),
             max_turns=1,
             run_config=run_config,
         )
@@ -982,14 +971,12 @@ def _remaining_max_turns(max_turns: int | None, framework_run_state: str) -> int
     return max_turns - current_turn if isinstance(current_turn, int) else max_turns
 
 
-def _describe_for_summary(message: AgentMessage, hides_tool_outputs: bool) -> str | None:
+def _describe_for_summary(message: AgentMessage) -> str | None:
     # Reasoning and server compaction items are encrypted for the provider, not text.
     if message.role is MessageRole.ASSISTANT and message.text is None:
         if json.loads(message.framework_item).get("type") in _OPAQUE_ITEM_TYPES:
             return None
-    if hides_tool_outputs:
-        return describe_stored_message_without_tool_output(message)
-    return describe_stored_message(message)
+    return describe_stored_message_without_tool_output(message)
 
 
 def _estimate_agent_prompt_tokens(agent: Agent[Any]) -> int:
