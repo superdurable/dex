@@ -248,20 +248,27 @@ fn completed_hard_delete_object_ids(recorded: &super::RecordedCommand) -> Vec<St
         .collect()
 }
 
-/// Apply ignores a stale result with an OK reply; its uploaded objects are deleted at once.
-#[tokio::test(start_paused = true)]
-async fn ignored_stale_results_delete_their_uploaded_objects() {
-    let harness = EffectHarness::new();
+/// Completes order-1's WaitFor with a hard-delete Attribute. The completion makes the next
+/// `failing_reads` state reads fail.
+async fn complete_with_hard_delete(
+    harness: &EffectHarness,
+    is_stale: bool,
+    failing_reads: usize,
+) -> RunId {
     harness.rebuild_all_partitions().await;
     let run_id = harness.start_flow(start_request("order-1"), settings());
     let run = harness.run_location("order-1", run_id);
+    let reader_failures = Arc::clone(&harness.flow_effect_operations.flow_state_reader_failures);
     harness
         .flow_effect_operations
         .add_override(Box::new(move |command, state| {
             if command.command.as_ref().is_some_and(is_method_completed) {
-                replace_running_task_id(state, run, "ChargeStep-1");
+                if is_stale {
+                    // The real apply then finds the attempt held by another task ID.
+                    replace_running_task_id(state, run, "ChargeStep-1");
+                }
+                reader_failures.store(failing_reads, Ordering::SeqCst);
             }
-            // The real apply then finds the attempt held by another task ID.
             None
         }));
     let wait_for = harness.dispatcher.next_dispatch().await;
@@ -270,6 +277,14 @@ async fn ignored_stale_results_delete_their_uploaded_objects() {
         ..InvokeWaitForMethodResponse::default()
     });
     harness.settle().await;
+    run_id
+}
+
+/// Apply ignores a stale result with an OK reply; its uploaded objects are deleted at once.
+#[tokio::test(start_paused = true)]
+async fn ignored_stale_results_delete_their_uploaded_objects() {
+    let harness = EffectHarness::new();
+    let run_id = complete_with_hard_delete(&harness, true, 0).await;
 
     let completed = harness
         .flow_effect_operations
@@ -299,6 +314,59 @@ async fn ignored_stale_results_delete_their_uploaded_objects() {
     harness.shutdown().await;
 }
 
+/// Cleanup of a committed result retries a failed state read in-process.
+async fn assert_cleanup_retries_failed_reads(is_stale: bool) {
+    let harness = EffectHarness::new();
+    let run_id = complete_with_hard_delete(&harness, is_stale, usize::MAX).await;
+    assert_eq!(run_object_keys(&harness, "order-1", run_id).await.len(), 1);
+    assert_eq!(
+        pending_upload_count(&harness),
+        1,
+        "the ledger keeps the upload"
+    );
+
+    harness
+        .flow_effect_operations
+        .flow_state_reader_failures
+        .store(0, Ordering::SeqCst);
+    tokio::time::advance(harness.effect_context().config.retry_initial_backoff).await;
+    harness.settle().await;
+    let remaining = usize::from(!is_stale);
+    assert_eq!(
+        run_object_keys(&harness, "order-1", run_id).await.len(),
+        remaining
+    );
+    assert_eq!(pending_upload_count(&harness), 0);
+    harness.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stale_result_whose_cleanup_read_fails_deletes_its_object_once_reads_recover() {
+    assert_cleanup_retries_failed_reads(true).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_applied_result_whose_cleanup_read_fails_keeps_its_object_once_reads_recover() {
+    assert_cleanup_retries_failed_reads(false).await;
+}
+
+/// Cleanup that fails until shutdown leaves the ledger, so a restart deletes the orphan.
+#[tokio::test(start_paused = true)]
+async fn a_stale_result_whose_cleanup_reads_fail_until_shutdown_is_cleaned_after_a_restart() {
+    let first = EffectHarness::new();
+    let run_id = complete_with_hard_delete(&first, true, usize::MAX).await;
+    assert_eq!(pending_upload_count(&first), 1);
+    let durable = first.durable.clone();
+    first.shutdown().await;
+
+    let second = EffectHarness::with_config(durable, EffectsConfig::default());
+    assert_eq!(run_object_keys(&second, "order-1", run_id).await.len(), 1);
+    second.rebuild_all_partitions().await;
+    assert!(run_object_keys(&second, "order-1", run_id).await.is_empty());
+    assert_eq!(pending_upload_count(&second), 0);
+    second.shutdown().await;
+}
+
 /// A result proposed again after an unknown commit is ignored, yet its first commit keeps the
 /// uploaded object.
 #[tokio::test(start_paused = true)]
@@ -316,7 +384,8 @@ async fn a_result_retried_after_its_commit_keeps_its_uploaded_object() {
         ..InvokeWaitForMethodResponse::default()
     });
     let execute = harness.dispatcher.next_dispatch().await;
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    // The proposal retries one backoff after its unavailable reply.
+    tokio::time::advance(harness.effect_context().config.retry_initial_backoff).await;
     harness.settle().await;
 
     let completed = harness
@@ -348,8 +417,7 @@ async fn a_result_retried_after_its_commit_keeps_its_uploaded_object() {
     harness.shutdown().await;
 }
 
-/// Apply replaces a result that exceeds the run state limit with a failure, with an OK reply;
-/// the result's uploaded objects are deleted.
+/// Apply fails a result over the run state limit with an OK reply; its uploads are deleted.
 #[tokio::test(start_paused = true)]
 async fn a_result_failed_by_the_run_state_limit_deletes_its_uploaded_objects() {
     let harness = EffectHarness::new();

@@ -9,13 +9,14 @@
 //! Hard-delete Attribute objects: uploads before a command is proposed, reads at dispatch,
 //! deletion after a committed overwrite, and cleanup of uploads whose command never committed.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
 use dexzd_apply::FlowStateReader;
 use dexzd_clock::WallClock;
+use dexzd_keyspace::row_keys::{hard_delete_current_key, hard_delete_pending_key};
 use dexzd_keyspace::{
     ColumnFamily, FlowHash, PartitionHasher, PartitionId, RunId, RunTable, TenantId,
     run_table_prefix,
@@ -32,9 +33,11 @@ use dexzd_storage::{LocalStore, WriteBatch};
 use futures::future::BoxFuture;
 use prost::Message;
 
-use crate::effects::EffectError;
-use crate::effects::flow_effect_operations::FlowEffectOperations;
-use crate::effects::state_reads::{RunLocation, decode_row, scan_all};
+use crate::blocking_work::BlockingWorkFailure;
+use crate::effects::state_reads::{
+    RunLocation, SCAN_PAGE_ROWS, decode_row, key_successor, prefix_successor, scan_all,
+};
+use crate::effects::{EffectContext, EffectError};
 use crate::engine_id_source::EngineIdSource;
 use crate::flow_coordination::{
     FlowAddress, HardDeleteReadError, HardDeleteUploadError, HardDeleteUploadOutcome,
@@ -368,42 +371,6 @@ impl HardDeleteObjects {
         self.ledger.clear_pending_uploads(&uploads.object_keys)
     }
 
-    /// Finishes uploads of a committed command: deletes objects that committed state of `run`
-    /// does not reference, then clears the ledger records.
-    ///
-    /// A reply cannot tell an ignored or failed result from a retry of a committed one.
-    pub(crate) async fn finish_committed_uploads(
-        &self,
-        uploads: HardDeleteUploads,
-        operations: &dyn FlowEffectOperations,
-        flow: &FlowAddress,
-        run: RunLocation,
-    ) -> Result<(), EffectError> {
-        if uploads.is_empty() {
-            return Ok(());
-        }
-        let upload_object_ids: BTreeSet<String> = uploads
-            .object_keys
-            .iter()
-            .filter_map(|object_key| HardDeleteObjectOwner::parse_object_key(object_key))
-            .map(|(_, object_id)| object_id)
-            .collect();
-        let reader = operations.flow_state_reader(flow, false)?;
-        let referenced = referenced_object_ids(reader.as_ref(), run, &upload_object_ids)?;
-        drop(reader);
-        let unreferenced_keys: Vec<String> = uploads
-            .object_keys
-            .iter()
-            .filter(|object_key| {
-                HardDeleteObjectOwner::parse_object_key(object_key)
-                    .is_none_or(|(_, object_id)| !referenced.contains(&object_id))
-            })
-            .cloned()
-            .collect();
-        self.delete_keys(&unreferenced_keys).await?;
-        self.ledger.clear_pending_uploads(&uploads.object_keys)
-    }
-
     /// Reads the current content of a hard-delete object, or `None` when it was deleted.
     pub async fn read_value(
         &self,
@@ -609,39 +576,237 @@ fn is_object_referenced(
     run: RunLocation,
     object_id: &str,
 ) -> Result<bool, EffectError> {
-    let object_ids = BTreeSet::from([object_id.to_owned()]);
-    Ok(!referenced_object_ids(reader, run, &object_ids)?.is_empty())
-}
-
-/// Returns the members of `object_ids` that the run's hard-delete object table or a child
-/// start in its outbox refers to, from one scan of each table.
-fn referenced_object_ids(
-    reader: &dyn FlowStateReader,
-    run: RunLocation,
-    object_ids: &BTreeSet<String>,
-) -> Result<BTreeSet<String>, EffectError> {
-    let mut referenced = BTreeSet::new();
     let prefix = run_table_prefix(run.flow_hash, run.run_id, RunTable::HardDeleteObject);
     for (key, value) in scan_all(reader, ColumnFamily::Flow, &prefix)? {
         let record: HardDeleteObjectRecord = decode_row("HardDeleteObject", &key, &value)?;
-        if let Some(object) = record.object
-            && object_ids.contains(&object.object_id)
+        if record
+            .object
+            .is_some_and(|object| object.object_id == object_id)
         {
-            referenced.insert(object.object_id);
+            return Ok(true);
         }
     }
     let prefix = run_table_prefix(run.flow_hash, run.run_id, RunTable::Outbox);
     for (key, value) in scan_all(reader, ColumnFamily::Flow, &prefix)? {
         let record: OutboxRecord = decode_row("Outbox", &key, &value)?;
-        if let Some(outbox_record::Payload::ChildStart(start)) = record.payload {
-            referenced.extend(
-                start
-                    .hard_delete_objects
-                    .into_iter()
-                    .map(|object| object.object_id)
-                    .filter(|object_id| object_ids.contains(object_id)),
-            );
+        if let Some(outbox_record::Payload::ChildStart(start)) = record.payload
+            && start
+                .hard_delete_objects
+                .iter()
+                .any(|object| object.object_id == object_id)
+        {
+            return Ok(true);
         }
     }
-    Ok(referenced)
+    Ok(false)
+}
+
+/// Uploads of one Step result, with the run Attribute that each upload may stay in.
+#[must_use = "uploads must be finished after the command commits or is rejected"]
+pub(crate) struct StepResultUploads {
+    pub(crate) uploads: HardDeleteUploads,
+    /// Per reference: the run's Attribute key, or `None` for a SubFlow Attribute.
+    attribute_keys: Vec<Option<String>>,
+}
+
+impl StepResultUploads {
+    /// Pairs `uploads` with `run_attribute_keys`, the keys of the result's first writes.
+    pub(crate) fn new(uploads: HardDeleteUploads, run_attribute_keys: &[String]) -> Self {
+        let attribute_keys = uploads
+            .references
+            .iter()
+            .map(|reference| {
+                run_attribute_keys
+                    .get(reference.write_index as usize)
+                    .cloned()
+            })
+            .collect();
+        Self {
+            uploads,
+            attribute_keys,
+        }
+    }
+}
+
+/// Finishes a Step result's uploads once its command's outcome is known. A failure leaves the
+/// ledger records for recovery.
+pub(crate) async fn finish_step_result_uploads(
+    context: &Arc<EffectContext>,
+    flow: &FlowAddress,
+    run: RunLocation,
+    result_uploads: StepResultUploads,
+    is_committed: bool,
+) {
+    if result_uploads.uploads.is_empty() {
+        return;
+    }
+    if !is_committed {
+        let objects = &context.hard_delete_objects;
+        if let Err(error) = objects.finish_uploads(result_uploads.uploads, false).await {
+            log_unfinished_uploads(run, &error);
+        }
+        return;
+    }
+    let result_uploads = Arc::new(result_uploads);
+    match finish_committed_uploads(context, flow, run, &result_uploads).await {
+        Ok(()) => {}
+        Err(error) if error.is_retryable() => {
+            log_unfinished_uploads(run, &error);
+            let context = Arc::clone(context);
+            let flow = flow.clone();
+            let tracker = context.tracker.clone();
+            tracker.spawn(async move {
+                retry_committed_uploads(&context, &flow, run, &result_uploads).await;
+            });
+        }
+        Err(error) => log_unfinished_uploads(run, &error),
+    }
+}
+
+/// Retries [`finish_committed_uploads`] at backoff pace until it succeeds, fails for good, or
+/// the node stops.
+async fn retry_committed_uploads(
+    context: &Arc<EffectContext>,
+    flow: &FlowAddress,
+    run: RunLocation,
+    result_uploads: &Arc<StepResultUploads>,
+) {
+    let mut backoff = context.retry_backoff();
+    while backoff.wait(&context.shutdown).await {
+        match finish_committed_uploads(context, flow, run, result_uploads).await {
+            Ok(()) => return,
+            Err(error) => {
+                log_unfinished_uploads(run, &error);
+                if !error.is_retryable() {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// Deletes uploads unreferenced by committed state, since replies cannot tell ignored results
+/// from committed retries.
+async fn finish_committed_uploads(
+    context: &Arc<EffectContext>,
+    flow: &FlowAddress,
+    run: RunLocation,
+    result_uploads: &Arc<StepResultUploads>,
+) -> Result<(), EffectError> {
+    let read_slot = Arc::clone(&context.blocking_read_slots)
+        .acquire_owned()
+        .await
+        .expect("the blocking read slots are never closed");
+    let reader = context
+        .flow_effect_operations
+        .flow_state_reader(flow, false)?;
+    let read_uploads = Arc::clone(result_uploads);
+    let read = context
+        .config
+        .blocking_work
+        .run_tracked(&context.tracker, move || {
+            let _read_slot = read_slot;
+            unreferenced_upload_keys(reader.as_ref(), run, &read_uploads)
+        });
+    let unreferenced_keys = match read.await {
+        Ok(result) => result?,
+        Err(BlockingWorkFailure::Panicked(payload)) => std::panic::resume_unwind(payload),
+        Err(BlockingWorkFailure::Cancelled) => return Err(EffectError::Stopped),
+    };
+    let objects = &context.hard_delete_objects;
+    objects.delete_keys(&unreferenced_keys).await?;
+    objects
+        .ledger
+        .clear_pending_uploads(&result_uploads.uploads.object_keys)
+}
+
+fn log_unfinished_uploads(run: RunLocation, error: &EffectError) {
+    tracing::warn!(
+        %error,
+        run_id = %run.run_id,
+        "finishing hard-delete uploads failed; recovery deletes unreferenced objects"
+    );
+}
+
+/// Returns the keys of uploads that no Attribute, pending deletion, or outbox child start
+/// refers to.
+fn unreferenced_upload_keys(
+    reader: &dyn FlowStateReader,
+    run: RunLocation,
+    result_uploads: &StepResultUploads,
+) -> Result<Vec<String>, EffectError> {
+    let uploads = &result_uploads.uploads;
+    let mut unreferenced: BTreeMap<String, String> = BTreeMap::new();
+    let mut sub_flow_object_ids = BTreeSet::new();
+    let uploaded = uploads.object_keys.iter().zip(&uploads.references);
+    for ((object_key, reference), attribute_key) in uploaded.zip(&result_uploads.attribute_keys) {
+        let object_id = &reference.object_id;
+        let pending_key = hard_delete_pending_key(run.flow_hash, run.run_id, object_id);
+        if reader.get(ColumnFamily::Flow, &pending_key)?.is_some() {
+            continue;
+        }
+        match attribute_key {
+            Some(attribute_key) if is_current_object(reader, run, attribute_key, object_id)? => {
+                continue;
+            }
+            Some(_) => {}
+            None => {
+                sub_flow_object_ids.insert(object_id.clone());
+            }
+        }
+        unreferenced.insert(object_id.clone(), object_key.clone());
+    }
+    for object_id in child_started_object_ids(reader, run, sub_flow_object_ids)? {
+        unreferenced.remove(&object_id);
+    }
+    Ok(unreferenced.into_values().collect())
+}
+
+/// Returns whether the run's current hard-delete row of `attribute_key` holds `object_id`.
+fn is_current_object(
+    reader: &dyn FlowStateReader,
+    run: RunLocation,
+    attribute_key: &str,
+    object_id: &str,
+) -> Result<bool, EffectError> {
+    let key = hard_delete_current_key(run.flow_hash, run.run_id, attribute_key);
+    let Some(value) = reader.get(ColumnFamily::Flow, &key)? else {
+        return Ok(false);
+    };
+    let record: HardDeleteObjectRecord = decode_row("HardDeleteObject", &key, &value)?;
+    Ok(record
+        .object
+        .is_some_and(|object| object.object_id == object_id))
+}
+
+/// Returns the members of `object_ids` that an outbox child start refers to, reading pages
+/// until all are found.
+fn child_started_object_ids(
+    reader: &dyn FlowStateReader,
+    run: RunLocation,
+    mut object_ids: BTreeSet<String>,
+) -> Result<Vec<String>, EffectError> {
+    let mut found = Vec::new();
+    let prefix = run_table_prefix(run.flow_hash, run.run_id, RunTable::Outbox);
+    let end = prefix_successor(&prefix);
+    let mut start = prefix;
+    while !object_ids.is_empty() {
+        let page = reader.scan(ColumnFamily::Flow, &start, &end, SCAN_PAGE_ROWS)?;
+        let is_last_page = page.len() < SCAN_PAGE_ROWS;
+        for (key, value) in &page {
+            let record: OutboxRecord = decode_row("Outbox", key, value)?;
+            if let Some(outbox_record::Payload::ChildStart(child_start)) = record.payload {
+                for object in child_start.hard_delete_objects {
+                    if object_ids.remove(&object.object_id) {
+                        found.push(object.object_id);
+                    }
+                }
+            }
+        }
+        match page.last() {
+            Some((last_key, _)) if !is_last_page => start = key_successor(last_key),
+            _ => break,
+        }
+    }
+    Ok(found)
 }
