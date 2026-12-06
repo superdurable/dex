@@ -1081,7 +1081,15 @@ class PullStream:
             )
 
     async def _send_frame(self, frame: pb.PollWorkerTaskFrame) -> None:
-        await self._send(pb.PollWorkerTaskRequest(task_frame=frame))
+        write = asyncio.create_task(
+            self._send(pb.PollWorkerTaskRequest(task_frame=frame))
+        )
+        try:
+            await asyncio.shield(write)
+        except asyncio.CancelledError:
+            # The write owns the send lock until gRPC finishes it.
+            await asyncio.shield(asyncio.gather(write, return_exceptions=True))
+            raise
 
     async def _send_busy_keepalives(self) -> None:
         try:

@@ -12,7 +12,7 @@ import asyncio
 import logging
 import re
 import threading
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Coroutine, cast
@@ -1358,6 +1358,111 @@ async def _cancel_task_frame_cancels_handler() -> None:
         if request.WhichOneof("frame") == "task_frame"
     ]
     assert errors[0].grpc_status == grpc.StatusCode.CANCELLED.value[0]
+
+
+class LargeStepOutputDispatcher:
+    async def invoke_execute(
+        self,
+        request: pb.InvokeExecuteMethodRequest,
+        is_active: object,
+        deadline: object,
+    ) -> AsyncIterator[pb.InvokeExecuteMethodOutput]:
+        yield pb.InvokeExecuteMethodOutput(
+            stream_write=pb.StepStreamWrite(
+                value=pb.Value(string_value="x" * 3_000_000)
+            )
+        )
+        yield pb.InvokeExecuteMethodOutput(result=pb.InvokeExecuteMethodResponse())
+
+
+class DelayedStepOutputCall(QueueCall):
+    def __init__(self) -> None:
+        super().__init__([])
+        self.write_started = asyncio.Event()
+        self.release_write = asyncio.Event()
+        self.cancellation_sent = asyncio.Event()
+        self.next_task_sent = asyncio.Event()
+
+    async def write(self, request: pb.PollWorkerTaskRequest) -> None:
+        if request.HasField("task_frame") and request.task_frame.task_id == "cancel-me":
+            if request.task_frame.HasField("execute"):
+                self.write_started.set()
+                try:
+                    await self.release_write.wait()
+                except asyncio.CancelledError:
+                    self.cancel()
+                    raise
+            if request.task_frame.HasField("worker_error"):
+                self.cancellation_sent.set()
+        await super().write(request)
+        if (
+            request.HasField("task_frame")
+            and request.task_frame.task_id == "next-task"
+            and request.task_frame.execute.HasField("result")
+        ):
+            self.next_task_sent.set()
+
+
+def test_cancel_step_during_large_write_keeps_the_pull_stream_open() -> None:
+    asyncio.run(_cancel_step_during_large_write_keeps_the_pull_stream_open())
+
+
+async def _cancel_step_during_large_write_keeps_the_pull_stream_open() -> None:
+    call = DelayedStepOutputCall()
+    runtime = PullWorkerRuntime(
+        Registry([]),
+        LargeStepOutputDispatcher(),
+        PullWorkerOptions(max_concurrent_tasks=1, app_worker_id="cancel-write-worker"),
+        "unused",
+        None,
+    )
+    stream = PullStream(
+        runtime, FakeStub(cast(FakeCall, call)), pb.POLL_WORKER_SLOT_KIND_STEP_AND_RPC
+    )
+    call.frames.put_nowait(
+        pb.PollWorkerTaskResponse(registered=pb.PollWorkerTaskRegistered())
+    )
+    call.frames.put_nowait(
+        pb.PollWorkerTaskResponse(
+            task=pb.PollWorkerTask(
+                task_id="cancel-me", execute=pb.InvokeExecuteMethodRequest()
+            )
+        )
+    )
+    polling = asyncio.create_task(stream._poll())
+    try:
+        await asyncio.wait_for(call.write_started.wait(), timeout=2)
+        call.frames.put_nowait(
+            pb.PollWorkerTaskResponse(
+                cancel_task=pb.PollWorkerTaskCancelTask(task_id="cancel-me")
+            )
+        )
+        async with asyncio.timeout(2):
+            while stream._active.is_set():
+                await asyncio.sleep(0)
+        call.release_write.set()
+        await asyncio.wait_for(call.cancellation_sent.wait(), timeout=2)
+        assert not call.is_closed
+        call.frames.put_nowait(
+            pb.PollWorkerTaskResponse(
+                task=pb.PollWorkerTask(
+                    task_id="next-task", execute=pb.InvokeExecuteMethodRequest()
+                )
+            )
+        )
+        await asyncio.wait_for(call.next_task_sent.wait(), timeout=2)
+        errors = [
+            request.task_frame.worker_error.grpc_status
+            for request in call.requests
+            if request.HasField("task_frame")
+            and request.task_frame.HasField("worker_error")
+        ]
+        assert errors == [grpc.StatusCode.CANCELLED.value[0]]
+        assert not call.is_half_closed
+    finally:
+        call.release_write.set()
+        stream.close()
+        await asyncio.wait_for(polling, timeout=2)
 
 
 def test_task_deadline_cancels_handler_and_clears_timer() -> None:
