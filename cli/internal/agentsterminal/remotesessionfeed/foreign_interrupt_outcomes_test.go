@@ -21,14 +21,18 @@ import (
 // foreignStep is one input the model reads, and the resolutions it must show
 // right after it.
 type foreignStep struct {
-	snapshot  *dexagents.AgentSnapshot
-	event     string
-	eventsOff bool
-	waitPast  bool
-	// timer fires the loop's refresh timer without a new snapshot.
+	snapshot *dexagents.AgentSnapshot
+	event    string
+	// isTurnless sends the event without a turn, as older sessions may.
+	isTurnless bool
+	eventsOff  bool
+	waitPast   bool
+	// timer fires the loop's deadline timer without a new snapshot.
 	timer bool
-	leave bool
-	want  []sessionfeed.InterruptResolved
+	// turnEnd delivers turn 1's turn_failed event.
+	turnEnd bool
+	leave   bool
+	want    []sessionfeed.InterruptResolved
 }
 
 var (
@@ -241,6 +245,26 @@ func TestForeignInterruptOutcomes(t *testing.T) {
 			{eventsOff: true},
 			{snapshot: foreignSnapshot(deadlinePassed), want: withdrawnSilently("call-1")},
 		}},
+		// An event without a turn still settles an ID only one turn used.
+		{name: "turnless event, then snapshot", steps: []foreignStep{
+			{event: approvedByAliceEvent, isTurnless: true},
+			{snapshot: foreignSnapshot(awaitingApproval), want: resolvedByOther("call-1", sessionfeed.InterruptApproved, "Alice")},
+		}},
+		{name: "snapshot, then turnless event", steps: []foreignStep{
+			{snapshot: foreignSnapshot(awaitingApproval)},
+			{event: rejectedByBobEvent, isTurnless: true, want: resolvedByOther("call-1", sessionfeed.InterruptRejected, "Bob")},
+		}},
+		// A known turn end is the weakest evidence; a matching event within the wait still wins.
+		{name: "turn end without the approval event", steps: []foreignStep{
+			{snapshot: foreignSnapshot(awaitingApproval)},
+			{turnEnd: true},
+			{waitPast: true, timer: true, want: withdrawnSilently("call-1")},
+		}},
+		{name: "turn end, then the approval event within the wait", steps: []foreignStep{
+			{snapshot: foreignSnapshot(awaitingApproval)},
+			{turnEnd: true},
+			{event: approvedByAliceEvent, want: resolvedByOther("call-1", sessionfeed.InterruptApproved, "Alice")},
+		}},
 		{name: "held interrupt ends when the chat leaves the session", steps: []foreignStep{
 			{snapshot: foreignSnapshot(awaitingApproval)},
 			{leave: true, want: withdrawnSilently("call-1")},
@@ -276,7 +300,13 @@ func TestForeignInterruptOutcomes(t *testing.T) {
 				if step.timer {
 					harness.model.settleDueInterrupts()
 				}
-				if step.event != "" {
+				if step.turnEnd {
+					harness.model.applyEvent(endEvent("turn-1", "turn_failed", `{"error":"boom"}`))
+				}
+				switch {
+				case step.event != "" && step.isTurnless:
+					harness.model.applyEvent(turnlessEvent(step.event))
+				case step.event != "":
 					harness.model.applyEvent(endEvent("turn-1", "interrupt_resolved", step.event))
 				}
 				if step.snapshot != nil {
@@ -301,43 +331,68 @@ func turnTwoSnapshot(record dexagents.AgentToolCall, pending ...dexagents.AgentI
 	return snapshot
 }
 
-// A later turn that reuses the tool call ID shows its own approval, and
-// the earlier turn's late event never settles it.
+func turnlessEvent(payload string) dexagents.AgentEvent {
+	return dexagents.AgentEvent{Type: "interrupt_resolved", Attempt: 1, Payload: payload}
+}
+
+// A reused tool call ID cannot consume the previous turn's late event.
 func TestReusedToolCallIDInALaterTurn(t *testing.T) {
-	harness := newModelHarness(t)
-	startTurnOne(harness)
 	awaitingApproval := foreignRecord(dexagents.ToolCallStatusAwaitingApproval, "")
-	harness.applySnapshot(*foreignSnapshot(awaitingApproval, foreignApproval))
-	harness.drain()
-	// Turn 1's approval leaves the snapshot; its event is missed.
-	harness.applySnapshot(*foreignSnapshot(awaitingApproval))
-	require.Empty(t, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
+	// showTurnTwo leaves turn 1's approval undecided, then shows turn 2's with the same ID.
+	showTurnTwo := func(t *testing.T) *modelHarness {
+		harness := newModelHarness(t)
+		startTurnOne(harness)
+		harness.applySnapshot(*foreignSnapshot(awaitingApproval, foreignApproval))
+		harness.drain()
+		harness.applySnapshot(*foreignSnapshot(awaitingApproval))
+		require.Empty(t, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
+		harness.model.applyEvent(endEvent("turn-1", "turn_completed", `{}`))
+		harness.applySnapshot(turnTwoSnapshot(awaitingApproval, foreignApproval))
+		updates := harness.drain()
+		closed := updateIndex(t, updates, "turn 1's prompt closes", func(update sessionfeed.SessionUpdate) bool {
+			resolved, isResolved := update.(sessionfeed.InterruptResolved)
+			return isResolved && resolved == sessionfeed.InterruptResolved{InterruptID: "call-1", Resolution: sessionfeed.InterruptWithdrawn}
+		})
+		requested := updateIndex(t, updates, "turn 2's prompt", func(update sessionfeed.SessionUpdate) bool {
+			_, isApproval := update.(sessionfeed.ApprovalRequested)
+			return isApproval
+		})
+		require.Less(t, closed, requested)
+		return harness
+	}
+	turnTwoRejected := resolvedByOther("call-1", sessionfeed.InterruptRejected, "Bob")
 
-	harness.model.applyEvent(endEvent("turn-1", "turn_completed", `{}`))
-	harness.applySnapshot(turnTwoSnapshot(awaitingApproval, foreignApproval))
-	updates := harness.drain()
-	closed := updateIndex(t, updates, "turn 1's prompt closes", func(update sessionfeed.SessionUpdate) bool {
-		resolved, isResolved := update.(sessionfeed.InterruptResolved)
-		return isResolved && resolved == sessionfeed.InterruptResolved{InterruptID: "call-1", Resolution: sessionfeed.InterruptWithdrawn}
-	})
-	requested := updateIndex(t, updates, "turn 2's prompt", func(update sessionfeed.SessionUpdate) bool {
-		_, isApproval := update.(sessionfeed.ApprovalRequested)
-		return isApproval
-	})
-	require.Less(t, closed, requested)
-
-	// Turn 2's approval waits for its answer past every wait.
-	harness.now = harness.now.Add(harness.feed.timings.TurnEndEventWait + time.Second)
-	harness.applySnapshot(turnTwoSnapshot(awaitingApproval, foreignApproval))
-	harness.model.settleDueInterrupts()
-	harness.model.applyEvent(endEvent("turn-1", "interrupt_resolved", approvedByAliceEvent))
-	require.Empty(t, updatesOfType[sessionfeed.InterruptResolved](harness.drain()), "turn 1's late event")
-
-	// Another client rejects turn 2's approval; only turn 2's event decides it.
-	harness.applySnapshot(turnTwoSnapshot(awaitingApproval))
-	require.Empty(t, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
-	harness.model.applyEvent(endEvent("turn-2", "interrupt_resolved", rejectedByBobEvent))
-	require.Equal(t, resolvedByOther("call-1", sessionfeed.InterruptRejected, "Bob"), updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
+	for _, testCase := range []struct {
+		name     string
+		oldEvent dexagents.AgentEvent
+		// isAfterLeaving delivers the old event after turn 2's approval left the snapshot.
+		isAfterLeaving bool
+	}{
+		{name: "old event with its turn", oldEvent: endEvent("turn-1", "interrupt_resolved", approvedByAliceEvent)},
+		{name: "turnless old event before turn 2's approval leaves", oldEvent: turnlessEvent(approvedByAliceEvent)},
+		{name: "turnless old event after turn 2's approval leaves", oldEvent: turnlessEvent(approvedByAliceEvent), isAfterLeaving: true},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			harness := showTurnTwo(t)
+			// Turn 2's approval waits for its answer past every wait.
+			harness.now = harness.now.Add(harness.feed.timings.TurnEndEventWait + time.Second)
+			harness.applySnapshot(turnTwoSnapshot(awaitingApproval, foreignApproval))
+			harness.model.settleDueInterrupts()
+			if !testCase.isAfterLeaving {
+				harness.model.applyEvent(testCase.oldEvent)
+				require.Empty(t, updatesOfType[sessionfeed.InterruptResolved](harness.drain()), "turn 1's late event")
+			}
+			// Another client rejects turn 2's approval; only turn 2's event decides it.
+			harness.applySnapshot(turnTwoSnapshot(awaitingApproval))
+			require.Empty(t, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
+			if testCase.isAfterLeaving {
+				harness.model.applyEvent(testCase.oldEvent)
+				require.Empty(t, updatesOfType[sessionfeed.InterruptResolved](harness.drain()), "turn 1's late event")
+			}
+			harness.model.applyEvent(endEvent("turn-2", "interrupt_resolved", rejectedByBobEvent))
+			require.Equal(t, turnTwoRejected, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
+		})
+	}
 }
 
 // An approval still applying when its turn ends closes without a claim after the wait.

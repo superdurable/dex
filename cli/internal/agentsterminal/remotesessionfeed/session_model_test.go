@@ -48,6 +48,9 @@ type fakeSessions struct {
 	setApprovalPolicy  func(dexagents.SetApprovalPolicyRequest) (bool, error)
 	resolveRequests    []dexagents.ResolveInterruptRequest
 	policyRequests     []dexagents.SetApprovalPolicyRequest
+	// getSnapshot and readEvent answer those RPCs when set.
+	getSnapshot func(context.Context) (dexagents.AgentSnapshot, error)
+	readEvent   func(context.Context) (dexagents.AgentEvent, dex.StreamMessage, error)
 }
 
 func (sessions *fakeSessions) SendUserMessage(context.Context, string, dexagents.AgentUserMessage) (bool, error) {
@@ -119,7 +122,10 @@ func (sessions *fakeSessions) recordedSettings() []map[string]any {
 	return slices.Clone(sessions.writtenSettings)
 }
 
-func (sessions *fakeSessions) GetAgentSnapshot(context.Context, string) (dexagents.AgentSnapshot, error) {
+func (sessions *fakeSessions) GetAgentSnapshot(ctx context.Context, _ string) (dexagents.AgentSnapshot, error) {
+	if sessions.getSnapshot != nil {
+		return sessions.getSnapshot(ctx)
+	}
 	sessions.mutex.Lock()
 	defer sessions.mutex.Unlock()
 	return sessions.snapshot, nil
@@ -140,6 +146,9 @@ func (sessions *fakeSessions) ListAgentEvents(_ context.Context, _ string, pageS
 }
 
 func (sessions *fakeSessions) ReadAgentEvent(ctx context.Context, _ string, _ string) (dexagents.AgentEvent, dex.StreamMessage, error) {
+	if sessions.readEvent != nil {
+		return sessions.readEvent(ctx)
+	}
 	<-ctx.Done()
 	return dexagents.AgentEvent{}, dex.StreamMessage{}, ctx.Err()
 }

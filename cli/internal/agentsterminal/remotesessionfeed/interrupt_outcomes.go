@@ -36,8 +36,7 @@ type undecidedInterrupt struct {
 	recordEvidence *sessionfeed.InterruptResolution
 }
 
-// interruptTurnID returns the turn of the record that raised the interrupt,
-// or the active turn when the snapshot has no such record.
+// interruptTurnID uses the tool call's turn or falls back to the active turn.
 func interruptTurnID(interrupt dexagents.AgentInterrupt, calls []dexagents.AgentToolCall, activeTurnID string) string {
 	for _, call := range calls {
 		if call.ToolCallID == interrupt.ToolCallID {
@@ -120,6 +119,57 @@ func (model *sessionModel) closeUndecidedInterrupt(interruptID string) {
 	model.reportForeignResolution(interruptID, resolution, "")
 }
 
+// recordInterruptResolvedEvent keeps an interrupt_resolved event for its
+// prompt and reports that prompt when it waits.
+func (model *sessionModel) recordInterruptResolvedEvent(turnID string, interruptID string, payload interruptResolvedPayload) {
+	if turnID == "" {
+		// A turnless event is evidence only when one turn ever showed this ID.
+		turns := model.interruptTurnHistory[interruptID]
+		if len(turns) != 1 {
+			return
+		}
+		turnID = turns[0]
+	}
+	if model.isInterruptClosed(interruptKey{turnID: turnID, interruptID: interruptID}) {
+		return
+	}
+	model.resolvedByEvent[interruptKey{turnID: turnID, interruptID: interruptID}] = payload
+	model.reportResolutionFromEvent(interruptID)
+}
+
+// isInterruptClosed reports a prompt the screen showed and already closed.
+func (model *sessionModel) isInterruptClosed(key interruptKey) bool {
+	if !slices.Contains(model.interruptTurnHistory[key.interruptID], key.turnID) {
+		return false
+	}
+	if shown, isShown := model.pendingInterrupts[key.interruptID]; isShown && shown.turnID == key.turnID {
+		return false
+	}
+	undecided, isUndecided := model.undecidedInterrupts[key.interruptID]
+	return !isUndecided || undecided.turnID != key.turnID
+}
+
+// recordTurnEndEvidence gives each undecided prompt of an ended turn the weakest evidence.
+func (model *sessionModel) recordTurnEndEvidence(turnID string) {
+	for interruptID, undecided := range model.undecidedInterrupts {
+		if undecided.turnID != turnID || undecided.recordEvidence != nil {
+			continue
+		}
+		withdrawn := sessionfeed.InterruptWithdrawn
+		undecided.recordEvidence = &withdrawn
+		model.undecidedInterrupts[interruptID] = undecided
+	}
+}
+
+// nextSettlingTurnDeadline returns the wait until the settling turn's end-event wait runs out.
+func (model *sessionModel) nextSettlingTurnDeadline(now time.Time) (time.Duration, bool) {
+	deadline, isWaiting := model.turnEndDeadlines[model.settlingTurnID]
+	if model.settlingTurnID == "" || !isWaiting {
+		return 0, false
+	}
+	return max(deadline.Sub(now), 0), true
+}
+
 // reportResolutionFromEvent returns true when it reported the interrupt from its own event.
 func (model *sessionModel) reportResolutionFromEvent(interruptID string) bool {
 	undecided, isUndecided := model.undecidedInterrupts[interruptID]
@@ -129,11 +179,7 @@ func (model *sessionModel) reportResolutionFromEvent(interruptID string) bool {
 	key := interruptKey{turnID: undecided.turnID, interruptID: interruptID}
 	payload, hasEvent := model.resolvedByEvent[key]
 	if !hasEvent {
-		// An event without a turn still names its interrupt.
-		key.turnID = ""
-		if payload, hasEvent = model.resolvedByEvent[key]; !hasEvent {
-			return false
-		}
+		return false
 	}
 	delete(model.resolvedByEvent, key)
 	isQuestion := undecided.interrupt.Kind == dexagents.InterruptKindQuestion
