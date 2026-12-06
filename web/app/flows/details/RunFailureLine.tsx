@@ -7,8 +7,9 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 import { ArrowRight, CircleX } from 'lucide-react';
+import { stepMethodInvocationPhaseLabel, stepMethodPendingReasonLabel } from '@/lib/semantic';
 import { formatTimelineOffset } from '@/lib/timeline';
-import type { FlowHistoryEvent } from '@/lib/types';
+import type { ActiveStepExecution, FlowHistoryEvent } from '@/lib/types';
 import { eventTitle } from './EventDetails';
 
 /** Why a closed run failed, and the event to read first. */
@@ -54,31 +55,45 @@ export interface RunState {
   title: string;
   stepType: string;
   eventId: number;
-  /** The soonest timer the newest WaitFor set, when the run waits on one. */
+  /** The soonest pending timer for the Step named by the newest WaitFor. */
   timer?: { conditionId: string; firesAtMs: number };
 }
 
 /** Returns the newest event of a run that did not fail, described for the state line; null without events. */
-export function runStateOf(events: readonly FlowHistoryEvent[], isOpen: boolean): RunState | null {
+export function runStateOf(
+  events: readonly FlowHistoryEvent[],
+  isOpen: boolean,
+  activeSteps: readonly ActiveStepExecution[] = [],
+): RunState | null {
   const latest = newestOf(events);
   if (!latest) return null;
   const lastStep = newestOf(events.filter((event) => typeof contextOf(event).stepType === 'string'));
   const stepType = lastStep ? String(contextOf(lastStep).stepType) : '';
-  const timer = isOpen ? soonestTimerOf(latest) : undefined;
-  return { isOpen, title: eventTitle(latest), stepType, eventId: latest.eventId, ...(timer ? { timer } : {}) };
+  const stepExecutionId = contextOf(latest).stepExecutionId;
+  const currentStep = isOpen && latest.type === 'StepWaitForCompleted' && typeof stepExecutionId === 'string'
+    ? activeSteps.find((step) => step.stepExecutionId === stepExecutionId)
+    : undefined;
+  const timer = currentStep?.phase === 'Waiting' ? soonestPendingTimerOf(currentStep) : undefined;
+  const title = currentStep?.phase === 'Active' ? activeExecuteTitle(currentStep) : eventTitle(latest);
+  return { isOpen, title, stepType, eventId: latest.eventId, ...(timer ? { timer } : {}) };
 }
 
-function soonestTimerOf(event: FlowHistoryEvent): RunState['timer'] {
-  if (event.type !== 'StepWaitForCompleted' || !event.eventTime) return undefined;
-  const output = event.payload.output as Record<string, unknown> | undefined;
-  const condition = output?.waitForCondition as Record<string, unknown> | undefined;
-  const timers = Array.isArray(condition?.timerConditions) ? condition.timerConditions as Record<string, unknown>[] : [];
-  const startMs = Date.parse(event.eventTime);
+function activeExecuteTitle(step: ActiveStepExecution): string {
+  const invocation = step.executeInvocation;
+  if (!invocation) return 'Active';
+  const phase = stepMethodInvocationPhaseLabel(invocation.phase);
+  if (phase === 'Pending' && invocation.pendingReason) {
+    return stepMethodPendingReasonLabel(invocation.pendingReason);
+  }
+  return `Execute ${phase.toLowerCase()}`;
+}
+
+function soonestPendingTimerOf(step: ActiveStepExecution): RunState['timer'] {
   let soonest: RunState['timer'];
-  for (const timer of timers) {
-    const seconds = Number(timer.durationSeconds);
-    if (!Number.isFinite(seconds) || !Number.isFinite(startMs)) continue;
-    const firesAtMs = startMs + seconds * 1000;
+  for (const timer of step.timers) {
+    if (String(timer.status) !== '1' && timer.status !== 'INTERNAL_TIMER_STATUS_PENDING') continue;
+    const firesAtMs = Number(timer.firingUnixTimestampSeconds) * 1000;
+    if (!Number.isFinite(firesAtMs) || firesAtMs <= 0) continue;
     if (!soonest || firesAtMs < soonest.firesAtMs) soonest = { conditionId: String(timer.conditionId ?? ''), firesAtMs };
   }
   return soonest;
@@ -99,7 +114,7 @@ function contextOf(event: FlowHistoryEvent): Record<string, unknown> {
 /** A few words on what the run does now, such as "Now · waiting · fires in 2d 6h". */
 export function runStateShortLabel(state: RunState, nowMs: number): string {
   if (!state.isOpen) return 'Ended';
-  const doing = state.title === 'Waiting for conditions' ? 'waiting' : state.title.toLowerCase();
+  const doing = state.title === 'Waiting for conditions' ? 'waiting' : state.title[0].toLowerCase() + state.title.slice(1);
   if (!state.timer) return `Now · ${doing}`;
   return state.timer.firesAtMs > nowMs
     ? `Now · ${doing} · fires in ${formatTimelineOffset((state.timer.firesAtMs - nowMs) / 1000)}`

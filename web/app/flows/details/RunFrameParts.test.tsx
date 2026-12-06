@@ -11,7 +11,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { FlowHistoryEvent } from '@/lib/types';
+import type { ActiveStepExecution, FlowHistoryEvent } from '@/lib/types';
 import { flowIdPrefixQuery, linkedRunPathOf } from '../../components/frame/JumpTo';
 import { OperateMenu } from './OperateMenu';
 import { barFlowIdOf } from './RunFactsMenu';
@@ -83,16 +83,25 @@ describe('run state line', () => {
     expect(runStateOf([], false)).toBeNull();
   });
 
-  it('names the soonest timer the newest WaitFor set', () => {
-    const wait = {
-      ...event(9, 'StepWaitForCompleted', { output: { waitForCondition: { timerConditions: [
-        { conditionId: 'later', durationSeconds: 600 },
-        { conditionId: 'sooner', durationSeconds: 60 },
-      ] } } }),
-      eventTime: '2026-01-01T00:00:00Z',
+  it('counts down only timers still pending for the matching Step execution', () => {
+    const wait = event(9, 'StepWaitForCompleted', { context: { stepExecutionId: 'Review-1' } });
+    const firesAtMs = Date.parse('2026-01-01T00:10:00Z');
+    const step: ActiveStepExecution = {
+      stepExecutionId: 'Review-1',
+      stepType: 'Review',
+      fromStepExecutionId: '',
+      phase: 'Waiting',
+      stepExecutionLocals: [],
+      timers: [
+        { conditionId: 'later', firingUnixTimestampSeconds: firesAtMs / 1000 + 600, status: 1 },
+        { conditionId: 'pending', firingUnixTimestampSeconds: String(firesAtMs / 1000), status: 1 },
+        { conditionId: 'fired', firingUnixTimestampSeconds: firesAtMs / 1000 - 60, status: 2 },
+        { conditionId: 'skipped', firingUnixTimestampSeconds: firesAtMs / 1000 - 120, status: 3 },
+      ],
     };
-    expect(runStateOf([wait], true)?.timer).toEqual({ conditionId: 'sooner', firesAtMs: Date.parse('2026-01-01T00:01:00Z') });
-    expect(runStateOf([wait], false)?.timer).toBeUndefined();
+    expect(runStateOf([wait], true, [step])?.timer).toEqual({ conditionId: 'pending', firesAtMs });
+    expect(runStateOf([wait], true, [{ ...step, stepExecutionId: 'Review-2' }])?.timer).toBeUndefined();
+    expect(runStateOf([wait], false, [step])?.timer).toBeUndefined();
   });
 
   it('says in a few words what the run does now, for the end of the Timeline lane', () => {

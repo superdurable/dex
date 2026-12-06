@@ -20,7 +20,7 @@ import {
   stepEvent,
   type HistoryTestServer,
 } from '@/lib/historyTestServer';
-import type { FlowHistoryEvent, FlowState, FlowSummary, HistoryPage } from '@/lib/types';
+import type { ActiveStepExecution, FlowHistoryEvent, FlowState, FlowSummary, HistoryPage } from '@/lib/types';
 import { sessionTaskQueue } from '../agents/sessionFork';
 import { RUN_COPY } from '../workspace/runCopy';
 import { RunDetailsPage } from './RunDetailsPage';
@@ -390,6 +390,86 @@ describe('run attempts on the run page', () => {
       expect.any(Error),
     );
     warn.mockRestore();
+  });
+});
+
+describe('live Step state without new History events', () => {
+  function mockLiveStepState(step: ActiveStepExecution) {
+    const lineage = [
+      firstAttemptLineage[0],
+      stepEvent(2, 'StepWaitForCompleted', { stepExecutionId: step.stepExecutionId, stepType: step.stepType }),
+    ];
+    let state = { ...emptyState, activeStepExecutions: [step] };
+    const fetchMock = vi.fn(async (input: string) => {
+      const url = new URL(input, 'http://dex.test');
+      if (url.pathname === '/api/flows/summary') return Response.json(summary(1));
+      if (url.pathname === '/api/flows/state') return Response.json(state);
+      if (url.pathname === '/api/flows/history') return Response.json(lineagePage(lineage, url.searchParams));
+      if (isNewestEventProbe(url)) return Response.json({ eventAvailable: true, availableInternalEventId: '2' });
+      if (url.pathname === '/api/flows/wait') return new Promise<Response>(() => {});
+      throw new Error(`unexpected request ${input}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return {
+      setStep: (activeStep: ActiveStepExecution) => { state = { ...state, activeStepExecutions: [activeStep] }; },
+      nonStateRequests: () => fetchMock.mock.calls.filter(([url]) => !url.startsWith('/api/flows/state?')).length,
+    };
+  }
+
+  const charge: ActiveStepExecution = {
+    stepExecutionId: 'Charge-1',
+    fromStepExecutionId: '',
+    stepType: 'Charge',
+    phase: 'Active',
+    stepExecutionLocals: [],
+    timers: [],
+    executeInvocation: { phase: 1, attempt: 1, pendingReason: 1 },
+  };
+
+  it('shows backoff and the last failure, then the running retry while History is unchanged', async () => {
+    const dex = mockLiveStepState(charge);
+    renderRun('/v1/flows/order-1/run-1?view=overview');
+    await screen.findByText('Waiting for a Worker');
+
+    dex.setStep({
+      ...charge,
+      executeInvocation: { phase: 3, attempt: 2, backoffFiresAtTime: '2026-10-24T17:01:00Z' },
+      lastFailureInfo: { details: { originalWorkerErrorDetail: 'payment provider unavailable' } },
+    });
+    await screen.findByText('Backoff', {}, { timeout: 3000 });
+    expect(screen.getByText('Attempt').closest('dt')?.nextElementSibling?.textContent).toBe('2');
+    expect(screen.getByText('Backoff ends')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Last failure' })).toBeTruthy();
+    expect(screen.getByText('payment provider unavailable')).toBeTruthy();
+
+    dex.setStep({ ...charge, executeInvocation: { phase: 2, attempt: 2 } });
+    await waitFor(() => {
+      expect(screen.getByText('Phase').closest('dt')?.nextElementSibling?.textContent).toBe('Running');
+    }, { timeout: 3000 });
+    expect(screen.queryByText('Backoff ends')).toBeNull();
+  }, 7000);
+
+  it('replaces the timer countdown with the pending Worker reason without rereading History', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(min-width: 761px)',
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const dex = mockLiveStepState({
+      ...charge,
+      phase: 'Waiting',
+      executeInvocation: undefined,
+      timers: [{ conditionId: 'deadline', status: 1, firingUnixTimestampSeconds: Math.ceil(Date.now() / 1000) + 3600 }],
+    });
+    renderRun('/v1/flows/order-1/run-1?view=timeline');
+    await screen.findByRole('button', { name: /^Now · waiting · fires in/ });
+    const nonStateRequests = dex.nonStateRequests();
+    dex.setStep(charge);
+
+    await screen.findByRole('button', { name: 'Now · waiting for a Worker' }, { timeout: 3000 });
+    expect(screen.queryByRole('button', { name: /^Now · waiting · fires in/ })).toBeNull();
+    expect(dex.nonStateRequests()).toBe(nonStateRequests);
   });
 });
 

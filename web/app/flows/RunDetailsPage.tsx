@@ -165,6 +165,7 @@ function persistEventsView(view: EventsView) {
 }
 /** The horizontal Timeline needs width; narrow screens keep the vertical one. */
 const horizontalTimelineQuery = '(min-width: 761px)';
+const activeStepRefreshIntervalMs = 1000;
 /** On desktop the strip gains the event list under it, so events can be scanned as rows. */
 const RUN_EVENT_PARAM = 'event';
 
@@ -483,11 +484,11 @@ export function RunDetailsPage({
     };
   }, [resizingSidebar, saveSidebarWidth, updateSidebarWidth]);
 
-  const loadState = useCallback(async (statusCode: number) => {
+  const loadState = useCallback(async (statusCode: number, liveSignal?: AbortSignal) => {
     const stateLoad = ++startedStateLoad.current;
     // Publishes only when no later-started load has published, so older responses never win.
     const publishState = (value: FlowState | null) => {
-      if (stateLoad < publishedStateLoad.current) return false;
+      if (liveSignal?.aborted || stateLoad < publishedStateLoad.current) return false;
       publishedStateLoad.current = stateLoad;
       setState(value);
       setHasStateLoadFailed(false);
@@ -499,12 +500,13 @@ export function RunDetailsPage({
       return;
     }
     try {
-      const rawState = await readResponseJSON<FlowState>(await fetch(stateURL, { cache: 'no-store' }));
+      const rawState = await readResponseJSON<FlowState>(await fetch(stateURL, { cache: 'no-store', signal: liveSignal }));
       if (!publishState(rawState)) return;
       const hydrated = await hydrateBlobs(flowId, rawState, blobCache.current);
       if (!publishState(hydrated.value)) return;
       if (hydrated.error) addDataWarning(hydrated.error);
     } catch (stateError) {
+      if (liveSignal) return;
       if (stateLoad >= publishedStateLoad.current) setHasStateLoadFailed(true);
       setError(stateError instanceof Error ? stateError.message : 'State query failed');
     }
@@ -668,6 +670,25 @@ export function RunDetailsPage({
     : undefined;
 
   const nextInternalEventId = runHistory.newest?.nextInternalEventId ?? 0;
+  const hasActiveSteps = (state?.activeStepExecutions.length ?? 0) > 0;
+  const showsLiveStepState = shownTab === 'overview' || shownTab === 'timeline';
+
+  useEffect(() => {
+    if (!autoRefresh || !showsLiveStepState || !hasActiveSteps || isViewingEarlierRunAttempt
+      || summaryStatusCode === undefined || terminalStatuses.has(summaryStatusCode)) return;
+
+    const controller = new AbortController();
+    // Timer and retry transitions can change active Steps without appending History.
+    const scheduleStateRead = (): number => window.setTimeout(async () => {
+      await loadState(summaryStatusCode, controller.signal);
+      if (!controller.signal.aborted) timeout = scheduleStateRead();
+    }, activeStepRefreshIntervalMs);
+    let timeout = scheduleStateRead();
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [autoRefresh, hasActiveSteps, isViewingEarlierRunAttempt, loadState, runIdentity, showsLiveStepState, summaryStatusCode]);
 
   useEffect(() => {
     if (
@@ -1132,7 +1153,9 @@ export function RunDetailsPage({
     return closedConfigOfRun ? 'failed' : 'loading';
   })();
   const childFlowsHref = `${FLOWS_PATH}?${new URLSearchParams({ q: childFlowsQuery(flowId) })}`;
-  const runState = summary && !runFailure && !isViewingEarlierRunAttempt ? runStateOf(history, isRunOpen) : null;
+  const runState = summary && !runFailure && !isViewingEarlierRunAttempt
+    ? runStateOf(history, isRunOpen, state?.activeStepExecutions ?? [])
+    : null;
   const timelineEndNote: TimelineEndNote | null = runState ? {
     label: runStateShortLabel(runState, now),
     eventId: runState.eventId,
