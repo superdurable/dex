@@ -17,7 +17,7 @@ import {
 import {
   FlowServiceService, IndexType as ProtoIndexType, WorkerTaskServiceService,
   type PollWorkerTaskRequest, type ServerInfo, type FlowServiceServer, type WorkerTaskServiceServer,
-  type SyncAttributeIndexRequest, type SyncAttributeIndexResponse,
+  type SyncAttributeIndexRequest, type SyncAttributeIndexResponse, type UploadFlowDefinitionsResponse,
 } from "../src/gen/dex.js";
 
 class IndexedFlow implements Flow {
@@ -208,8 +208,14 @@ for (const stalledRpc of ["GetServerInfo", "SyncAttributeIndexes"] as const) {
 
 for (const closeAfter of ["GetServerInfo", "SyncAttributeIndexes"] as const) {
   test(`Worker close right after ${closeAfter} responds stops start before its next step`, async () => {
+    // A real Flow definition makes start send UploadFlowDefinitions unless it stops first.
     const worker = new Worker(new Registry([new IndexedFlow()]), new MemoryBlobCache(), {
       serverAddress: "127.0.0.1:1", attributeIndexSyncTimeoutMs: 60_000,
+      flowDefinitions: [{
+        flowType: "IndexedFlow",
+        content: JSON.stringify({ schemaVersion: "2.0", flow: { name: "IndexedFlow" } }),
+        generatedAt: new Date(),
+      }],
     });
     const flowService = Reflect.get(worker, "flowService") as Record<string, unknown>;
     const pullWorker = Reflect.get(worker, "pullWorker") as Record<string, unknown>;
@@ -228,6 +234,8 @@ for (const closeAfter of ["GetServerInfo", "SyncAttributeIndexes"] as const) {
       callback: sendUnaryData<ServerInfo>) => respond("GetServerInfo", callback, compatibleServerInfo());
     flowService.syncAttributeIndexes = (_request: unknown, _metadata: unknown, _options: unknown,
       callback: sendUnaryData<SyncAttributeIndexResponse>) => respond("SyncAttributeIndexes", callback, {});
+    flowService.uploadFlowDefinitions = (_request: unknown, _metadata: unknown, _options: unknown,
+      callback: sendUnaryData<UploadFlowDefinitionsResponse>) => respond("UploadFlowDefinitions", callback, { results: [] });
     pullWorker.start = () => {
       calls.push("PullWorkerStart");
       throw new Error("start opened task streams after close");
