@@ -975,10 +975,17 @@ func (collector *goDecisionCollector) visitRPCResult(expression ast.Expr, condit
 func (collector *goDecisionCollector) visitDecisionReturn(statement *ast.ReturnStmt, condition string) bool {
 	analyzer := collector.analyzer
 	if len(statement.Results) == 0 {
-		if analyzer.namedDecisionResultIsNeverAssigned(collector.method) {
+		if !analyzer.namedResultIsNeverAssigned(collector.method, 0) {
+			collector.addHidden(statement, "")
+			return true
+		}
+		if !analyzer.namedResultIsNeverAssigned(collector.method, 1) {
 			return false
 		}
-		collector.addHidden(statement, "")
+		collector.hiddenDecisions = append(collector.hiddenDecisions, goHiddenDecision{
+			node:    statement,
+			message: goNilDecisionMessage(collector.phase),
+		})
 		return true
 	}
 	returned := statement.Results[0]
@@ -988,7 +995,7 @@ func (collector *goDecisionCollector) visitDecisionReturn(statement *ast.ReturnS
 		return true
 	}
 	if len(statement.Results) > 1 && analyzer.isNilValue(decision) {
-		if !analyzer.isNilValue(ast.Unparen(statement.Results[1])) {
+		if !analyzer.isNilError(ast.Unparen(statement.Results[1])) {
 			return false
 		}
 		collector.hiddenDecisions = append(collector.hiddenDecisions, goHiddenDecision{
@@ -1048,34 +1055,127 @@ func (analyzer *goAnalyzer) addHiddenDecision(ownerID string, hidden goHiddenDec
 
 // isNilValue reports untyped nil and a conversion of nil, such as (*dex.StepDecision)(nil).
 func (analyzer *goAnalyzer) isNilValue(expression ast.Expr) bool {
-	if typeAndValue, ok := analyzer.typeInfo.Types[expression]; ok && typeAndValue.IsNil() {
+	if analyzer.isPredeclaredNil(expression) {
 		return true
 	}
-	// Files outside the type-checked package, such as _test.go files, have no type information.
-	if identifier, ok := expression.(*ast.Ident); ok && identifier.Name == "nil" {
-		object := analyzer.typeInfo.Uses[identifier]
-		if _, isNil := object.(*types.Nil); object == nil || isNil {
-			return true
-		}
-	}
 	conversion, ok := expression.(*ast.CallExpr)
-	if !ok || len(conversion.Args) != 1 {
-		return false
-	}
-	if function, functionOK := analyzer.typeInfo.Types[conversion.Fun]; !functionOK || !function.IsType() {
+	if !ok || len(conversion.Args) != 1 || !analyzer.isTypeExpression(conversion.Fun) {
 		return false
 	}
 	return analyzer.isNilValue(ast.Unparen(conversion.Args[0]))
 }
 
-// A bare return yields only an error when the named decision result keeps its nil zero value.
-func (analyzer *goAnalyzer) namedDecisionResultIsNeverAssigned(method *ast.FuncDecl) bool {
-	results := method.Type.Results
-	if results == nil || len(results.List) == 0 || len(results.List[0].Names) == 0 {
+// isNilError reports nil or error(nil); a typed nil pointer converted to error is non-nil.
+func (analyzer *goAnalyzer) isNilError(expression ast.Expr) bool {
+	if analyzer.isPredeclaredNil(expression) {
+		return true
+	}
+	conversion, ok := expression.(*ast.CallExpr)
+	if !ok || len(conversion.Args) != 1 || !analyzer.isTypeExpression(conversion.Fun) {
 		return false
 	}
-	decisionResult := analyzer.typeInfo.Defs[results.List[0].Names[0]]
-	if decisionResult == nil {
+	isInterface := false
+	if function, typed := analyzer.typeInfo.Types[conversion.Fun]; typed {
+		_, isInterface = function.Type.Underlying().(*types.Interface)
+	} else if identifier, isIdentifier := ast.Unparen(conversion.Fun).(*ast.Ident); isIdentifier {
+		isInterface = identifier.Name == "error"
+	}
+	return isInterface && analyzer.isNilError(ast.Unparen(conversion.Args[0]))
+}
+
+func (analyzer *goAnalyzer) isPredeclaredNil(expression ast.Expr) bool {
+	if typeAndValue, ok := analyzer.typeInfo.Types[expression]; ok {
+		return typeAndValue.IsNil()
+	}
+	identifier, ok := expression.(*ast.Ident)
+	if !ok || identifier.Name != "nil" {
+		return false
+	}
+	if object := analyzer.typeInfo.Uses[identifier]; object != nil {
+		_, isNil := object.(*types.Nil)
+		return isNil
+	}
+	// Files outside the type-checked package, such as _test.go files, have no type information.
+	return !fileDeclaresName(analyzer.file, "nil")
+}
+
+func (analyzer *goAnalyzer) isTypeExpression(expression ast.Expr) bool {
+	if typeAndValue, ok := analyzer.typeInfo.Types[expression]; ok {
+		return typeAndValue.IsType()
+	}
+	switch current := ast.Unparen(expression).(type) {
+	case *ast.StarExpr:
+		return true
+	case *ast.Ident:
+		return current.Name == "error"
+	}
+	return false
+}
+
+// fileDeclaresName reports whether any declaration in file binds name, shadowing a predeclared identifier.
+func fileDeclaresName(file *ast.File, name string) bool {
+	if file == nil {
+		return false
+	}
+	declares := false
+	bindsName := func(identifiers []*ast.Ident) {
+		for _, identifier := range identifiers {
+			declares = declares || identifier.Name == name
+		}
+	}
+	ast.Inspect(file, func(current ast.Node) bool {
+		switch node := current.(type) {
+		case *ast.AssignStmt:
+			if node.Tok == token.DEFINE {
+				for _, target := range node.Lhs {
+					if identifier, ok := target.(*ast.Ident); ok {
+						bindsName([]*ast.Ident{identifier})
+					}
+				}
+			}
+		case *ast.RangeStmt:
+			if node.Tok == token.DEFINE {
+				for _, target := range []ast.Expr{node.Key, node.Value} {
+					if identifier, ok := target.(*ast.Ident); ok {
+						bindsName([]*ast.Ident{identifier})
+					}
+				}
+			}
+		case *ast.ValueSpec:
+			bindsName(node.Names)
+		case *ast.Field:
+			bindsName(node.Names)
+		case *ast.TypeSpec:
+			bindsName([]*ast.Ident{node.Name})
+		case *ast.FuncDecl:
+			bindsName([]*ast.Ident{node.Name})
+		}
+		return !declares
+	})
+	return declares
+}
+
+// namedResultIsNeverAssigned reports whether the named result at index keeps its zero value.
+func (analyzer *goAnalyzer) namedResultIsNeverAssigned(method *ast.FuncDecl, index int) bool {
+	results := method.Type.Results
+	if results == nil {
+		return false
+	}
+	var name *ast.Ident
+	position := 0
+	for _, field := range results.List {
+		for _, fieldName := range field.Names {
+			if position == index {
+				name = fieldName
+			}
+			position++
+		}
+	}
+	if name == nil {
+		return false
+	}
+	namedResult := analyzer.typeInfo.Defs[name]
+	if namedResult == nil {
 		return false
 	}
 	assigned := false
@@ -1083,12 +1183,12 @@ func (analyzer *goAnalyzer) namedDecisionResultIsNeverAssigned(method *ast.FuncD
 		switch node := current.(type) {
 		case *ast.AssignStmt:
 			for _, target := range node.Lhs {
-				if identifier, ok := ast.Unparen(target).(*ast.Ident); ok && analyzer.typeInfo.Uses[identifier] == decisionResult {
+				if identifier, ok := ast.Unparen(target).(*ast.Ident); ok && analyzer.typeInfo.Uses[identifier] == namedResult {
 					assigned = true
 				}
 			}
 		case *ast.UnaryExpr:
-			if identifier, ok := ast.Unparen(node.X).(*ast.Ident); ok && node.Op == token.AND && analyzer.typeInfo.Uses[identifier] == decisionResult {
+			if identifier, ok := ast.Unparen(node.X).(*ast.Ident); ok && node.Op == token.AND && analyzer.typeInfo.Uses[identifier] == namedResult {
 				assigned = true
 			}
 		}

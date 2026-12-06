@@ -269,6 +269,7 @@ func TestGoAnalyzerEveryHiddenDecisionIsBlocking(t *testing.T) {
 	const recognizedFirst = "if input {\n\t\treturn dex.ForceComplete(nil), nil\n\t}\n\t"
 	const namedResults = "(decision *dex.StepDecision, err error)"
 	const hiddenMessage = "Execute must directly return a Dex decision such as dex.GoTo or dex.GracefulComplete"
+	const nilDecisionMessage = "Execute returns a nil Dex decision without an error; return a Dex decision such as dex.GoTo, or a non-nil error"
 	cases := map[string]struct {
 		results       string
 		execute       string
@@ -288,7 +289,10 @@ func TestGoAnalyzerEveryHiddenDecisionIsBlocking(t *testing.T) {
 		"typed nil with error":           {"", "if !input {\n\t\treturn (*dex.StepDecision)(nil), errors.New(\"not ready\")\n\t}\n\treturn dex.ForceComplete(nil), nil", 0, true, ""},
 		"only typed nil error returns":   {"", "return (*dex.StepDecision)(nil), errors.New(\"not ready\")", 0, false, ""},
 		"error return":                   {"", "if !input {\n\t\treturn nil, errors.New(\"not ready\")\n\t}\n\treturn dex.ForceComplete(nil), nil", 0, true, ""},
-		"nil decision without error":     {"", recognizedFirst + "return nil, nil", 1, true, "Execute returns a nil Dex decision without an error; return a Dex decision such as dex.GoTo, or a non-nil error"},
+		"nil decision without error":     {"", recognizedFirst + "return nil, nil", 1, true, nilDecisionMessage},
+		"typed nil pointer as error":     {"", recognizedFirst + "return nil, (*typedError)(nil)", 0, true, ""},
+		"error conversion of nil":        {"", recognizedFirst + "return nil, error(nil)", 1, true, nilDecisionMessage},
+		"bare return of zero results":    {namedResults, recognizedFirst + "return", 1, true, nilDecisionMessage},
 		"function literal return":        {"", "helper := func() (*dex.StepDecision, error) { return chooseDecision() }\n\t_ = helper\n\treturn dex.ForceComplete(nil), nil", 0, true, ""},
 		"every return hidden":            {"", "if input {\n\t\treturn chooseDecision()\n\t}\n\treturn chooseDecisionOnly(), nil", 2, false, ""},
 	}
@@ -386,12 +390,29 @@ func graphHasLabeledEdge(graph *Graph, kind string, from string, to string, labe
 	return false
 }
 
-func TestGoAnalyzerErrorReturnInTestFileIsNotHidden(t *testing.T) {
-	execute := "if !input {\n\t\treturn nil, errors.New(\"not ready\")\n\t}\n\treturn dex.ForceComplete(nil), nil"
-	source := strings.Replace(fmt.Sprintf(goHiddenDecisionSource, "(*dex.StepDecision, error)", execute, ""), "package hiddendecision", "package hiddendecision_test", 1)
-	graph := analyzeGoHiddenDecisionFile(t, source, "workflow_test.go")
-	for _, diagnostic := range graph.Diagnostics {
-		require.NotEqual(t, "hidden_dex_decision", diagnostic.Code, "%+v", graph.Diagnostics)
+func TestGoAnalyzerNilReturnsInTestFile(t *testing.T) {
+	const recognizedLast = "\n\treturn dex.ForceComplete(nil), nil"
+	cases := map[string]struct {
+		execute     string
+		hiddenCount int
+	}{
+		"untyped nil with error":    {"if !input {\n\t\treturn nil, errors.New(\"not ready\")\n\t}" + recognizedLast, 0},
+		"typed nil with error":      {"if !input {\n\t\treturn (*dex.StepDecision)(nil), errors.New(\"not ready\")\n\t}" + recognizedLast, 0},
+		"shadowed nil is a value":   {"if !input {\n\t\tnil := dex.ForceComplete(nil)\n\t\tvar noError error\n\t\treturn nil, noError\n\t}" + recognizedLast, 1},
+		"untyped nil without error": {"if !input {\n\t\treturn nil, nil\n\t}" + recognizedLast, 1},
+	}
+	for name, testCase := range cases {
+		t.Run(name, func(t *testing.T) {
+			source := strings.Replace(fmt.Sprintf(goHiddenDecisionSource, "(*dex.StepDecision, error)", testCase.execute, ""), "package hiddendecision", "package hiddendecision_test", 1)
+			graph := analyzeGoHiddenDecisionFile(t, source, "workflow_test.go")
+			hiddenCount := 0
+			for _, diagnostic := range graph.Diagnostics {
+				if diagnostic.Code == "hidden_dex_decision" {
+					hiddenCount++
+				}
+			}
+			require.Equal(t, testCase.hiddenCount, hiddenCount, "%+v", graph.Diagnostics)
+		})
 	}
 }
 
@@ -455,6 +476,10 @@ func (FinishOrder) Execute(_ dex.Context, input bool) %s {
 func chooseDecision() (*dex.StepDecision, error) { return dex.ForceComplete(nil), nil }
 
 func chooseDecisionOnly() *dex.StepDecision { return dex.ForceComplete(nil) }
+
+type typedError struct{}
+
+func (*typedError) Error() string { return "typed" }
 `
 
 func analyzeGoSpreadWaitSource(t *testing.T, source string) *Graph {
