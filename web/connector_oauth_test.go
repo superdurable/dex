@@ -437,6 +437,74 @@ func TestSlackOAuthSavesMappedBotUserAndHostAppTokens(t *testing.T) {
 	}
 }
 
+func TestConnectorOAuthCallbackAppliesCredentialMappings(t *testing.T) {
+	oauth2 := connectorManifestOAuth2{
+		CredentialMappings: []connectorOAuthCredentialMapping{
+			{Credential: "access_token", Source: "tokens.access_token"},
+			{Credential: "refresh_token", Source: "tokens.refresh_token"},
+		},
+	}
+	for _, testCase := range []struct {
+		name                  string
+		providerBody          string
+		wantError             string
+		wantRefreshCredential string
+	}{
+		{
+			name:         "missing required credential",
+			providerBody: `{"tokens":{"refresh_token":"provider-refresh-token"}}`,
+			wantError:    `Connector OAuth token response is missing mapped credential "access_token" at "tokens.access_token"`,
+		},
+		{
+			name:         "missing optional credential",
+			providerBody: `{"tokens":{"access_token":"provider-access-token"}}`,
+		},
+		{
+			name:                  "all credentials present",
+			providerBody:          `{"tokens":{"access_token":"provider-access-token","refresh_token":"provider-refresh-token"}}`,
+			wantRefreshCredential: `"provider-refresh-token"`,
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			authorization := authorizeConnectorOAuthTestRelease(t, oauth2,
+				respondWithConnectorOAuthTestToken(t, http.StatusOK, testCase.providerBody),
+				connectorManifestField{Name: "refresh_token", Type: "secretString"},
+			)
+			if testCase.wantError != "" {
+				requireConnectorOAuthTestCallback(t, authorization, http.StatusBadGateway, "CONNECTOR_OAUTH_TOKEN_EXCHANGE_FAILED")
+				var errorResponse struct {
+					Message string `json:"error"`
+				}
+				if err := json.Unmarshal(authorization.callback.Body.Bytes(), &errorResponse); err != nil {
+					t.Fatal(err)
+				}
+				if errorResponse.Message != testCase.wantError {
+					t.Errorf("OAuth callback error = %q, want %q", errorResponse.Message, testCase.wantError)
+				}
+				if _, found, err := authorization.setup.store.get("example", "workspace"); err != nil || found {
+					t.Fatalf("OAuth connection found = %v, err = %v", found, err)
+				}
+				return
+			}
+			if authorization.callback.Code != http.StatusSeeOther {
+				t.Fatalf("OAuth callback status = %d, want %d", authorization.callback.Code, http.StatusSeeOther)
+			}
+			connection, found, err := authorization.setup.store.get("example", "workspace")
+			if err != nil || !found {
+				t.Fatalf("OAuth connection found = %v, err = %v", found, err)
+			}
+			if string(connection.Credentials["access_token"]) != `"provider-access-token"` {
+				t.Error("OAuth connection did not save the mapped access token")
+			}
+			refreshCredential, hasRefreshCredential := connection.Credentials["refresh_token"]
+			if hasRefreshCredential != (testCase.wantRefreshCredential != "") ||
+				string(refreshCredential) != testCase.wantRefreshCredential {
+				t.Error("OAuth connection saved an unexpected refresh credential")
+			}
+		})
+	}
+}
+
 func TestConnectorOAuthTokenExchangeAcceptsRFC6749ScopeAndStatusVariants(t *testing.T) {
 	tests := []struct {
 		name               string
@@ -735,9 +803,10 @@ func authorizeConnectorOAuthTestRelease(
 	t *testing.T,
 	oauth2 connectorManifestOAuth2,
 	handleToken http.HandlerFunc,
+	additionalCredentialFields ...connectorManifestField,
 ) connectorOAuthTestAuthorization {
 	t.Helper()
-	setup, startRecorder := startConnectorOAuthTestRelease(t, oauth2, handleToken)
+	setup, startRecorder := startConnectorOAuthTestRelease(t, oauth2, handleToken, additionalCredentialFields...)
 	if startRecorder.Code != http.StatusOK {
 		t.Fatalf("OAuth start status = %d: %s", startRecorder.Code, startRecorder.Body.String())
 	}
@@ -762,6 +831,7 @@ func startConnectorOAuthTestRelease(
 	t *testing.T,
 	oauth2 connectorManifestOAuth2,
 	handleToken http.HandlerFunc,
+	additionalCredentialFields ...connectorManifestField,
 ) (*connectorSetup, *httptest.ResponseRecorder) {
 	t.Helper()
 	identity := connectorDefinitionIdentity{
@@ -797,7 +867,10 @@ func startConnectorOAuthTestRelease(
 	release.Manifest.Metadata.Name = identity.ConnectorID
 	release.Manifest.Spec.Provider = "example"
 	release.Manifest.Spec.Auth.Type = "oauth2"
-	release.Manifest.Spec.Auth.Fields = []connectorManifestField{{Name: "access_token", Type: "secretString", Required: true}}
+	release.Manifest.Spec.Auth.Fields = append(
+		[]connectorManifestField{{Name: "access_token", Type: "secretString", Required: true}},
+		additionalCredentialFields...,
+	)
 	oauth2.AuthorizationEndpoint = server.URL + "/authorize"
 	oauth2.TokenEndpoint = server.URL + "/token"
 	release.Manifest.Spec.Auth.OAuth2 = &oauth2
