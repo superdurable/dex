@@ -6,10 +6,13 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use dexzd_keyspace::row_keys::{HARD_DELETE_PENDING_OBJECT, hard_delete_current_key};
+use dexzd_keyspace::row_keys::{
+    HARD_DELETE_PENDING_OBJECT, hard_delete_current_key, run_named_key,
+};
 use dexzd_keyspace::{ColumnFamily, IndexKind, RunId, RunTable, run_table_prefix};
 use dexzd_object_store::{FaultAction, ObjectStore, ObjectStoreOperation};
 use dexzd_protocol::dex::{
@@ -23,10 +26,10 @@ use dexzd_storage::LocalReadView;
 use prost::Message;
 
 use super::{
-    DurableState, EffectHarness, SwitchableFault, error_reply, is_attempt_failed, is_error_reply,
-    is_method_completed, ok_reply, settings, start_request, string_value,
+    DurableState, EffectHarness, MemoryState, SwitchableFault, error_reply, is_attempt_failed,
+    is_error_reply, is_method_completed, ok_reply, settings, start_request, string_value,
 };
-use crate::effects::state_reads::decode_row;
+use crate::effects::state_reads::{RunLocation, decode_row, read_step_execution};
 use crate::effects::{
     EffectError, EffectsConfig, HardDeleteUploadLedger, MethodRequest, NodeMetaUploadLedger,
     decode_hard_delete_value, hard_delete_placeholder_value,
@@ -197,6 +200,199 @@ async fn rejected_results_delete_their_uploaded_objects() {
         .await
         .expect("list succeeds");
     assert!(listing.objects.is_empty());
+    assert_eq!(pending_upload_count(&harness), 0);
+    harness.shutdown().await;
+}
+
+/// Returns the keys of every hard-delete object of the run.
+async fn run_object_keys(harness: &EffectHarness, flow_id: &str, run_id: RunId) -> Vec<String> {
+    let owner = harness
+        .hard_delete_objects
+        .owner_of(&EffectHarness::flow(flow_id), run_id);
+    harness
+        .durable
+        .objects
+        .list(&owner.object_key_prefix(), None, 1000)
+        .await
+        .expect("list succeeds")
+        .objects
+        .into_iter()
+        .map(|object| object.key)
+        .collect()
+}
+
+/// Gives the Step's running invocation another task ID, as a newer start of the attempt would.
+fn replace_running_task_id(state: &mut MemoryState, run: RunLocation, step_execution_id: &str) {
+    let mut step = read_step_execution(&*state, run, step_execution_id)
+        .expect("state reads succeed")
+        .expect("the Step execution exists");
+    step.invocation.as_mut().expect("the Step runs").task_id = vec![0xFF; 16];
+    let key = run_named_key(
+        run.flow_hash,
+        run.run_id,
+        RunTable::StepExecution,
+        step_execution_id,
+    );
+    state.put_message(ColumnFamily::Flow, key, &step);
+}
+
+fn completed_hard_delete_object_ids(recorded: &super::RecordedCommand) -> Vec<String> {
+    let Some(flow_command::Command::StepMethodCompleted(command)) = &recorded.command.command
+    else {
+        panic!("expected a completion");
+    };
+    command
+        .hard_delete_objects
+        .iter()
+        .map(|object| object.object_id.clone())
+        .collect()
+}
+
+/// Apply ignores a stale result with an OK reply; its uploaded objects are deleted at once.
+#[tokio::test(start_paused = true)]
+async fn ignored_stale_results_delete_their_uploaded_objects() {
+    let harness = EffectHarness::new();
+    harness.rebuild_all_partitions().await;
+    let run_id = harness.start_flow(start_request("order-1"), settings());
+    let run = harness.run_location("order-1", run_id);
+    harness
+        .flow_effect_operations
+        .add_override(Box::new(move |command, state| {
+            if command.command.as_ref().is_some_and(is_method_completed) {
+                replace_running_task_id(state, run, "ChargeStep-1");
+            }
+            // The real apply then finds the attempt held by another task ID.
+            None
+        }));
+    let wait_for = harness.dispatcher.next_dispatch().await;
+    wait_for.complete_wait_for(InvokeWaitForMethodResponse {
+        upsert_attributes: vec![hard_delete_write("secret", string_value("card-4242"))],
+        ..InvokeWaitForMethodResponse::default()
+    });
+    harness.settle().await;
+
+    let completed = harness
+        .flow_effect_operations
+        .commands_matching(is_method_completed);
+    assert_eq!(completed.len(), 1);
+    assert!(
+        !is_error_reply(&completed[0].reply),
+        "apply ignores the stale result with an OK reply"
+    );
+    assert_eq!(completed_hard_delete_object_ids(&completed[0]).len(), 1);
+    assert_eq!(
+        harness
+            .step_execution("order-1", run_id, "ChargeStep-1")
+            .invocation
+            .expect("the attempt still runs")
+            .task_id,
+        vec![0xFF; 16],
+        "the result changed nothing"
+    );
+    assert!(
+        run_object_keys(&harness, "order-1", run_id)
+            .await
+            .is_empty(),
+        "the ignored result's object is deleted"
+    );
+    assert_eq!(pending_upload_count(&harness), 0);
+    harness.shutdown().await;
+}
+
+/// A result proposed again after an unknown commit is ignored, yet its first commit keeps the
+/// uploaded object.
+#[tokio::test(start_paused = true)]
+async fn a_result_retried_after_its_commit_keeps_its_uploaded_object() {
+    let harness = EffectHarness::new();
+    harness.rebuild_all_partitions().await;
+    let run_id = harness.start_flow(start_request("order-1"), settings());
+    harness
+        .flow_effect_operations
+        .unavailable_results_after_commit
+        .store(1, Ordering::SeqCst);
+    let wait_for = harness.dispatcher.next_dispatch().await;
+    wait_for.complete_wait_for(InvokeWaitForMethodResponse {
+        upsert_attributes: vec![hard_delete_write("secret", string_value("card-4242"))],
+        ..InvokeWaitForMethodResponse::default()
+    });
+    let execute = harness.dispatcher.next_dispatch().await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    harness.settle().await;
+
+    let completed = harness
+        .flow_effect_operations
+        .commands_matching(is_method_completed);
+    assert_eq!(completed.len(), 2, "the result is proposed again");
+    assert!(
+        completed
+            .iter()
+            .all(|recorded| !is_error_reply(&recorded.reply))
+    );
+    let object_ids = completed_hard_delete_object_ids(&completed[0]);
+    assert_eq!(completed_hard_delete_object_ids(&completed[1]), object_ids);
+    assert_eq!(
+        object_value(&harness, "order-1", run_id, &object_ids[0]).await,
+        Some(string_value("card-4242")),
+        "the committed Attribute still references the object"
+    );
+    assert_eq!(pending_upload_count(&harness), 0);
+    let MethodRequest::Execute(request) = execute.method_request() else {
+        panic!("expected an Execute request");
+    };
+    let secret = request
+        .attributes
+        .iter()
+        .find(|attribute| attribute.key == "secret")
+        .expect("the hard-delete Attribute is hydrated");
+    assert_eq!(secret.value, Some(string_value("card-4242")));
+    harness.shutdown().await;
+}
+
+/// Apply replaces a result that exceeds the run state limit with a failure, with an OK reply;
+/// the result's uploaded objects are deleted.
+#[tokio::test(start_paused = true)]
+async fn a_result_failed_by_the_run_state_limit_deletes_its_uploaded_objects() {
+    let harness = EffectHarness::new();
+    harness.rebuild_all_partitions().await;
+    let mut limited = settings();
+    limited.max_run_state_bytes = 4096;
+    let run_id = harness.start_flow(start_request("order-1"), limited);
+    let wait_for = harness.dispatcher.next_dispatch().await;
+    wait_for.complete_wait_for(InvokeWaitForMethodResponse {
+        upsert_attributes: vec![
+            hard_delete_write("secret", string_value("card-4242")),
+            AttributeWrite {
+                key: "notes".to_owned(),
+                value: Some(string_value(&"x".repeat(8192))),
+                ..AttributeWrite::default()
+            },
+        ],
+        ..InvokeWaitForMethodResponse::default()
+    });
+    harness.settle().await;
+
+    let completed = harness
+        .flow_effect_operations
+        .commands_matching(is_method_completed);
+    assert_eq!(completed.len(), 1);
+    assert!(!is_error_reply(&completed[0].reply));
+    assert_eq!(completed_hard_delete_object_ids(&completed[0]).len(), 1);
+    let run = harness.run_location("order-1", run_id);
+    let current_key = hard_delete_current_key(run.flow_hash, run.run_id, "secret");
+    assert!(
+        !harness
+            .flow_effect_operations
+            .snapshot()
+            .rows
+            .contains_key(&(ColumnFamily::Flow, current_key)),
+        "apply recorded a failure instead of the result"
+    );
+    assert!(
+        run_object_keys(&harness, "order-1", run_id)
+            .await
+            .is_empty(),
+        "the failed result's object is deleted"
+    );
     assert_eq!(pending_upload_count(&harness), 0);
     harness.shutdown().await;
 }

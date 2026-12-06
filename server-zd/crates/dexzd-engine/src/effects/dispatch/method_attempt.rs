@@ -857,22 +857,28 @@ impl MethodAttempt {
             .propose_until_committed(&self.flow, command, urgency)
             .await;
         // Without a reply the node is stopping; recovery finishes the recorded uploads.
-        let Some(reply) = reply else {
+        if reply.is_none() {
             return Ok(());
-        };
-        self.finish_result_uploads(uploads, !reply.is_error()).await;
+        }
+        self.finish_result_uploads(uploads, true).await;
         Ok(())
     }
 
     /// Finishes the uploads of the attempt's only proposal. A failure is logged because the ledger
     /// keeps its records for recovery.
+    ///
+    /// `is_committed` when the proposal committed; committed state then decides which objects stay.
     async fn finish_result_uploads(&self, uploads: HardDeleteUploads, is_committed: bool) {
-        if let Err(error) = self
-            .context
-            .hard_delete_objects
-            .finish_uploads(uploads, is_committed)
-            .await
-        {
+        let objects = &self.context.hard_delete_objects;
+        let finished = if is_committed {
+            let operations = self.context.flow_effect_operations.as_ref();
+            objects
+                .finish_committed_uploads(uploads, operations, &self.flow, self.run)
+                .await
+        } else {
+            objects.finish_uploads(uploads, false).await
+        };
+        if let Err(error) = finished {
             tracing::warn!(
                 %error,
                 run_id = %self.key.run_id,

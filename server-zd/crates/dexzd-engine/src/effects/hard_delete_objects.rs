@@ -9,6 +9,7 @@
 //! Hard-delete Attribute objects: uploads before a command is proposed, reads at dispatch,
 //! deletion after a committed overwrite, and cleanup of uploads whose command never committed.
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -32,6 +33,7 @@ use futures::future::BoxFuture;
 use prost::Message;
 
 use crate::effects::EffectError;
+use crate::effects::flow_effect_operations::FlowEffectOperations;
 use crate::effects::state_reads::{RunLocation, decode_row, scan_all};
 use crate::engine_id_source::EngineIdSource;
 use crate::flow_coordination::{
@@ -366,6 +368,42 @@ impl HardDeleteObjects {
         self.ledger.clear_pending_uploads(&uploads.object_keys)
     }
 
+    /// Finishes uploads of a committed command: deletes objects that committed state of `run`
+    /// does not reference, then clears the ledger records.
+    ///
+    /// A reply cannot tell an ignored or failed result from a retry of a committed one.
+    pub(crate) async fn finish_committed_uploads(
+        &self,
+        uploads: HardDeleteUploads,
+        operations: &dyn FlowEffectOperations,
+        flow: &FlowAddress,
+        run: RunLocation,
+    ) -> Result<(), EffectError> {
+        if uploads.is_empty() {
+            return Ok(());
+        }
+        let upload_object_ids: BTreeSet<String> = uploads
+            .object_keys
+            .iter()
+            .filter_map(|object_key| HardDeleteObjectOwner::parse_object_key(object_key))
+            .map(|(_, object_id)| object_id)
+            .collect();
+        let reader = operations.flow_state_reader(flow, false)?;
+        let referenced = referenced_object_ids(reader.as_ref(), run, &upload_object_ids)?;
+        drop(reader);
+        let unreferenced_keys: Vec<String> = uploads
+            .object_keys
+            .iter()
+            .filter(|object_key| {
+                HardDeleteObjectOwner::parse_object_key(object_key)
+                    .is_none_or(|(_, object_id)| !referenced.contains(&object_id))
+            })
+            .cloned()
+            .collect();
+        self.delete_keys(&unreferenced_keys).await?;
+        self.ledger.clear_pending_uploads(&uploads.object_keys)
+    }
+
     /// Reads the current content of a hard-delete object, or `None` when it was deleted.
     pub async fn read_value(
         &self,
@@ -571,27 +609,39 @@ fn is_object_referenced(
     run: RunLocation,
     object_id: &str,
 ) -> Result<bool, EffectError> {
+    let object_ids = BTreeSet::from([object_id.to_owned()]);
+    Ok(!referenced_object_ids(reader, run, &object_ids)?.is_empty())
+}
+
+/// Returns the members of `object_ids` that the run's hard-delete object table or a child
+/// start in its outbox refers to, from one scan of each table.
+fn referenced_object_ids(
+    reader: &dyn FlowStateReader,
+    run: RunLocation,
+    object_ids: &BTreeSet<String>,
+) -> Result<BTreeSet<String>, EffectError> {
+    let mut referenced = BTreeSet::new();
     let prefix = run_table_prefix(run.flow_hash, run.run_id, RunTable::HardDeleteObject);
     for (key, value) in scan_all(reader, ColumnFamily::Flow, &prefix)? {
         let record: HardDeleteObjectRecord = decode_row("HardDeleteObject", &key, &value)?;
-        if record
-            .object
-            .is_some_and(|object| object.object_id == object_id)
+        if let Some(object) = record.object
+            && object_ids.contains(&object.object_id)
         {
-            return Ok(true);
+            referenced.insert(object.object_id);
         }
     }
     let prefix = run_table_prefix(run.flow_hash, run.run_id, RunTable::Outbox);
     for (key, value) in scan_all(reader, ColumnFamily::Flow, &prefix)? {
         let record: OutboxRecord = decode_row("Outbox", &key, &value)?;
-        if let Some(outbox_record::Payload::ChildStart(start)) = record.payload
-            && start
-                .hard_delete_objects
-                .iter()
-                .any(|object| object.object_id == object_id)
-        {
-            return Ok(true);
+        if let Some(outbox_record::Payload::ChildStart(start)) = record.payload {
+            referenced.extend(
+                start
+                    .hard_delete_objects
+                    .into_iter()
+                    .map(|object| object.object_id)
+                    .filter(|object_id| object_ids.contains(object_id)),
+            );
         }
     }
-    Ok(false)
+    Ok(referenced)
 }
