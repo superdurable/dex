@@ -36,6 +36,7 @@ mod standby_failover;
 mod standby_health;
 mod standby_takeover;
 mod startup_calls;
+mod startup_effect_shutdown;
 mod stream_store_backend;
 mod tencent_cos_provider;
 mod tencent_cos_real_bucket;

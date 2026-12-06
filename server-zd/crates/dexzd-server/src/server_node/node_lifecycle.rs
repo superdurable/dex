@@ -36,7 +36,7 @@ use tokio_util::sync::CancellationToken;
 
 use self::active_node_requests::PendingStepDownAnswer;
 use self::standby_status::{StandbyAcquisitionDelay, StandbyStatusPublisher};
-use super::bounded_teardown::BoundedTeardown;
+use super::bounded_teardown::{BoundedTeardown, CancelledStartEffectsWait};
 use super::grpc_server::{GrpcServer, GrpcSettings, PublicServices};
 use super::{
     EngineStart, GRPC_DRAIN_BUDGET, PeriodEnd, PeriodStopKind, ServerNode, ServerNodeStart,
@@ -74,6 +74,8 @@ pub(super) struct ProcessParts {
     pub(super) history_segment_reader: Arc<HistorySegmentReader>,
     /// Spreads this process's hot standby restarts apart from other processes'.
     pub(super) restart_jitter_seed: u64,
+    /// Whether a cancelled start of any serving period may abandon its effect tasks.
+    pub(super) cancelled_start_effects_wait: CancelledStartEffectsWait,
 }
 
 /// How a process enters standby: the hold-off after a step down and the answer it still owes.
@@ -119,6 +121,7 @@ impl NodeLifecycle {
         grpc: GrpcServer,
         mut requests: mpsc::Receiver<AdministrationRequest>,
         cancellation: &mut watch::Receiver<bool>,
+        cancelled_start_effects_wait: CancelledStartEffectsWait,
     ) -> Result<Option<Self>, ServerError> {
         // A cancelled startup check may leave its probe object behind.
         let connected = until_cancelled(
@@ -158,6 +161,7 @@ impl NodeLifecycle {
             applier: Arc::new(DeterministicCommandApplier),
             id_source: Arc::new(LeaseHolderRecordingIdSource::default()),
             restart_jitter_seed: rand::random(),
+            cancelled_start_effects_wait,
         };
         let started = acquire_serving_node(
             &process,
@@ -384,7 +388,7 @@ async fn acquire_as_cold_standby(
                 .record(TakeoverStandbyMode::Cold, node.store_source());
             Ok(Some(*node))
         }
-        ServerNodeStart::Cancelled(_) => Ok(None),
+        ServerNodeStart::Cancelled(_, stopped) => stopped.map(|()| None),
         ServerNodeStart::FailedBeforeLease { error, .. } => {
             Err(ServerError::EngineStart { source: error })
         }
@@ -467,12 +471,12 @@ async fn acquire_as_hot_standby(
                 }
                 return Ok(Some(*node));
             }
-            ServerNodeStart::Cancelled(returned) => {
+            ServerNodeStart::Cancelled(returned, stopped) => {
                 publisher.stop().await;
                 if let Some(returned) = returned {
                     shut_down_standby(returned).await;
                 }
-                return Ok(None);
+                return stopped.map(|()| None);
             }
             ServerNodeStart::FailedBeforeLease {
                 error,
@@ -521,7 +525,7 @@ fn resolve_start(
     };
     match &started {
         Ok(ServerNodeStart::Serving(node)) => waiting.answer_taken_back(node.held_lease()),
-        Ok(ServerNodeStart::Cancelled(_)) => {
+        Ok(ServerNodeStart::Cancelled(..)) => {
             waiting.answer_unknown("the process stopped before it took the lease back".to_owned());
         }
         Ok(ServerNodeStart::FailedBeforeLease { error, .. }) => {

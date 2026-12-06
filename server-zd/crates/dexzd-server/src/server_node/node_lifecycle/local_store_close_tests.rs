@@ -29,7 +29,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use super::{
-    AdministrationRequest, HeldNodeLease, LeaseHolderRecordingIdSource,
+    AdministrationRequest, CancelledStartEffectsWait, HeldNodeLease, LeaseHolderRecordingIdSource,
     LifecycleActiveNodeAdministration, LocalStoreCloseOutcome, PendingStepDownAnswer, ProcessParts,
     StandbyEntry, end_after_local_store_close, wait_for_local_store_close,
 };
@@ -197,6 +197,7 @@ fn process_parts(directory: &Path) -> ProcessParts {
         applier: Arc::new(DeterministicCommandApplier),
         id_source: Arc::new(LeaseHolderRecordingIdSource::default()),
         restart_jitter_seed: 0,
+        cancelled_start_effects_wait: CancelledStartEffectsWait::UntilStopped,
     }
 }
 

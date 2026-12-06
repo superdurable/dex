@@ -202,6 +202,8 @@ impl<Mode: CommittedPartitionMode> PartitionEffectRebuilder for PartitionModeReb
         partition: PartitionId,
     ) -> BoxFuture<'_, Result<usize, PartitionEffectRebuildError>> {
         Box::pin(async move {
+            #[cfg(test)]
+            super::startup_cancellation_tests::cancel_start_when_requested(partition)?;
             self.proposed
                 .get_or_init(|| self.propose_modes())
                 .await

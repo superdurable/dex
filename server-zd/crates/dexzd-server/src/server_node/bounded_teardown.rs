@@ -12,8 +12,10 @@ use std::fmt::Display;
 use std::future::Future;
 use std::time::Duration;
 
+use dexzd_engine::{EngineStartError, NodeStopReason};
 use tokio::time::Instant;
 
+use super::{EFFECT_TASKS_STOP_BUDGET, ServerNodeStartupParts, stop_rpc_tasks};
 use crate::ServerError;
 
 /// Runs shutdown steps with separate budgets, so a stalled step never skips the engine's lease release.
@@ -100,6 +102,85 @@ impl BoundedTeardown {
             steps: self.incomplete_steps.join(", "),
         })
     }
+}
+
+/// How a cancelled start waits for the effect tasks it started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CancelledStartEffectsWait {
+    /// Abandons them after their budget; only a process that exits next may choose this.
+    AbandonAfterBudget,
+    /// Waits until they stop, so this process can open the local store again.
+    UntilStopped,
+}
+
+impl CancelledStartEffectsWait {
+    /// Returns this wait for a cancelled start, and [`Self::UntilStopped`] for a start that failed.
+    pub(super) fn for_ended_start(self, is_cancelled: bool) -> Self {
+        if is_cancelled {
+            self
+        } else {
+            Self::UntilStopped
+        }
+    }
+}
+
+/// Returns whether `error` ended a start that cancellation stopped.
+///
+/// Returns `true` when cancellation was requested and the engine stopped for shutdown, also when
+/// releasing the lease then failed. Returns `false` for every other start error, even when a
+/// cancellation arrived after it.
+pub(super) fn is_cancelled_start_error(
+    error: &EngineStartError,
+    is_cancellation_requested: bool,
+) -> bool {
+    let start = match error {
+        EngineStartError::FailedStartLeaseRelease { start, .. } => start.as_ref(),
+        other => other,
+    };
+    is_cancellation_requested
+        && matches!(
+            start,
+            EngineStartError::Stopped {
+                reason: NodeStopReason::Shutdown
+            }
+        )
+}
+
+/// Stops what the hooks factory started when the engine start ended without serving.
+pub(super) async fn stop_startup_parts(parts: Option<ServerNodeStartupParts>) {
+    if let Some(parts) = parts {
+        parts.registry.close_long_polls();
+        stop_rpc_tasks(&parts.registry).await;
+        parts.effect_tasks.shutdown().await;
+    }
+}
+
+/// Stops what the hooks factory started when the start ended without serving, waiting as `wait` says.
+///
+/// Returns `Ok(())` when every effect task stopped, and [`ServerError::ShutdownIncomplete`] when
+/// [`CancelledStartEffectsWait::AbandonAfterBudget`] abandoned them after
+/// [`EFFECT_TASKS_STOP_BUDGET`]. Abandoned tasks may still hold the local store.
+pub(super) async fn stop_ended_startup_parts(
+    parts: Option<ServerNodeStartupParts>,
+    wait: CancelledStartEffectsWait,
+) -> Result<(), ServerError> {
+    if wait == CancelledStartEffectsWait::UntilStopped {
+        stop_startup_parts(parts).await;
+        return Ok(());
+    }
+    let Some(parts) = parts else {
+        return Ok(());
+    };
+    parts.registry.close_long_polls();
+    stop_rpc_tasks(&parts.registry).await;
+    let mut teardown = BoundedTeardown::start();
+    let stopped = parts.effect_tasks.shutdown();
+    #[cfg(test)]
+    let stopped = super::startup_cancellation_tests::stall_when_requested(stopped);
+    teardown
+        .run("effect tasks", EFFECT_TASKS_STOP_BUDGET, stopped)
+        .await;
+    teardown.finish(Ok(()))
 }
 
 #[cfg(test)]
