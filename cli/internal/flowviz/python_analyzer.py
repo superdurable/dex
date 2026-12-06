@@ -2626,22 +2626,25 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
                 break
         return has_outcome
 
-    def statements_end_list(self, statements):
-        return any(self.statement_ends_list(statement) for statement in statements)
+    def statements_end_list(self, statements, raise_ends=True):
+        return any(self.statement_ends_list(statement, raise_ends) for statement in statements)
 
     # Loops never end the enclosing list, because a break inside them only leaves the loop.
-    def statement_ends_list(self, statement):
-        if isinstance(statement, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
+    # A context manager may suppress a raise, but never a return, break, or continue.
+    def statement_ends_list(self, statement, raise_ends=True):
+        if isinstance(statement, (ast.Return, ast.Break, ast.Continue)):
             return True
+        if isinstance(statement, ast.Raise):
+            return raise_ends
         if isinstance(statement, ast.If):
-            return self.statements_end_list(statement.body) and self.statements_end_list(statement.orelse)
+            return self.statements_end_list(statement.body, raise_ends) and self.statements_end_list(statement.orelse, raise_ends)
         if isinstance(statement, (ast.With, ast.AsyncWith)):
-            return self.statements_end_list(statement.body)
+            return self.statements_end_list(statement.body, raise_ends=False)
         if isinstance(statement, TRY_STATEMENTS):
-            if self.statements_end_list(statement.finalbody):
+            if self.statements_end_list(statement.finalbody, raise_ends):
                 return True
-            completes = self.statements_end_list(statement.body) or self.statements_end_list(statement.orelse)
-            return completes and all(self.statements_end_list(handler.body) for handler in statement.handlers)
+            completes = self.statements_end_list(statement.body, raise_ends) or self.statements_end_list(statement.orelse, raise_ends)
+            return completes and all(self.statements_end_list(handler.body, raise_ends) for handler in statement.handlers)
         return False
 
     def statements_always_return(self, statements):

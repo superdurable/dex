@@ -1345,18 +1345,21 @@ func TestPythonEveryHiddenDecisionIsBlocking(t *testing.T) {
 		hiddenCount   int
 		hasRecognized bool
 	}{
-		"helper in one branch":   {"if step_input:\n            return force_complete()\n        return choose_decision()", 1, true},
-		"variable in one branch": {"decision = force_complete()\n        if step_input:\n            return force_complete()\n        return decision", 1, true},
-		"conditional arm":        {"return force_complete() if step_input else choose_decision()", 1, true},
-		"every return hidden":    {"if step_input:\n            return choose_decision()\n        return choose_decision()", 2, false},
-		"unreachable return":     {"return force_complete()\n        return choose_decision()", 0, true},
-		"try star else branch":   {"try:\n            pass\n        except* ValueError:\n            pass\n        else:\n            return choose_decision()\n        return force_complete()", 1, true},
-		"finally return wins":    {"try:\n            return choose_decision()\n        finally:\n            return force_complete()", 0, true},
-		"nested function return": {"def inner():\n            return choose_decision()\n        return force_complete()", 0, true},
-		"return after raise":     {"raise RuntimeError(\"stop\")\n        return choose_decision()", 0, false},
-		"finally raise":          {"try:\n            return choose_decision()\n        finally:\n            raise RuntimeError(\"stop\")", 0, false},
-		"return after try":       {"try:\n            return force_complete()\n        finally:\n            pass\n        return choose_decision()", 0, true},
-		"finally break":          {"for _ in range(1):\n            try:\n                return choose_decision()\n            finally:\n                break\n        return force_complete()", 0, true},
+		"helper in one branch":    {"if step_input:\n            return force_complete()\n        return choose_decision()", 1, true},
+		"variable in one branch":  {"decision = force_complete()\n        if step_input:\n            return force_complete()\n        return decision", 1, true},
+		"conditional arm":         {"return force_complete() if step_input else choose_decision()", 1, true},
+		"every return hidden":     {"if step_input:\n            return choose_decision()\n        return choose_decision()", 2, false},
+		"unreachable return":      {"return force_complete()\n        return choose_decision()", 0, true},
+		"try star else branch":    {"try:\n            if not step_input:\n                raise ExceptionGroup(\"lookup\", [ValueError(\"missing\")])\n        except* ValueError:\n            pass\n        else:\n            return choose_decision()\n        return force_complete()", 1, true},
+		"finally return wins":     {"try:\n            return choose_decision()\n        finally:\n            return force_complete()", 0, true},
+		"nested function return":  {"def inner():\n            return choose_decision()\n        return force_complete()", 0, true},
+		"return after raise":      {"raise RuntimeError(\"stop\")\n        return choose_decision()", 0, false},
+		"finally raise":           {"try:\n            return choose_decision()\n        finally:\n            raise RuntimeError(\"stop\")", 0, false},
+		"return after try":        {"try:\n            return force_complete()\n        finally:\n            pass\n        return choose_decision()", 0, true},
+		"finally break":           {"for _ in range(1):\n            try:\n                return choose_decision()\n            finally:\n                break\n        return force_complete()", 0, true},
+		"suppressed raise":        {"with suppress(ValueError):\n            raise ValueError(\"recoverable\")\n        return force_complete()", 0, true},
+		"suppressed raise in try": {"try:\n            with suppress(ValueError):\n                raise ValueError(\"recoverable\")\n        finally:\n            pass\n        return force_complete()", 0, true},
+		"return inside with":      {"with suppress(ValueError):\n            return force_complete()\n        return choose_decision()", 0, true},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -1364,6 +1367,7 @@ func TestPythonEveryHiddenDecisionIsBlocking(t *testing.T) {
 			source, err := os.ReadFile(sourcePath)
 			require.NoError(t, err)
 			modified := strings.Replace(string(source), "return force_complete()", testCase.execute, 1)
+			modified = strings.Replace(modified, "from typing import final", "from contextlib import suppress\nfrom typing import final", 1)
 			modified += "\n\ndef choose_decision():\n    return force_complete()\n"
 			require.NoError(t, os.WriteFile(sourcePath, []byte(modified), 0o644))
 			graph, err := Analyze(context.Background(), sourcePath, AnalyzeOptions{SchemaVersion: SchemaVersionV2})
@@ -1387,6 +1391,33 @@ func TestPythonEveryHiddenDecisionIsBlocking(t *testing.T) {
 			require.Equal(t, testCase.hasRecognized, hasRecognized)
 		})
 	}
+}
+
+func TestPythonWaitAfterSuppressedRaiseIsReachable(t *testing.T) {
+	sourcePath := scriptFixture(t, "python")
+	source, err := os.ReadFile(sourcePath)
+	require.NoError(t, err)
+	const waitFor = "class FinishStep(Step):\n" +
+		"    def wait_for(self, context, step_input):\n" +
+		"        with suppress(ValueError):\n            raise ValueError(\"recoverable\")\n" +
+		"        return Wait.skip_immediately()\n\n" +
+		"    def execute(self, context, step_input):"
+	modified := strings.Replace(string(source), "class FinishStep(Step):\n    def execute(self, context, step_input):", waitFor, 1)
+	modified = strings.Replace(modified, "from typing import final", "from contextlib import suppress\nfrom typing import final", 1)
+	modified = strings.Replace(modified, "Stream, force_complete, rpc", "Stream, Wait, force_complete, rpc", 1)
+	require.Contains(t, modified, "Wait, force_complete")
+	require.Contains(t, modified, "def wait_for")
+	require.NoError(t, os.WriteFile(sourcePath, []byte(modified), 0o644))
+	graph, err := Analyze(context.Background(), sourcePath, AnalyzeOptions{SchemaVersion: SchemaVersionV2})
+	require.NoError(t, err)
+	for _, diagnostic := range graph.Diagnostics {
+		require.NotEqual(t, "hidden_dex_wait", diagnostic.Code, "%+v", graph.Diagnostics)
+	}
+	hasWait := false
+	for _, node := range graph.Nodes {
+		hasWait = hasWait || (node.Kind == "wait" && node.ParentID == "step:FinishStep")
+	}
+	require.True(t, hasWait, "%+v", graph.Nodes)
 }
 
 func TestPythonHiddenTimeoutDecisionIsBlocking(t *testing.T) {
