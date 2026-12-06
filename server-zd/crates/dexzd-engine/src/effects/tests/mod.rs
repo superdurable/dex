@@ -244,6 +244,8 @@ pub(super) struct InMemoryFlowEffectOperations {
     pub(super) published_effects: Mutex<Vec<ApplyEffect>>,
     pub(super) busy_lock_keys: Mutex<BTreeSet<String>>,
     pub(super) unavailable_proposals: AtomicUsize,
+    /// Step results whose proposal commits, then reports unavailable, as an unknown commit does.
+    pub(super) unavailable_results_after_commit: AtomicUsize,
     /// Makes `flow_state_reader` fail as unavailable; committed reads still succeed.
     pub(super) is_flow_state_unreadable: AtomicBool,
     pub(super) flow_state_reader_failures: Arc<AtomicUsize>,
@@ -439,8 +441,21 @@ impl FlowEffectOperations for InMemoryFlowEffectOperations {
             if !delay.is_zero() {
                 tokio::time::sleep(delay).await;
             }
+            let is_result = command.command.as_ref().is_some_and(is_method_completed);
             let reply = self.commit(flow, command, urgency)?;
             self.wait_for_held_commits().await;
+            if is_result
+                && self
+                    .unavailable_results_after_commit
+                    .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |budget| {
+                        budget.checked_sub(1)
+                    })
+                    .is_ok()
+            {
+                return Err(FlowEffectOperationError::Unavailable {
+                    detail: "injected outage after the commit".to_owned(),
+                });
+            }
             Ok(reply)
         })
     }
@@ -1110,6 +1125,10 @@ pub(super) struct FakeDispatcher {
     pub(super) rebuilt_heads: Mutex<Vec<QueuedTaskRef>>,
     /// Replies to the Claims the test injected, in order.
     pub(super) claim_replies: Mutex<Vec<(u64, ClaimReply)>>,
+    /// When set, a Claim's first reply ends it, as in matching; later replies are dropped.
+    pub(super) ends_claims_at_first_reply: AtomicBool,
+    /// Replies that arrived after their Claim ended, in order.
+    pub(super) dropped_claim_replies: Mutex<Vec<(u64, ClaimReply)>>,
     claims: Mutex<mpsc::UnboundedSender<MethodClaim>>,
     claim_receiver: tokio::sync::Mutex<mpsc::UnboundedReceiver<MethodClaim>>,
     /// Issues periodic Heads tokens and merges scans like production matching.
@@ -1131,6 +1150,8 @@ pub(super) struct FakeSlotPanics {
     pub(super) should_panic_at_routing: AtomicBool,
     /// When set, the next send panics, after the attempt started.
     pub(super) should_panic_at_send: AtomicBool,
+    /// When set, the next Queued panics before matching records its ref.
+    pub(super) should_panic_at_queued: AtomicBool,
 }
 
 /// Partition removals as matching counts them, and the Claims they ended.
@@ -1185,6 +1206,8 @@ impl FakeDispatcher {
             queued_refs: Mutex::new(Vec::new()),
             rebuilt_heads: Mutex::new(Vec::new()),
             claim_replies: Mutex::new(Vec::new()),
+            ends_claims_at_first_reply: AtomicBool::new(false),
+            dropped_claim_replies: Mutex::new(Vec::new()),
             claims: Mutex::new(claim_sender),
             claim_receiver: tokio::sync::Mutex::new(claim_receiver),
             heads_matching: WorkerDispatch::new(
@@ -1284,6 +1307,13 @@ impl MethodDispatcher for FakeDispatcher {
     }
 
     fn queued(&self, task: QueuedTaskRef) {
+        if self
+            .slot_panics
+            .should_panic_at_queued
+            .swap(false, Ordering::SeqCst)
+        {
+            panic!("injected panic at Queued");
+        }
         self.queued_refs.lock().expect("lock").push(task);
     }
 
@@ -1313,6 +1343,20 @@ impl MethodDispatcher for FakeDispatcher {
         claim_id: u64,
         reply: ClaimReply,
     ) {
+        if self.ends_claims_at_first_reply.load(Ordering::SeqCst)
+            && !self
+                .partition_removals
+                .untracked_claim_ids
+                .lock()
+                .expect("lock")
+                .insert(claim_id)
+        {
+            self.dropped_claim_replies
+                .lock()
+                .expect("lock")
+                .push((claim_id, reply));
+            return;
+        }
         self.claim_replies
             .lock()
             .expect("lock")
@@ -1610,6 +1654,7 @@ impl EffectHarness {
             held_commits_released: tokio::sync::watch::Sender::new(false),
             starts_finding_busy_locks: AtomicUsize::new(0),
             unavailable_proposals: AtomicUsize::new(0),
+            unavailable_results_after_commit: AtomicUsize::new(0),
             is_flow_state_unreadable: AtomicBool::new(false),
             flow_state_reader_failures: Arc::new(AtomicUsize::new(0)),
             is_flow_state_unreadable_after_start: AtomicBool::new(false),

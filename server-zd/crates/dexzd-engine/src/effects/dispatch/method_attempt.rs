@@ -39,7 +39,7 @@ use crate::blocking_work::BlockingWorkFailure;
 use crate::effects::dispatch::attempt_failure::AttemptFailure;
 use crate::effects::dispatch::worker_result::accept_worker_result;
 use crate::effects::dispatch::{MethodDispatchSession, MethodTask, ReservedMethodStream};
-use crate::effects::hard_delete_objects::{HardDeleteObjectOwner, HardDeleteUploads};
+use crate::effects::hard_delete_objects::{HardDeleteObjectOwner, finish_step_result_uploads};
 use crate::effects::method_request::{
     MethodAttemptKey, MethodAttemptState, MethodRequest, RequestValueHydration,
     build_method_request, heartbeat_checkpoint_value, read_method_attempt_state,
@@ -840,7 +840,7 @@ impl MethodAttempt {
             let failure = method_deadline.timeout_failure();
             self.propose_failure(failure, &sticky_app_worker_id, urgency)
                 .await;
-            self.finish_result_uploads(uploads, false).await;
+            finish_step_result_uploads(&self.context, &self.flow, self.run, uploads, false).await;
             return Ok(());
         }
         let command = self.flow_command(flow_command::Command::StepMethodCompleted(
@@ -848,7 +848,7 @@ impl MethodAttempt {
                 self.key.invocation(),
                 self.key.attempt,
                 app_worker_id.clone(),
-                uploads.references.clone(),
+                uploads.uploads.references.clone(),
                 pull_routing(&self.task_queue, &sticky_app_worker_id, &app_worker_id),
                 self.fence_task_id(),
             ),
@@ -858,29 +858,11 @@ impl MethodAttempt {
             .propose_until_committed(&self.flow, command, urgency)
             .await;
         // Without a reply the node is stopping; recovery finishes the recorded uploads.
-        let Some(reply) = reply else {
+        if reply.is_none() {
             return Ok(());
-        };
-        self.finish_result_uploads(uploads, !reply.is_error()).await;
-        Ok(())
-    }
-
-    /// Finishes the uploads of the attempt's only proposal. A failure is logged because the ledger
-    /// keeps its records for recovery.
-    async fn finish_result_uploads(&self, uploads: HardDeleteUploads, is_committed: bool) {
-        if let Err(error) = self
-            .context
-            .hard_delete_objects
-            .finish_uploads(uploads, is_committed)
-            .await
-        {
-            tracing::warn!(
-                %error,
-                run_id = %self.key.run_id,
-                attempt = self.key.attempt,
-                "finishing hard-delete uploads failed; recovery deletes unreferenced objects"
-            );
         }
+        finish_step_result_uploads(&self.context, &self.flow, self.run, uploads, true).await;
+        Ok(())
     }
 
     async fn propose_failure(

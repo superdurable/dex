@@ -21,13 +21,15 @@ use dexzd_protocol::dex::{
 };
 use dexzd_protocol::dexzd::v1::{
     FlowCommand, FlowStopCommand, StepAttemptFailedCommand, StepAttemptReturnReason,
-    StepAttemptReturnedCommand, StepInvocationPhase, StepInvocationRecord, flow_command,
+    StepAttemptReturnedCommand, StepInvocationPhase, StepInvocationRecord, StepMethod,
+    flow_command,
 };
 
 use super::dispatch_tests::force_complete;
 use super::{EffectHarness, FakeDispatch, is_attempt_failed, settings, start_request};
 use crate::effects::MethodRequest;
 use crate::effects::dispatch::render_task_id;
+use crate::effects::method_request::MethodAttemptKey;
 use crate::flow_coordination::CommitUrgency;
 
 /// How a Worker declines a task it never ran.
@@ -469,6 +471,169 @@ async fn a_hand_out_that_panics_before_its_start_frees_its_entry() {
         0,
         "no hand-out is left"
     );
+    harness.shutdown().await;
+}
+
+/// Returns the attempt of a SYNC return, whose next hand-out panics when it routes a slot.
+async fn return_and_panic_at_routing() -> (EffectHarness, RunId, Duration) {
+    let (harness, run_id, first) = start(StepDurability::Sync).await;
+    let panics = Arc::clone(&harness.dispatcher.slot_panics);
+    panics.should_panic_at_routing.store(true, Ordering::SeqCst);
+    first.reject(PollWorkerTaskRejectReason::UnknownStep, true);
+    harness.settle().await;
+    assert!(!panics.should_panic_at_routing.load(Ordering::SeqCst));
+    assert_eq!(returns(&harness).len(), 1);
+    assert_eq!(started_task_ids(&harness).len(), 1);
+    assert_eq!(
+        invocation(&harness, run_id).phase,
+        StepInvocationPhase::Pending as i32
+    );
+    let backoff = harness.effect_context().config.retry_initial_backoff;
+    (harness, run_id, backoff)
+}
+
+/// Hand-outs that panic again after one SYNC return keep handing the attempt out, one backoff
+/// apart, without a rebuild.
+#[tokio::test(start_paused = true)]
+async fn hand_outs_that_panic_twice_after_a_return_hand_the_attempt_out_again() {
+    let (harness, run_id, backoff) = return_and_panic_at_routing().await;
+    let panics = Arc::clone(&harness.dispatcher.slot_panics);
+    panics.should_panic_at_routing.store(true, Ordering::SeqCst);
+    tokio::time::advance(backoff).await;
+    harness.settle().await;
+    assert!(!panics.should_panic_at_routing.load(Ordering::SeqCst));
+    assert_eq!(started_task_ids(&harness).len(), 1);
+    assert!(harness.dispatcher.try_next_dispatch().await.is_none());
+    assert_eq!(
+        invocation(&harness, run_id).phase,
+        StepInvocationPhase::Pending as i32
+    );
+
+    tokio::time::advance(backoff).await;
+    harness.settle().await;
+    let retry = harness
+        .dispatcher
+        .try_next_dispatch()
+        .await
+        .expect("the attempt is handed out again without a rebuild");
+    assert!(harness.dispatcher.try_next_dispatch().await.is_none());
+    assert_eq!(retry.context().attempt, 1, "the return used no retry");
+    assert_eq!(started_task_ids(&harness).len(), 2);
+    assert!(failures(&harness).is_empty());
+    retry.complete_wait_for(InvokeWaitForMethodResponse::default());
+    let _execute = harness.dispatcher.next_dispatch().await;
+    harness.shutdown().await;
+}
+
+/// A partition removed during the post-panic backoff leaves the attempt to a rebuild, which
+/// hands it out once.
+#[tokio::test(start_paused = true)]
+async fn a_partition_removed_during_the_backoff_after_a_hand_out_panic_is_left_to_a_rebuild() {
+    let (harness, run_id, backoff) = return_and_panic_at_routing().await;
+    harness
+        .dispatcher
+        .remove_partition(harness.partition_of("order-1"), &[]);
+    tokio::time::advance(backoff).await;
+    harness.settle().await;
+    assert!(harness.dispatcher.try_next_dispatch().await.is_none());
+    assert_eq!(started_task_ids(&harness).len(), 1);
+    assert!(
+        harness
+            .dispatcher
+            .queued_refs
+            .lock()
+            .expect("lock")
+            .is_empty()
+    );
+    assert_eq!(
+        invocation(&harness, run_id).phase,
+        StepInvocationPhase::Pending as i32
+    );
+
+    harness.rebuild_all_partitions().await;
+    harness.settle().await;
+    let retry = harness
+        .dispatcher
+        .try_next_dispatch()
+        .await
+        .expect("the rebuild hands the attempt out");
+    assert!(harness.dispatcher.try_next_dispatch().await.is_none());
+    assert_eq!(retry.context().attempt, 1);
+    assert_eq!(started_task_ids(&harness).len(), 2);
+    harness.shutdown().await;
+}
+
+fn first_wait_for_key(run_id: RunId) -> MethodAttemptKey {
+    MethodAttemptKey {
+        run_id,
+        run_attempt: 1,
+        step_execution_id: "ChargeStep-1".to_owned(),
+        method: StepMethod::WaitFor as i32,
+        attempt: 1,
+    }
+}
+
+/// A start after a return ends its recovery duty, so a later panic frees the entry.
+#[tokio::test(start_paused = true)]
+async fn a_panic_while_running_after_a_return_and_a_new_start_frees_the_entry() {
+    let (harness, run_id, first) = start(StepDurability::Sync).await;
+    let panics = Arc::clone(&harness.dispatcher.slot_panics);
+    panics.should_panic_at_send.store(true, Ordering::SeqCst);
+    first.reject(PollWorkerTaskRejectReason::UnknownStep, true);
+    harness.settle().await;
+    assert!(!panics.should_panic_at_send.load(Ordering::SeqCst));
+    assert_eq!(returns(&harness).len(), 1);
+    assert_eq!(started_task_ids(&harness).len(), 2);
+    assert_eq!(
+        invocation(&harness, run_id).phase,
+        StepInvocationPhase::Running as i32
+    );
+    assert!(
+        !harness
+            .effect_context()
+            .attempt_entries()
+            .is_held(&first_wait_for_key(run_id)),
+        "no recovery hand-out holds the running attempt"
+    );
+
+    harness.rebuild_all_partitions().await;
+    let retry = harness.dispatcher.next_dispatch().await;
+    assert_eq!(retry.context().attempt, 2);
+    assert_eq!(failures(&harness).len(), 1, "the rebuild failed it");
+    harness.shutdown().await;
+}
+
+/// A Queued that panics before matching records its ref leaves the return's recovery duty.
+#[tokio::test(start_paused = true)]
+async fn a_queued_that_panics_after_a_return_sends_the_row_again() {
+    let (harness, run_id, first) = start(StepDurability::Sync).await;
+    let panics = Arc::clone(&harness.dispatcher.slot_panics);
+    panics.should_panic_at_queued.store(true, Ordering::SeqCst);
+    harness
+        .dispatcher
+        .refuse_dispatch
+        .store(true, Ordering::SeqCst);
+    first.reject(PollWorkerTaskRejectReason::UnknownStep, true);
+    harness.settle().await;
+    assert!(!panics.should_panic_at_queued.load(Ordering::SeqCst));
+    assert!(
+        harness
+            .dispatcher
+            .queued_refs
+            .lock()
+            .expect("lock")
+            .is_empty()
+    );
+
+    tokio::time::advance(harness.effect_context().config.retry_initial_backoff).await;
+    harness.settle().await;
+    let refs = harness.dispatcher.queued_refs.lock().expect("lock").clone();
+    assert_eq!(refs.len(), 1, "the recovery sends the queued row");
+    assert_eq!(refs[0].position.run_id, run_id);
+    harness.dispatcher.claim(1, refs[0].clone());
+    let retry = harness.dispatcher.next_dispatch().await;
+    assert_eq!(retry.context().attempt, 1);
+    assert_eq!(started_task_ids(&harness).len(), 2);
     harness.shutdown().await;
 }
 

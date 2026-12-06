@@ -44,6 +44,10 @@ use crate::flow_coordination::{CommitUrgency, FlowAddress};
 pub(crate) struct HandoutProgress {
     /// When the attempt's pending effect committed, for the schedule-to-start latency.
     pub(crate) scheduled_at: Option<Instant>,
+    /// Set after an earlier hand-out task unwound; the next one waits a backoff first.
+    pub(crate) should_back_off: bool,
+    /// Matching's removals of the partition when an unwound hand-out's attempt returned.
+    pub(crate) partition_removals_at_return: Option<u64>,
 }
 
 /// How a hand-out task ended.
@@ -52,11 +56,14 @@ pub(crate) enum HandoutEnd {
     Released,
     /// A lock key is busy; start again after locks are released.
     LocksBusy(HandoutProgress),
+    /// The task panicked; an attempt it returned may be pending with no holder.
+    Unwound,
 }
 
 /// Reports a hand-out task's end to the router once, when it drops.
 ///
-/// A task that unwinds or is dropped first reports `Released`, which frees its attempt entry.
+/// A task that unwinds reports `Unwound`. A task dropped first reports `Released`, which frees
+/// its attempt entry.
 pub(crate) struct HandoutEndReport {
     context: Arc<EffectContext>,
     /// The hand-out's Flow, attempt, and entry generation, until reported.
@@ -87,11 +94,18 @@ impl HandoutEndReport {
 impl Drop for HandoutEndReport {
     fn drop(&mut self) {
         if let Some((flow, key, generation)) = self.handout.take() {
+            let end = self.end.take().unwrap_or_else(|| {
+                if std::thread::panicking() {
+                    HandoutEnd::Unwound
+                } else {
+                    HandoutEnd::Released
+                }
+            });
             self.context.report(RouterMessage::HandoutFinished {
                 flow,
                 key,
                 generation,
-                end: self.end.take().unwrap_or(HandoutEnd::Released),
+                end,
             });
         }
     }
@@ -157,8 +171,35 @@ impl AttemptHandout {
     /// Dispatches the attempt until it ends, is queued, or waits for locks. A return of the
     /// attempt commits before the hand-out ends, so an attempt drain never counts it finished
     /// earlier.
-    pub(crate) async fn run(self) -> HandoutEnd {
+    pub(crate) async fn run(mut self) -> HandoutEnd {
+        // A panic that repeats then retries at backoff pace instead of spinning.
+        if std::mem::take(&mut self.progress.should_back_off)
+            && !(self
+                .context
+                .retry_backoff()
+                .wait(&self.context.shutdown)
+                .await
+                && self.is_partition_unremoved_since_return())
+        {
+            return HandoutEnd::Released;
+        }
         self.run_from(None).await
+    }
+
+    /// Returns false when matching removed the partition after the attempt's return; the
+    /// partition's next owner then hands it out.
+    fn is_partition_unremoved_since_return(&self) -> bool {
+        self.progress
+            .partition_removals_at_return
+            .is_none_or(|partition_removals| {
+                let partition = self
+                    .context
+                    .hasher
+                    .partition_of_flow(self.flow.tenant_id, &self.flow.flow_id);
+                self.context
+                    .dispatcher
+                    .is_partition_unremoved_since(partition, partition_removals)
+            })
     }
 
     /// Starts a claimed row on its reserved stream, answers the Claim, then dispatches the
@@ -264,6 +305,10 @@ impl AttemptHandout {
             let start_commit = match started {
                 Ok(InvocationStartOutcome::Started(start_commit)) => {
                     self.answer_claim(claim.as_ref(), ClaimResult::Started);
+                    self.progress.partition_removals_at_return = None;
+                    self.context
+                        .attempt_entries()
+                        .clear_return(&self.key, self.generation);
                     start_commit
                 }
                 Ok(InvocationStartOutcome::LocksBusy) => {
@@ -314,6 +359,15 @@ impl AttemptHandout {
             match end {
                 StartedAttemptEnd::Ended => return HandoutEnd::Released,
                 StartedAttemptEnd::Returned => {
+                    let partition_removals = self
+                        .context
+                        .dispatcher
+                        .partition_removals(pending.queue_entry.partition);
+                    self.context.attempt_entries().note_return(
+                        &self.key,
+                        self.generation,
+                        partition_removals,
+                    );
                     *has_uncommitted_return = true;
                     backoff = self.context.retry_backoff();
                 }
@@ -438,6 +492,10 @@ impl AttemptHandout {
 
     /// Marks the entry sent, then hands matching the committed row's ref.
     fn send_queued(&self, pending: &PendingAttempt) -> Reservation {
+        // The committed row stays for the partition's next owner.
+        if !self.is_partition_unremoved_since_return() {
+            return Reservation::End(HandoutEnd::Released);
+        }
         let entry = pending.queue_entry.clone();
         self.context.task_queue_memory().note_written(&entry);
         // Marked before sending, so a Claim woken by the Queued takes the entry over.
@@ -448,6 +506,9 @@ impl AttemptHandout {
         );
         let task = queued_task_ref(entry, self.key.run_attempt, self.flow.flow_id.clone());
         self.context.dispatcher.queued(task);
+        self.context
+            .attempt_entries()
+            .clear_return(&self.key, self.generation);
         Reservation::End(HandoutEnd::Released)
     }
 

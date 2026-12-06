@@ -64,7 +64,10 @@ impl DispatchScheduler {
         let Some(generation) = self.context.attempt_entries().register(&key) else {
             return;
         };
-        let progress = HandoutProgress { scheduled_at };
+        let progress = HandoutProgress {
+            scheduled_at,
+            ..HandoutProgress::default()
+        };
         self.start_handout(flow, key, generation, progress);
     }
 
@@ -96,11 +99,16 @@ impl DispatchScheduler {
         generation: u64,
         end: HandoutEnd,
     ) {
+        self.in_flight.remove(&(key.clone(), generation));
         let locks_busy = match end {
             HandoutEnd::Released => None,
             HandoutEnd::LocksBusy(progress) => Some((flow, progress)),
+            HandoutEnd::Unwound => {
+                self.restart_unwound_handout(flow, key, generation);
+                self.publish_attempt_drain();
+                return;
+            }
         };
-        self.in_flight.remove(&(key.clone(), generation));
         let restart = self
             .context
             .attempt_entries()
@@ -109,6 +117,27 @@ impl DispatchScheduler {
             self.start_handout(flow, key, generation, progress);
         }
         self.publish_attempt_drain();
+    }
+
+    /// Hands out again, after a backoff, an attempt that returned before its hand-out unwound.
+    fn restart_unwound_handout(
+        &mut self,
+        flow: FlowAddress,
+        key: MethodAttemptKey,
+        generation: u64,
+    ) {
+        let restart = self
+            .context
+            .attempt_entries()
+            .finish_unwound_handout(&key, generation);
+        if let Some((generation, partition_removals)) = restart {
+            let progress = HandoutProgress {
+                scheduled_at: None,
+                should_back_off: true,
+                partition_removals_at_return: Some(partition_removals),
+            };
+            self.start_handout(flow, key, generation, progress);
+        }
     }
 
     /// Counts the task of a delivered Claim before the router spawns it.

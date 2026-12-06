@@ -55,6 +55,9 @@ struct AttemptEntry {
     holder: EntryHolder,
     /// Lock releases of the run already seen when the holder last checked locks.
     lock_release_count: u64,
+    /// Matching's partition removals when the holder's attempt returned, until it starts or
+    /// queues again.
+    partition_removals_at_return: Option<u64>,
 }
 
 /// Every attempt entry of this node, behind one mutex that no holder keeps across an await.
@@ -82,6 +85,7 @@ impl AttemptEntries {
                 generation,
                 holder: EntryHolder::Dispatching,
                 lock_release_count,
+                partition_removals_at_return: None,
             },
         );
         Some(generation)
@@ -99,6 +103,7 @@ impl AttemptEntries {
                         generation,
                         holder: EntryHolder::Dispatching,
                         lock_release_count,
+                        partition_removals_at_return: None,
                     },
                 );
                 ClaimHolder::Claimed { generation }
@@ -108,6 +113,7 @@ impl AttemptEntries {
                 entry.generation = generation;
                 entry.holder = EntryHolder::Dispatching;
                 entry.lock_release_count = lock_release_count;
+                entry.partition_removals_at_return = None;
                 ClaimHolder::Claimed { generation }
             }
             Some(entry) if matches!(entry.holder, EntryHolder::Parked { .. }) => {
@@ -165,6 +171,48 @@ impl AttemptEntries {
             .or_default()
             .insert(key.clone());
         HandoutRestart::Done
+    }
+
+    /// Records that the attempt of `key` returned while `generation` holds its entry.
+    pub(crate) fn note_return(
+        &mut self,
+        key: &MethodAttemptKey,
+        generation: u64,
+        partition_removals: u64,
+    ) {
+        if let Some(entry) = self.entry_of(key, generation) {
+            entry.partition_removals_at_return = Some(partition_removals);
+        }
+    }
+
+    /// Ends the return's recovery duty once `generation` started or queued the attempt again.
+    pub(crate) fn clear_return(&mut self, key: &MethodAttemptKey, generation: u64) {
+        if let Some(entry) = self.entry_of(key, generation) {
+            entry.partition_removals_at_return = None;
+        }
+    }
+
+    /// Ends a hand-out task that unwound. A returned attempt keeps its entry so another hand-out
+    /// can recover it.
+    ///
+    /// Returns the kept entry's new generation and the partition removals seen at the return,
+    /// or `None` when the entry was removed or another holder owns it.
+    pub(crate) fn finish_unwound_handout(
+        &mut self,
+        key: &MethodAttemptKey,
+        generation: u64,
+    ) -> Option<(u64, u64)> {
+        let new_generation = self.new_generation();
+        let lock_release_count = self.lock_release_count(key.run_id);
+        let entry = self.entry_of(key, generation)?;
+        let Some(partition_removals) = entry.partition_removals_at_return else {
+            self.entries.remove(key);
+            return None;
+        };
+        entry.generation = new_generation;
+        entry.holder = EntryHolder::Dispatching;
+        entry.lock_release_count = lock_release_count;
+        Some((new_generation, partition_removals))
     }
 
     /// Records a lock release of `run_id` and wakes its parked attempts.
@@ -229,6 +277,12 @@ impl AttemptEntries {
             unparked.push((key, flow, progress, generation));
         }
         unparked
+    }
+
+    fn entry_of(&mut self, key: &MethodAttemptKey, generation: u64) -> Option<&mut AttemptEntry> {
+        self.entries
+            .get_mut(key)
+            .filter(|entry| entry.generation == generation)
     }
 
     fn lock_release_count(&self, run_id: RunId) -> u64 {

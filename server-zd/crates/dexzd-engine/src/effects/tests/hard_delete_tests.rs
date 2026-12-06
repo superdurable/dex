@@ -6,10 +6,13 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use dexzd_keyspace::row_keys::{HARD_DELETE_PENDING_OBJECT, hard_delete_current_key};
+use dexzd_keyspace::row_keys::{
+    HARD_DELETE_PENDING_OBJECT, hard_delete_current_key, run_named_key,
+};
 use dexzd_keyspace::{ColumnFamily, IndexKind, RunId, RunTable, run_table_prefix};
 use dexzd_object_store::{FaultAction, ObjectStore, ObjectStoreOperation};
 use dexzd_protocol::dex::{
@@ -23,10 +26,10 @@ use dexzd_storage::LocalReadView;
 use prost::Message;
 
 use super::{
-    DurableState, EffectHarness, SwitchableFault, error_reply, is_attempt_failed, is_error_reply,
-    is_method_completed, ok_reply, settings, start_request, string_value,
+    DurableState, EffectHarness, MemoryState, SwitchableFault, error_reply, is_attempt_failed,
+    is_error_reply, is_method_completed, ok_reply, settings, start_request, string_value,
 };
-use crate::effects::state_reads::decode_row;
+use crate::effects::state_reads::{RunLocation, decode_row, read_step_execution};
 use crate::effects::{
     EffectError, EffectsConfig, HardDeleteUploadLedger, MethodRequest, NodeMetaUploadLedger,
     decode_hard_delete_value, hard_delete_placeholder_value,
@@ -197,6 +200,328 @@ async fn rejected_results_delete_their_uploaded_objects() {
         .await
         .expect("list succeeds");
     assert!(listing.objects.is_empty());
+    assert_eq!(pending_upload_count(&harness), 0);
+    harness.shutdown().await;
+}
+
+/// Returns the keys of every hard-delete object of the run.
+async fn run_object_keys(harness: &EffectHarness, flow_id: &str, run_id: RunId) -> Vec<String> {
+    let owner = harness
+        .hard_delete_objects
+        .owner_of(&EffectHarness::flow(flow_id), run_id);
+    harness
+        .durable
+        .objects
+        .list(&owner.object_key_prefix(), None, 1000)
+        .await
+        .expect("list succeeds")
+        .objects
+        .into_iter()
+        .map(|object| object.key)
+        .collect()
+}
+
+/// Gives the Step's running invocation another task ID, as a newer start of the attempt would.
+fn replace_running_task_id(state: &mut MemoryState, run: RunLocation, step_execution_id: &str) {
+    let mut step = read_step_execution(&*state, run, step_execution_id)
+        .expect("state reads succeed")
+        .expect("the Step execution exists");
+    step.invocation.as_mut().expect("the Step runs").task_id = vec![0xFF; 16];
+    let key = run_named_key(
+        run.flow_hash,
+        run.run_id,
+        RunTable::StepExecution,
+        step_execution_id,
+    );
+    state.put_message(ColumnFamily::Flow, key, &step);
+}
+
+fn completed_hard_delete_object_ids(recorded: &super::RecordedCommand) -> Vec<String> {
+    let Some(flow_command::Command::StepMethodCompleted(command)) = &recorded.command.command
+    else {
+        panic!("expected a completion");
+    };
+    command
+        .hard_delete_objects
+        .iter()
+        .map(|object| object.object_id.clone())
+        .collect()
+}
+
+/// Completes order-1's WaitFor with a hard-delete Attribute. The completion makes the next
+/// `failing_reads` state reads fail.
+async fn complete_with_hard_delete(
+    harness: &EffectHarness,
+    is_stale: bool,
+    failing_reads: usize,
+) -> RunId {
+    harness.rebuild_all_partitions().await;
+    let run_id = harness.start_flow(start_request("order-1"), settings());
+    let run = harness.run_location("order-1", run_id);
+    let reader_failures = Arc::clone(&harness.flow_effect_operations.flow_state_reader_failures);
+    harness
+        .flow_effect_operations
+        .add_override(Box::new(move |command, state| {
+            if command.command.as_ref().is_some_and(is_method_completed) {
+                if is_stale {
+                    // The real apply then finds the attempt held by another task ID.
+                    replace_running_task_id(state, run, "ChargeStep-1");
+                }
+                reader_failures.store(failing_reads, Ordering::SeqCst);
+            }
+            None
+        }));
+    let wait_for = harness.dispatcher.next_dispatch().await;
+    wait_for.complete_wait_for(InvokeWaitForMethodResponse {
+        upsert_attributes: vec![hard_delete_write("secret", string_value("card-4242"))],
+        ..InvokeWaitForMethodResponse::default()
+    });
+    harness.settle().await;
+    run_id
+}
+
+/// Apply ignores a stale result with an OK reply; its uploaded objects are deleted at once.
+#[tokio::test(start_paused = true)]
+async fn ignored_stale_results_delete_their_uploaded_objects() {
+    let harness = EffectHarness::new();
+    let run_id = complete_with_hard_delete(&harness, true, 0).await;
+
+    let completed = harness
+        .flow_effect_operations
+        .commands_matching(is_method_completed);
+    assert_eq!(completed.len(), 1);
+    assert!(
+        !is_error_reply(&completed[0].reply),
+        "apply ignores the stale result with an OK reply"
+    );
+    assert_eq!(completed_hard_delete_object_ids(&completed[0]).len(), 1);
+    assert_eq!(
+        harness
+            .step_execution("order-1", run_id, "ChargeStep-1")
+            .invocation
+            .expect("the attempt still runs")
+            .task_id,
+        vec![0xFF; 16],
+        "the result changed nothing"
+    );
+    assert!(
+        run_object_keys(&harness, "order-1", run_id)
+            .await
+            .is_empty(),
+        "the ignored result's object is deleted"
+    );
+    assert_eq!(pending_upload_count(&harness), 0);
+    harness.shutdown().await;
+}
+
+/// Cleanup of a committed result retries a failed state read in-process.
+async fn assert_cleanup_retries_failed_reads(is_stale: bool) {
+    let harness = EffectHarness::new();
+    let run_id = complete_with_hard_delete(&harness, is_stale, usize::MAX).await;
+    assert_eq!(run_object_keys(&harness, "order-1", run_id).await.len(), 1);
+    assert_eq!(
+        pending_upload_count(&harness),
+        1,
+        "the ledger keeps the upload"
+    );
+
+    harness
+        .flow_effect_operations
+        .flow_state_reader_failures
+        .store(0, Ordering::SeqCst);
+    tokio::time::advance(harness.effect_context().config.retry_initial_backoff).await;
+    harness.settle().await;
+    let remaining = usize::from(!is_stale);
+    assert_eq!(
+        run_object_keys(&harness, "order-1", run_id).await.len(),
+        remaining
+    );
+    assert_eq!(pending_upload_count(&harness), 0);
+    harness.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stale_result_whose_cleanup_read_fails_deletes_its_object_once_reads_recover() {
+    assert_cleanup_retries_failed_reads(true).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_applied_result_whose_cleanup_read_fails_keeps_its_object_once_reads_recover() {
+    assert_cleanup_retries_failed_reads(false).await;
+}
+
+/// Cleanup that fails until shutdown leaves the ledger, so a restart deletes the orphan.
+#[tokio::test(start_paused = true)]
+async fn a_stale_result_whose_cleanup_reads_fail_until_shutdown_is_cleaned_after_a_restart() {
+    let first = EffectHarness::new();
+    let run_id = complete_with_hard_delete(&first, true, usize::MAX).await;
+    assert_eq!(pending_upload_count(&first), 1);
+    let durable = first.durable.clone();
+    first.shutdown().await;
+
+    let second = EffectHarness::with_config(durable, EffectsConfig::default());
+    assert_eq!(run_object_keys(&second, "order-1", run_id).await.len(), 1);
+    second.rebuild_all_partitions().await;
+    assert!(run_object_keys(&second, "order-1", run_id).await.is_empty());
+    assert_eq!(pending_upload_count(&second), 0);
+    second.shutdown().await;
+}
+
+/// Yields until `is_done` holds, for at most ten real seconds, while blocking reads run.
+async fn yield_until(is_done: impl Fn() -> bool) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !is_done() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the condition never held"
+        );
+        tokio::task::yield_now().await;
+    }
+}
+
+/// Shutdown stops a cleanup retry blocked in a batch delete; the kept ledger recovers it.
+#[tokio::test(start_paused = true)]
+async fn shutdown_stops_a_cleanup_retry_blocked_in_object_deletion() {
+    let delete_delay = Duration::from_secs(3600);
+    let (durable, fault) = SwitchableFault::install_actions(
+        "",
+        vec![(
+            ObjectStoreOperation::Delete,
+            FaultAction::Delay(delete_delay),
+        )],
+    );
+    let first = EffectHarness::with_config(durable, EffectsConfig::default());
+    let run_id = complete_with_hard_delete(&first, true, usize::MAX).await;
+    let reader_failures = Arc::clone(&first.flow_effect_operations.flow_state_reader_failures);
+    yield_until(|| reader_failures.load(Ordering::SeqCst) < usize::MAX).await;
+    fault.set_enabled(true);
+    reader_failures.store(0, Ordering::SeqCst);
+    let objects = Arc::clone(&first.durable.objects);
+    let deletes_before = objects.call_count(ObjectStoreOperation::Delete, "");
+    tokio::time::advance(first.effect_context().config.retry_initial_backoff).await;
+    yield_until(|| objects.call_count(ObjectStoreOperation::Delete, "") == deletes_before + 1)
+        .await;
+    assert_eq!(run_object_keys(&first, "order-1", run_id).await.len(), 1);
+    assert_eq!(
+        pending_upload_count(&first),
+        1,
+        "the retry waits in its delete"
+    );
+    let durable = first.durable.clone();
+    let shutdown_started = tokio::time::Instant::now();
+    first.shutdown().await;
+    assert!(
+        shutdown_started.elapsed() < delete_delay,
+        "shutdown does not wait for the pending delete"
+    );
+
+    fault.set_enabled(false);
+    let second = EffectHarness::with_config(durable, EffectsConfig::default());
+    assert_eq!(
+        pending_upload_count(&second),
+        1,
+        "the ledger kept the batch"
+    );
+    second.rebuild_all_partitions().await;
+    assert!(run_object_keys(&second, "order-1", run_id).await.is_empty());
+    assert_eq!(pending_upload_count(&second), 0);
+    second.shutdown().await;
+}
+
+/// A result proposed again after an unknown commit is ignored, yet its first commit keeps the
+/// uploaded object.
+#[tokio::test(start_paused = true)]
+async fn a_result_retried_after_its_commit_keeps_its_uploaded_object() {
+    let harness = EffectHarness::new();
+    harness.rebuild_all_partitions().await;
+    let run_id = harness.start_flow(start_request("order-1"), settings());
+    harness
+        .flow_effect_operations
+        .unavailable_results_after_commit
+        .store(1, Ordering::SeqCst);
+    let wait_for = harness.dispatcher.next_dispatch().await;
+    wait_for.complete_wait_for(InvokeWaitForMethodResponse {
+        upsert_attributes: vec![hard_delete_write("secret", string_value("card-4242"))],
+        ..InvokeWaitForMethodResponse::default()
+    });
+    let execute = harness.dispatcher.next_dispatch().await;
+    // The proposal retries one backoff after its unavailable reply.
+    tokio::time::advance(harness.effect_context().config.retry_initial_backoff).await;
+    harness.settle().await;
+
+    let completed = harness
+        .flow_effect_operations
+        .commands_matching(is_method_completed);
+    assert_eq!(completed.len(), 2, "the result is proposed again");
+    assert!(
+        completed
+            .iter()
+            .all(|recorded| !is_error_reply(&recorded.reply))
+    );
+    let object_ids = completed_hard_delete_object_ids(&completed[0]);
+    assert_eq!(completed_hard_delete_object_ids(&completed[1]), object_ids);
+    assert_eq!(
+        object_value(&harness, "order-1", run_id, &object_ids[0]).await,
+        Some(string_value("card-4242")),
+        "the committed Attribute still references the object"
+    );
+    assert_eq!(pending_upload_count(&harness), 0);
+    let MethodRequest::Execute(request) = execute.method_request() else {
+        panic!("expected an Execute request");
+    };
+    let secret = request
+        .attributes
+        .iter()
+        .find(|attribute| attribute.key == "secret")
+        .expect("the hard-delete Attribute is hydrated");
+    assert_eq!(secret.value, Some(string_value("card-4242")));
+    harness.shutdown().await;
+}
+
+/// Apply fails a result over the run state limit with an OK reply; its uploads are deleted.
+#[tokio::test(start_paused = true)]
+async fn a_result_failed_by_the_run_state_limit_deletes_its_uploaded_objects() {
+    let harness = EffectHarness::new();
+    harness.rebuild_all_partitions().await;
+    let mut limited = settings();
+    limited.max_run_state_bytes = 4096;
+    let run_id = harness.start_flow(start_request("order-1"), limited);
+    let wait_for = harness.dispatcher.next_dispatch().await;
+    wait_for.complete_wait_for(InvokeWaitForMethodResponse {
+        upsert_attributes: vec![
+            hard_delete_write("secret", string_value("card-4242")),
+            AttributeWrite {
+                key: "notes".to_owned(),
+                value: Some(string_value(&"x".repeat(8192))),
+                ..AttributeWrite::default()
+            },
+        ],
+        ..InvokeWaitForMethodResponse::default()
+    });
+    harness.settle().await;
+
+    let completed = harness
+        .flow_effect_operations
+        .commands_matching(is_method_completed);
+    assert_eq!(completed.len(), 1);
+    assert!(!is_error_reply(&completed[0].reply));
+    assert_eq!(completed_hard_delete_object_ids(&completed[0]).len(), 1);
+    let run = harness.run_location("order-1", run_id);
+    let current_key = hard_delete_current_key(run.flow_hash, run.run_id, "secret");
+    assert!(
+        !harness
+            .flow_effect_operations
+            .snapshot()
+            .rows
+            .contains_key(&(ColumnFamily::Flow, current_key)),
+        "apply recorded a failure instead of the result"
+    );
+    assert!(
+        run_object_keys(&harness, "order-1", run_id)
+            .await
+            .is_empty(),
+        "the failed result's object is deleted"
+    );
     assert_eq!(pending_upload_count(&harness), 0);
     harness.shutdown().await;
 }

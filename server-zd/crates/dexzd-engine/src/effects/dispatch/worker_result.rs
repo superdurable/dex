@@ -23,7 +23,8 @@ use dexzd_protocol::history_window::record_unlimited_sub_flow_history_windows;
 use dexzd_request_validation::{ValidationConfig, WorkerResponse, validate_worker_response};
 
 use super::attempt_failure::AttemptFailure;
-use crate::effects::{EffectError, HardDeleteObjectOwner, HardDeleteObjects, HardDeleteUploads};
+use crate::effects::hard_delete_objects::StepResultUploads;
+use crate::effects::{EffectError, HardDeleteObjectOwner, HardDeleteObjects};
 use crate::engine_id_source::EngineIdSource;
 
 /// A Worker method result that passed every check.
@@ -38,7 +39,14 @@ impl MethodResult {
         &mut self,
         objects: &HardDeleteObjects,
         owner: HardDeleteObjectOwner,
-    ) -> Result<HardDeleteUploads, EffectError> {
+    ) -> Result<StepResultUploads, EffectError> {
+        let run_attribute_keys: Vec<String> = match self {
+            Self::WaitFor(response) => &response.upsert_attributes,
+            Self::Execute(response) => &response.upsert_attributes,
+        }
+        .iter()
+        .map(|write| write.key.clone())
+        .collect();
         let mut writes: Vec<_> = self
             .attribute_writes_mut()
             .map(|write| AttributeWrite {
@@ -51,7 +59,7 @@ impl MethodResult {
         for (write, uploaded) in self.attribute_writes_mut().zip(writes) {
             write.value = uploaded.value;
         }
-        result
+        Ok(StepResultUploads::new(result?, &run_attribute_keys))
     }
 
     /// Builds the command that records this result.
