@@ -235,6 +235,51 @@ func endEvent(turnID string, eventType string, payload string) dexagents.AgentEv
 	return dexagents.AgentEvent{Type: eventType, TurnID: &turnID, Attempt: 1, Payload: payload}
 }
 
+func TestCtrlOShowsTheToolOutputWhenFinishEventArrivesBeforeSnapshot(t *testing.T) {
+	for _, scenario := range []struct {
+		name            string
+		hasFinishedCall bool
+		hasRecordOutput bool
+	}{
+		{name: "stored message"},
+		{name: "tool call record", hasFinishedCall: true, hasRecordOutput: true},
+		{name: "tool call record with stored output", hasFinishedCall: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			harness := newModelHarness(t)
+			call := dexagents.AgentToolCall{
+				ToolCallID: "call-1", TurnID: "turn-1", ToolName: "publish_note",
+				Arguments: `{"message":"pager note"}`, Status: dexagents.ToolCallStatusApproved,
+			}
+			running := snapshotOf(runningState(call.TurnID, 0))
+			running.ToolCalls = []dexagents.AgentToolCall{call}
+			harness.applySnapshot(running)
+			harness.drain()
+
+			harness.model.applyEvent(endEvent(call.TurnID, "tool_call_finished", `{"tool_call_id":"call-1","status":"succeeded"}`))
+			harness.model.applyEvent(endEvent(call.TurnID, "turn_completed", "{}"))
+			output := "published pager note\nfull output"
+			storedOutput := output
+			if scenario.hasRecordOutput {
+				storedOutput = dexagents.OmittedOutputToolResult
+				call.Output = &output
+			}
+			finished := snapshotOf(idleState(1), toolMessage(2, &call.ToolCallID, call.ToolName, call.Arguments, storedOutput))
+			if scenario.hasFinishedCall {
+				call.Status = dexagents.ToolCallStatusSucceeded
+				finished.ToolCalls = []dexagents.AgentToolCall{call}
+			}
+			harness.applySnapshot(finished)
+
+			rows := updatesOfType[sessionfeed.ToolCallChanged](harness.drain())
+			require.Len(t, rows, 1)
+			require.Equal(t, sessionfeed.ToolCallSucceeded, rows[0].Status)
+			require.Equal(t, "published pager note", rows[0].Summary)
+			require.Equal(t, output, rows[0].OutputText)
+		})
+	}
+}
+
 func updatesOfType[T sessionfeed.SessionUpdate](updates []sessionfeed.SessionUpdate) []T {
 	var matching []T
 	for _, update := range updates {
