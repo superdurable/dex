@@ -6,7 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-import { countLabel } from '@/lib/countLabel'
+import { countLabel } from '../../../../lib/countLabel'
 import { whoActs, type PocFlow, type StepModel } from '../model/pocFlow'
 import { cardStatus, isExecutedRun, isOpenStatus, runStateFor, type PhaseStatus } from '../model/run'
 import type { StepGroup } from './groups'

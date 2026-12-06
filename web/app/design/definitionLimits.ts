@@ -6,7 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-import { countLabel } from '@/lib/countLabel';
+import { countLabel } from '../../lib/countLabel';
 
 /**
  * Limits on a graph the canvas draws. They match the server's limits in web/flow_definition_limits.go,

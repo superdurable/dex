@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 import type { JSX } from 'react'
-import { countLabel } from '@/lib/countLabel'
+import { countLabel } from '../../../../lib/countLabel'
 import type { Box } from '../views/types'
 import { ChipRows, keyActivates, RunPillView, StartPill, TileView } from './CardParts'
 import { Glyph } from './Glyph'

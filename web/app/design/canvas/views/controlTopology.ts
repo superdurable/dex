@@ -6,7 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-import { countLabel } from '@/lib/countLabel'
+import { countLabel } from '../../../../lib/countLabel'
 import { failureHandling, failureRoutes, mainStory, type PocFlow, type StepModel } from '../model/pocFlow'
 import { caseLabel } from '../model/routing'
 import { placeGraph } from './elkPlacement'

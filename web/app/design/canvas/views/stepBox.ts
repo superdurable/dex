@@ -6,7 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-import { countLabel } from '@/lib/countLabel'
+import { countLabel } from '../../../../lib/countLabel'
 import type { AgentRole } from '../model/agentic'
 import { answeringEntries, whoActs, type Branch, type PocFlow, type StepModel, type WhoActs } from '../model/pocFlow'
 import { fanOutOf } from '../model/routing'

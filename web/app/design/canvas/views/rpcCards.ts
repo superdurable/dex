@@ -6,7 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-import { countLabel } from '@/lib/countLabel'
+import { countLabel } from '../../../../lib/countLabel'
 import type { EntryModel, EntryView, PocFlow, ResourceModel, ResourceRef } from '../model/pocFlow'
 import { resourceById } from '../model/pocFlow'
 import type { Box, BoxRow, Scene, ViewOpts } from './types'

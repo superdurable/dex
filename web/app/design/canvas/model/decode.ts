@@ -34,7 +34,7 @@
  * labelled box rather than disappearing. A silently dropped node is a lie about the flow.
  */
 
-import { countLabel } from '@/lib/countLabel'
+import { countLabel } from '../../../../lib/countLabel'
 import type { FdgEdge, FdgNode, FlowDefinitionGraph } from './fdg'
 import type {
   Actor,
