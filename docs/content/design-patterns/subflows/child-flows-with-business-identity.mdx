@@ -21,7 +21,7 @@ Use this pattern when each child job has its own business number that people and
 3. `ClaimShipment` records that run ID as the claimed run and merges a report that arrived before the claim.
 4. `DeliverShipment` stores the shipment's outcome in the `shipmentOutcome` Attribute.
 5. `ReportShipmentOutcome` calls the order's report RPC with its own run ID. It fills the outcome in the shipment's record.
-6. `AwaitShipment` reads the shipment at each interval and checks that the claimed run is still its latest run. It stops waiting once that run closes or is gone. `RecordShipmentEnd` then records the terminal status, and the read outcome when no report filled it.
+6. `AwaitShipment` checks the claimed run at each interval. It stops waiting once that run closes or can no longer be found. `RecordShipmentEnd` records the terminal status and fills in the outcome if no report supplied it.
 
 The report RPC and the Steps that write the records share one lock. A Step holds its lock through its retries and backoff, so `StartShipment` and `AwaitShipment`, which call the Client, take no lock. Each hands its result to a short locked Step that only writes the records. A report that meets a lock conflict is retried by its shipment; see [RPC lock conflicts](/reference/server/data-primitive-semantics#rpc-lock-conflicts).
 
@@ -177,27 +177,36 @@ async def reconcile_shipment(client: AsyncClient, number: str, run_id: str) -> S
     """Reads the claimed run of a shipment: its status first, then its outcome.
 
     Returns a "running" record while that run runs, and an "unavailable" record
-    when that run no longer exists or another run replaced it. Keeps an outcome
-    only when the run is still the claimed one after the read. Any other failure
-    raises, so the Step retries.
+    when that run cannot be found. Any other failure raises, so the Step retries.
     """
-    info, found = await describe_claimed_run(client, number, run_id)
-    if info is None or not found:
+    info = await describe_claimed_run(client, number, run_id)
+    if info is None:
         return ShipmentRecord(status=SHIPMENT_UNAVAILABLE)
     if info.status is FlowStatus.RUNNING:
         return ShipmentRecord(status=info.status.value)
     try:
-        values = await client.get_attributes(number, SHIPMENT_OUTCOME)
+        values = await client.get_attributes(number, SHIPMENT_OUTCOME, run_id=run_id)
     except FlowNotFoundError:
-        return ShipmentRecord(status=info.status.value)
-    # The Attribute read targets the latest run, so confirm it is still the claimed one.
-    _, still_claimed = await describe_claimed_run(client, number, run_id)
-    if not still_claimed:
         return ShipmentRecord(status=info.status.value)
     # An unset outcome Attribute leaves the outcome empty: the shipment ended without one.
     return ShipmentRecord(
         status=info.status.value, outcome=values.get(SHIPMENT_OUTCOME, "")
     )
+
+
+async def describe_claimed_run(
+    client: AsyncClient, number: str, run_id: str
+) -> FlowInfo | None:
+    """Describes a shipment run by its Run ID.
+
+    Returns None when the claimed run cannot be found. Any other failure raises.
+    """
+    if not run_id:
+        return None
+    try:
+        return await client.describe_flow(number, run_id=run_id)
+    except FlowNotFoundError:
+        return None
 ```
 
 </SdkSnippet>
@@ -351,8 +360,7 @@ func (RecordShipmentEnd) Execute(ctx dex.Context, ended EndedShipment) (*dex.Ste
 
 // reconcileShipment reads the claimed run of a shipment: its status first, then its outcome.
 // It returns a "running" record while that run runs, and an "unavailable" record when that
-// run no longer exists or another run replaced it. It keeps an outcome only when the run
-// is still the claimed one after the read. It returns an error for any other failure so the Step retries.
+// run cannot be found. It returns an error for any other failure so the Step retries.
 func reconcileShipment(ctx context.Context, client *dex.Client, number string, runID string) (ShipmentRecord, error) {
 	info, found, err := describeClaimedRun(ctx, client, number, runID)
 	if err != nil || !found {
@@ -364,7 +372,7 @@ func reconcileShipment(ctx context.Context, client *dex.Client, number string, r
 	}
 	// An unset outcome Attribute leaves Outcome empty: the shipment ended without one.
 	var outcome string
-	_, err = client.GetAttributes(ctx, number, dex.ReadAttribute(ShipmentOutcome, &outcome))
+	_, err = client.GetFlowRunAttributes(ctx, number, runID, dex.ReadAttribute(ShipmentOutcome, &outcome))
 	var notFound *dex.FlowNotFoundError
 	if errors.As(err, &notFound) {
 		return record, nil
@@ -372,15 +380,26 @@ func reconcileShipment(ctx context.Context, client *dex.Client, number string, r
 	if err != nil {
 		return ShipmentRecord{}, err
 	}
-	// The Attribute read targets the latest run, so confirm it is still the claimed one.
-	_, stillClaimed, err := describeClaimedRun(ctx, client, number, runID)
-	if err != nil {
-		return ShipmentRecord{}, err
-	}
-	if stillClaimed {
-		record.Outcome = outcome
-	}
+	record.Outcome = outcome
 	return record, nil
+}
+
+// describeClaimedRun describes a shipment run by its Run ID.
+// It returns found as false when the claimed run cannot be found,
+// and an error for any other failure.
+func describeClaimedRun(ctx context.Context, client *dex.Client, number string, runID string) (dex.FlowInfo, bool, error) {
+	if runID == "" {
+		return dex.FlowInfo{}, false, nil
+	}
+	info, err := client.DescribeFlowRun(ctx, number, runID)
+	var notFound *dex.FlowNotFoundError
+	if errors.As(err, &notFound) {
+		return dex.FlowInfo{}, false, nil
+	}
+	if err != nil {
+		return dex.FlowInfo{}, false, err
+	}
+	return info, true, nil
 }
 ```
 
@@ -730,13 +749,12 @@ class RecordShipmentEnd implements Step<EndedShipment> {
  * Reads the claimed run of a shipment: its status first, then its outcome.
  *
  * @returns A "running" record while that run runs, an "unavailable" record
- * when that run no longer exists or another run replaced it, or the terminal
- * status. It keeps an outcome only when the run is still the claimed one after
- * the read. It throws any other failure so the Step retries.
+ * when that run cannot be found, or the terminal status and outcome. It
+ * throws any other failure so the Step retries.
  */
 async function reconcileShipment(client: Client, number: string, runId: string): Promise<ShipmentRecord> {
-  const { info, found } = await describeClaimedRun(client, number, runId);
-  if (info === undefined || !found) {
+  const info = await describeClaimedRun(client, number, runId);
+  if (info === undefined) {
     return { status: SHIPMENT_UNAVAILABLE };
   }
   const record = { status: shipmentStatusOf(info.status) };
@@ -746,16 +764,38 @@ async function reconcileShipment(client: Client, number: string, runId: string):
   let outcome: string | undefined;
   try {
     // An unset outcome Attribute leaves outcome empty: the shipment ended without one.
-    [outcome] = await client.getAttributes(number, shipmentOutcome);
+    [outcome] = await client.getFlowRunAttributes(number, runId, shipmentOutcome);
   } catch (error) {
     if (error instanceof FlowNotFoundError) {
       return record;
     }
     throw error;
   }
-  // The Attribute read targets the latest run, so confirm it is still the claimed one.
-  const { found: stillClaimed } = await describeClaimedRun(client, number, runId);
-  return stillClaimed && outcome !== undefined ? { ...record, outcome } : record;
+  return outcome === undefined ? record : { ...record, outcome };
+}
+
+/**
+ * Describes a shipment run by its Run ID.
+ *
+ * @returns The FlowInfo, or undefined when the claimed run cannot be found.
+ * It throws any other failure.
+ */
+async function describeClaimedRun(
+  client: Client,
+  number: string,
+  runId: string,
+): Promise<FlowInfo | undefined> {
+  if (runId === "") {
+    return undefined;
+  }
+  try {
+    return await client.describeFlow(number, runId);
+  } catch (error) {
+    if (error instanceof FlowNotFoundError) {
+      return undefined;
+    }
+    throw error;
+  }
 }
 ```
 
@@ -929,9 +969,7 @@ impl Step for RecordShipmentEnd {
 /// Reads the claimed run of a shipment: its status first, then its outcome.
 ///
 /// Returns `Running` while that run runs, and an "unavailable" record when that
-/// run no longer exists or another run replaced it. Keeps an outcome only when
-/// the run is still the claimed one after the read. Returns an error for any
-/// other failure so the Step retries.
+/// run cannot be found. Returns an error for any other failure so the Step retries.
 fn reconcile_shipment(
     client: &Client,
     number: &str,
@@ -951,16 +989,30 @@ fn reconcile_shipment(
         ..ShipmentRecord::default()
     };
     // An unset outcome Attribute leaves the outcome empty: the shipment ended without one.
-    let outcome = match client.get_attributes(number, (&*SHIPMENT_OUTCOME,)) {
+    record.outcome = match client.get_flow_run_attributes(number, run_id, (&*SHIPMENT_OUTCOME,)) {
         Ok((outcome,)) => outcome,
         Err(SdkError::FlowNotFound { .. }) => return Ok(ShipmentReading::Closed(record)),
         Err(error) => return Err(HandlerError::from_error(error)),
     };
-    // The Attribute read targets the latest run, so confirm it is still the claimed one.
-    if describe_claimed_run(client, number, run_id)?.is_some() {
-        record.outcome = outcome;
-    }
     Ok(ShipmentReading::Closed(record))
+}
+
+/// Describes a shipment run by its Run ID.
+///
+/// Returns `None` when the claimed run cannot be found, and an error for any other failure.
+fn describe_claimed_run(
+    client: &Client,
+    number: &str,
+    run_id: &str,
+) -> HandlerResult<Option<FlowInfo>> {
+    if run_id.is_empty() {
+        return Ok(None);
+    }
+    match client.describe_flow_run(number, run_id) {
+        Ok(info) => Ok(Some(info)),
+        Err(SdkError::FlowNotFound { .. }) => Ok(None),
+        Err(error) => Err(HandlerError::from_error(error)),
+    }
 }
 ```
 
@@ -1644,7 +1696,7 @@ A report that arrives after the stop, or after a quorum, fills the same record. 
 ## Rules and pitfalls {#production-checklist}
 
 - **Claim the child run.** Claim it when the business can reopen a shipment number while the order waits and runs must not mix. When a number has only one run while the order tracks it, the Flow ID is enough.
-- **Read the claimed run, not the latest.** The example's `reconcileShipment` reads by shipment number, which sees the latest run. So after it reads the outcome, it describes the shipment again and drops the outcome when another run replaced the claimed one. Reading by the claimed run ID ([Target one run](/reference/server/client-apis#target-one-run)) needs no second read. Any other read error fails `AwaitShipment`, so Dex retries it; the retries hold no lock, so reports still arrive.
+- **Read the claimed run by Run ID.** Use the shipment number and the claimed Run ID to read the status and outcome even after the number is reopened. If the status read cannot find the run, record `unavailable` and retain any reported outcome. Dex retries `AwaitShipment` on other read errors, and reports can still arrive because it holds no lock. The Java example still reads by shipment number and records `unavailable` when a newer run exists. See [Target one run](/reference/server/client-apis#target-one-run).
 - **Record a lost run by policy.** Before the terminal status is known, the order records `unavailable` when the first describe cannot find the shipment or finds another run. Once it has read the terminal status, it keeps that status and any accepted report. It drops only the outcome it read when the outcome read returns not found or the second describe no longer finds the claimed run. `unavailable` is a business policy.
 - **Track only the runs this order started.** A shipment number belongs to one order. When another request already used the number, the start fails with a typed already-started error. The order records `rejected`, its own state, and ignores reports for it. It never waits for, counts, or stops that shipment, because that run belongs to another request.
 - **Or claim a run whose identity matches.** Instead of recording `rejected`, a parent can read the run that already holds the number and claim it only when its stored business identity matches the request. Otherwise that run is not this parent's child. The business decides how the parent records that rejection, and whether it goes on with the other children or stops them and fails. Skip this identity check only when the mapping from business identity to child Flow ID guarantees that only a resend of the same logical request starts the child again. People who retry or start the child by its own number break that guarantee.

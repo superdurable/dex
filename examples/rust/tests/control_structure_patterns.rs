@@ -42,8 +42,8 @@ use dex_examples_rust::control_patterns::cancel_case::{
 };
 use dex_examples_rust::control_patterns::child_flows_business_identity::{
     Order, OrderFulfillmentFlow, RECORD_SHIPMENT_OUTCOME, SHIPMENT_OUTCOME, SHIPMENT_RECORDS,
-    SHIPMENT_REJECTED, SHIPMENT_STARTED, SHIPMENT_TIMEOUT, SHIPMENT_UNAVAILABLE, Shipment,
-    ShipmentFlow, ShipmentRecord, ShipmentReport, ShipmentRequest, shipment_start_request_id,
+    SHIPMENT_REJECTED, SHIPMENT_STARTED, SHIPMENT_TIMEOUT, Shipment, ShipmentFlow, ShipmentRecord,
+    ShipmentReport, ShipmentRequest, shipment_start_request_id,
 };
 use dex_examples_rust::control_patterns::critical_section::{
     ContractEdit, ContractEditFlow, ContractEditRecord,
@@ -1637,7 +1637,7 @@ fn child_flows_business_identity_rejects_a_shipment_number_owned_by_another_requ
 
 #[test]
 #[ignore = "requires dexcli dev"]
-fn child_flows_business_identity_ignores_a_reopened_shipment_number() {
+fn child_flows_business_identity_reconciles_the_claimed_run_after_reopen() {
     let environment = ControlPatternsEnvironment::start();
     let order_id = unique_flow_id("order");
     let number = format!("{order_id}-1");
@@ -1685,7 +1685,7 @@ fn child_flows_business_identity_ignores_a_reopened_shipment_number() {
     assert_eq!(
         environment.shipment_record(&order_id, &number),
         ShipmentRecord {
-            status: Some(SHIPMENT_UNAVAILABLE.to_string()),
+            status: Some("canceled".to_string()),
             run_id: Some(claimed_run_id),
             outcome: None,
         }

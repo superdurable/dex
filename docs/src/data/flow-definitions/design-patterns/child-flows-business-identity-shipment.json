@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "generatedAt": "2026-11-26T10:04:21Z",
+  "generatedAt": "2026-12-06T08:38:38Z",
   "valid": true,
   "source": {
     "language": "python",
@@ -10,23 +10,23 @@
     "name": "ShipmentFlow",
     "startStepId": "step:DeliverShipment",
     "span": {
-      "startLine": 571,
+      "startLine": 564,
       "startColumn": 1,
-      "endLine": 594,
+      "endLine": 587,
       "endColumn": 54
     }
   },
   "nodes": [
     {
-      "id": "decision:step:DeliverShipment:523:16",
+      "id": "decision:step:DeliverShipment:516:16",
       "kind": "decision",
       "name": "goTo",
       "parentId": "step:DeliverShipment",
       "phase": "execute",
       "span": {
-        "startLine": 523,
+        "startLine": 516,
         "startColumn": 16,
-        "endLine": 533,
+        "endLine": 526,
         "endColumn": 10
       },
       "decision": {
@@ -34,15 +34,15 @@
       }
     },
     {
-      "id": "decision:step:ReportShipmentOutcome:568:16",
+      "id": "decision:step:ReportShipmentOutcome:561:16",
       "kind": "decision",
       "name": "gracefulComplete",
       "parentId": "step:ReportShipmentOutcome",
       "phase": "execute",
       "span": {
-        "startLine": 568,
+        "startLine": 561,
         "startColumn": 16,
-        "endLine": 568,
+        "endLine": 561,
         "endColumn": 57
       },
       "decision": {
@@ -70,9 +70,9 @@
       "phase": "wait_for+execute",
       "start": true,
       "span": {
-        "startLine": 589,
+        "startLine": 582,
         "startColumn": 36,
-        "endLine": 589,
+        "endLine": 582,
         "endColumn": 57
       },
       "metadata": {
@@ -85,9 +85,9 @@
       "name": "ReportShipmentOutcome",
       "phase": "execute",
       "span": {
-        "startLine": 590,
+        "startLine": 583,
         "startColumn": 13,
-        "endLine": 590,
+        "endLine": 583,
         "endColumn": 41
       },
       "metadata": {
@@ -95,15 +95,15 @@
       }
     },
     {
-      "id": "wait:DeliverShipment:516:16:0",
+      "id": "wait:DeliverShipment:509:16:0",
       "kind": "wait",
       "name": "until",
       "parentId": "step:DeliverShipment",
       "phase": "wait_for",
       "span": {
-        "startLine": 516,
+        "startLine": 509,
         "startColumn": 16,
-        "endLine": 518,
+        "endLine": 511,
         "endColumn": 10
       },
       "wait": {
@@ -114,9 +114,9 @@
             "label": "timedelta(seconds=request.shipment.delivery_delay_seconds) timer",
             "expression": "timedelta(seconds=request.shipment.delivery_delay_seconds)",
             "span": {
-              "startLine": 517,
+              "startLine": 510,
               "startColumn": 13,
-              "endLine": 517,
+              "endLine": 510,
               "endColumn": 90
             }
           }
@@ -128,13 +128,13 @@
     {
       "id": "edge:0001",
       "kind": "transition",
-      "from": "decision:step:DeliverShipment:523:16",
+      "from": "decision:step:DeliverShipment:516:16",
       "to": "step:ReportShipmentOutcome",
       "label": "go_to",
       "span": {
-        "startLine": 523,
+        "startLine": 516,
         "startColumn": 16,
-        "endLine": 533,
+        "endLine": 526,
         "endColumn": 10
       }
     },
@@ -145,9 +145,9 @@
       "to": "resource:attribute:SHIPMENT_OUTCOME",
       "label": "set",
       "span": {
-        "startLine": 522,
+        "startLine": 515,
         "startColumn": 9,
-        "endLine": 522,
+        "endLine": 515,
         "endColumn": 47
       },
       "metadata": {

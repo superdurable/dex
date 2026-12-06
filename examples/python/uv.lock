@@ -9,7 +9,7 @@ resolution-markers = [
 ]
 
 [manifest]
-overrides = [{ name = "dex-python-sdk", specifier = "==1.45.17" }]
+overrides = [{ name = "dex-python-sdk", specifier = "==1.45.18" }]
 
 [[package]]
 name = "aiofiles"
@@ -697,7 +697,7 @@ requires-dist = [
     { name = "cryptography", specifier = ">=42.0.0" },
     { name = "dex-agents", extras = ["connectors", "litellm", "mcp"], specifier = "==0.4.0" },
     { name = "dex-connector-slack", url = "https://github.com/superdurable/dex-connectors-library/releases/download/connectors%2Fslack%2Fpython%2Fv0.2.0/dex_connector_slack-0.2.0-py3-none-any.whl" },
-    { name = "dex-python-sdk", specifier = "==1.45.17" },
+    { name = "dex-python-sdk", specifier = "==1.45.18" },
     { name = "flask", specifier = ">=3.0,<4" },
     { name = "mcp", specifier = ">=2.3,<3" },
     { name = "pydantic", specifier = ">=2.10.6,<3" },
@@ -717,20 +717,20 @@ dev = [
 
 [[package]]
 name = "dex-python-sdk"
-version = "1.45.17"
+version = "1.45.18"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "grpcio" },
     { name = "grpcio-status" },
     { name = "protobuf" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/95/fb/4c3d9fe5594053071f32d1c0b2c2d1e5c5b27fc4528849a54058d89cb517/dex_python_sdk-1.45.17.tar.gz", hash = "sha256:1bc7964b9c0ef741d4ba826f7ac8e519743cae0b2d284cddc51058b8dd317d47", size = 362620, upload-time = "2026-11-22T21:12:23.982Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/66/88/97193f38ea470b10465c0ec6570da21754b809e19a765a9c243a21e167a6/dex_python_sdk-1.45.18.tar.gz", hash = "sha256:f7103ea578b3e74cf59ace8ee34f6c181a4ce9c5bdd4610b90d58c2be022ad33", size = 374229, upload-time = "2026-11-30T00:07:57.21Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f2/e9/d230e8f1b7e123748024feeb48218581dc853e3ece6132e647e97454f446/dex_python_sdk-1.45.17-cp311-abi3-macosx_10_12_x86_64.whl", hash = "sha256:d7619f55e87a6a7d906e643e6dd814e90cd2905ea5e67215c259bf66252f7050", size = 836866, upload-time = "2026-11-22T21:12:17.789Z" },
-    { url = "https://files.pythonhosted.org/packages/4b/14/7d30c3a23e4cf23b2fa7d770c151a1c465d055a141176265a4df87698ac4/dex_python_sdk-1.45.17-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:cf7384736da9d725c7ee03d324029b788446ba7fa6b4d3a4ce80f45c204cebbd", size = 813510, upload-time = "2026-11-22T21:12:19.224Z" },
-    { url = "https://files.pythonhosted.org/packages/39/d6/e6c83351c043289b9f80f83cfd2f0bd9cf46cb8eab563eb132aaaf056757/dex_python_sdk-1.45.17-cp311-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:593183942d333055b75d87fddab8327a24cd3b31219e9bc98825284e5a9c2e3d", size = 879047, upload-time = "2026-11-22T21:12:20.337Z" },
-    { url = "https://files.pythonhosted.org/packages/bb/f8/c9491458dc89d75690f2203432d3a44336790a77e27578a39f4a29bfa214/dex_python_sdk-1.45.17-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:199223430bac491b3adb16a574a51ac9fa83b7472135671a7822bb21611ea8e3", size = 880460, upload-time = "2026-11-22T21:12:21.547Z" },
-    { url = "https://files.pythonhosted.org/packages/0a/ac/80a10bbb2a07469f96665d7c4a2b0328158aad3ae8dbe9a5f147c04546ad/dex_python_sdk-1.45.17-cp311-abi3-win_amd64.whl", hash = "sha256:1b1947d045adc9f59d6857661c0df11b868a396ce689109d5d67ee2ee226e00d", size = 726469, upload-time = "2026-11-22T21:12:22.634Z" },
+    { url = "https://files.pythonhosted.org/packages/c3/03/f7cc177a063c9805e90a90e940d3ee261ed930fee9a7f04e5b5b6071dbff/dex_python_sdk-1.45.18-cp311-abi3-macosx_10_12_x86_64.whl", hash = "sha256:9703a3c82b3c78aadd294a48da15c92506bbceb91a8a28f8822f140a84c76bff", size = 848396, upload-time = "2026-11-30T00:07:50.652Z" },
+    { url = "https://files.pythonhosted.org/packages/5a/7d/0bb352374eef812f617ec777fd002622b893c7b2db4e44dcbae22ed36f0e/dex_python_sdk-1.45.18-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:8e1dd85417bc98a367181176df221a8cb68a41739f73a265c47b8f35bf0810d2", size = 825041, upload-time = "2026-11-30T00:07:51.927Z" },
+    { url = "https://files.pythonhosted.org/packages/62/14/52e73e1b9c58058a912775e69ad17cb158e10a760439f722e904649b0c2b/dex_python_sdk-1.45.18-cp311-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:4174de3eaf2871f1e2b8ede9cb68fa6d8a93e8432df92aa87ce44af6831d4695", size = 890581, upload-time = "2026-11-30T00:07:53.309Z" },
+    { url = "https://files.pythonhosted.org/packages/d4/94/24bc93da8d35131459409a6b72e809fa263960bde856f0f22e2c4236f0ff/dex_python_sdk-1.45.18-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:089cf8bc614f0add9c6020dda8dd80751bf4a0f69b7c98920e5b91a6faa12ba0", size = 891994, upload-time = "2026-11-30T00:07:54.651Z" },
+    { url = "https://files.pythonhosted.org/packages/3f/a0/1685caffac9254f94b0fc066ebda97237534406fe9c53a2e9367c106eca9/dex_python_sdk-1.45.18-cp311-abi3-win_amd64.whl", hash = "sha256:81ff43e17c12ccc0de9c8d4c3f518d54851435d8fb204a07709f151d80c6e8fa", size = 738011, upload-time = "2026-11-30T00:07:55.858Z" },
 ]
 
 [[package]]

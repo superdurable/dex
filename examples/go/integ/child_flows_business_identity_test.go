@@ -127,7 +127,7 @@ func TestChildFlowsBusinessIdentityRejectsAShipmentNumberOwnedByAnotherRequest(t
 	terminateFlows(t, shipment.ShipmentNumber, firstOrderID, secondOrderID+"-2", secondOrderID)
 }
 
-func TestChildFlowsBusinessIdentityIgnoresAReopenedShipmentNumber(t *testing.T) {
+func TestChildFlowsBusinessIdentityReconcilesTheClaimedRunAfterReopen(t *testing.T) {
 	orderID := newFlowID(t, "order")
 	number := orderID + "-1"
 	startOrder(t, orderID, childflows.Order{
@@ -155,7 +155,7 @@ func TestChildFlowsBusinessIdentityIgnoresAReopenedShipmentNumber(t *testing.T) 
 
 	result := waitForFlow(t, orderID)
 	require.Equal(t, dex.FlowCompleted, result.Status, result.ErrorMessage)
-	require.Equal(t, childflows.ShipmentRecord{Status: childflows.ShipmentUnavailable, RunID: claimedRunID},
+	require.Equal(t, childflows.ShipmentRecord{Status: "canceled", RunID: claimedRunID},
 		readShipmentRecord(t, orderID, number))
 }
 

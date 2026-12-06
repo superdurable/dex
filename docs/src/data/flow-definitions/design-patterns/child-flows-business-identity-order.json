@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "generatedAt": "2026-11-26T10:04:21Z",
+  "generatedAt": "2026-12-06T08:38:38Z",
   "valid": true,
   "source": {
     "language": "python",
@@ -10,9 +10,9 @@
     "name": "OrderFulfillmentFlow",
     "startStepId": "step:StartShipments",
     "span": {
-      "startLine": 436,
+      "startLine": 429,
       "startColumn": 1,
-      "endLine": 503,
+      "endLine": 496,
       "endColumn": 10
     }
   },
@@ -321,9 +321,9 @@
       "kind": "rpc",
       "name": "record_shipment_outcome",
       "span": {
-        "startLine": 470,
+        "startLine": 463,
         "startColumn": 5,
-        "endLine": 503,
+        "endLine": 496,
         "endColumn": 10
       }
     },
@@ -333,9 +333,9 @@
       "name": "AwaitShipment",
       "phase": "wait_for+execute",
       "span": {
-        "startLine": 457,
+        "startLine": 450,
         "startColumn": 13,
-        "endLine": 457,
+        "endLine": 450,
         "endColumn": 32
       },
       "metadata": {
@@ -348,9 +348,9 @@
       "name": "ClaimShipment",
       "phase": "execute",
       "span": {
-        "startLine": 456,
+        "startLine": 449,
         "startColumn": 13,
-        "endLine": 456,
+        "endLine": 449,
         "endColumn": 32
       },
       "metadata": {
@@ -363,9 +363,9 @@
       "name": "RecordShipmentEnd",
       "phase": "execute",
       "span": {
-        "startLine": 458,
+        "startLine": 451,
         "startColumn": 13,
-        "endLine": 458,
+        "endLine": 451,
         "endColumn": 37
       },
       "metadata": {
@@ -378,9 +378,9 @@
       "name": "StartShipment",
       "phase": "execute",
       "span": {
-        "startLine": 455,
+        "startLine": 448,
         "startColumn": 13,
-        "endLine": 455,
+        "endLine": 448,
         "endColumn": 32
       },
       "metadata": {
@@ -394,9 +394,9 @@
       "phase": "execute",
       "start": true,
       "span": {
-        "startLine": 454,
+        "startLine": 447,
         "startColumn": 36,
-        "endLine": 454,
+        "endLine": 447,
         "endColumn": 56
       },
       "metadata": {
@@ -520,9 +520,9 @@
       "to": "rpc:record_shipment_outcome",
       "label": "get",
       "span": {
-        "startLine": 483,
+        "startLine": 476,
         "startColumn": 17,
-        "endLine": 483,
+        "endLine": 476,
         "endColumn": 78
       },
       "metadata": {
@@ -552,9 +552,9 @@
       "to": "rpc:record_shipment_outcome",
       "label": "load_attribute_maps",
       "span": {
-        "startLine": 468,
+        "startLine": 461,
         "startColumn": 30,
-        "endLine": 468,
+        "endLine": 461,
         "endColumn": 46
       },
       "metadata": {
@@ -568,9 +568,9 @@
       "to": "resource:attribute:PENDING_SHIPMENT_REPORTS",
       "label": "set",
       "span": {
-        "startLine": 486,
+        "startLine": 479,
         "startColumn": 17,
-        "endLine": 490,
+        "endLine": 483,
         "endColumn": 18
       },
       "metadata": {
@@ -584,9 +584,9 @@
       "to": "resource:attribute:SHIPMENT_RECORDS",
       "label": "set",
       "span": {
-        "startLine": 499,
+        "startLine": 492,
         "startColumn": 9,
-        "endLine": 503,
+        "endLine": 496,
         "endColumn": 10
       },
       "metadata": {
@@ -600,9 +600,9 @@
       "to": "resource:attribute:SHIPMENT_RECORDS_LOCK",
       "label": "lock",
       "span": {
-        "startLine": 467,
+        "startLine": 460,
         "startColumn": 26,
-        "endLine": 467,
+        "endLine": 460,
         "endColumn": 54
       },
       "metadata": {

@@ -454,8 +454,7 @@ func keepPendingReport(ctx dex.Context, report ShipmentReport) error {
 
 // reconcileShipment reads the claimed run of a shipment: its status first, then its outcome.
 // It returns a "running" record while that run runs, and an "unavailable" record when that
-// run no longer exists or another run replaced it. It keeps an outcome only when the run
-// is still the claimed one after the read. It returns an error for any other failure so the Step retries.
+// run cannot be found. It returns an error for any other failure so the Step retries.
 func reconcileShipment(ctx context.Context, client *dex.Client, number string, runID string) (ShipmentRecord, error) {
 	info, found, err := describeClaimedRun(ctx, client, number, runID)
 	if err != nil || !found {
@@ -467,7 +466,7 @@ func reconcileShipment(ctx context.Context, client *dex.Client, number string, r
 	}
 	// An unset outcome Attribute leaves Outcome empty: the shipment ended without one.
 	var outcome string
-	_, err = client.GetAttributes(ctx, number, dex.ReadAttribute(ShipmentOutcome, &outcome))
+	_, err = client.GetFlowRunAttributes(ctx, number, runID, dex.ReadAttribute(ShipmentOutcome, &outcome))
 	var notFound *dex.FlowNotFoundError
 	if errors.As(err, &notFound) {
 		return record, nil
@@ -475,22 +474,18 @@ func reconcileShipment(ctx context.Context, client *dex.Client, number string, r
 	if err != nil {
 		return ShipmentRecord{}, err
 	}
-	// The Attribute read targets the latest run, so confirm it is still the claimed one.
-	_, stillClaimed, err := describeClaimedRun(ctx, client, number, runID)
-	if err != nil {
-		return ShipmentRecord{}, err
-	}
-	if stillClaimed {
-		record.Outcome = outcome
-	}
+	record.Outcome = outcome
 	return record, nil
 }
 
-// describeClaimedRun describes the latest run of a shipment.
-// It returns found as false when the shipment does not exist or its latest run is not runID,
+// describeClaimedRun describes a shipment run by its Run ID.
+// It returns found as false when the claimed run cannot be found,
 // and an error for any other failure.
 func describeClaimedRun(ctx context.Context, client *dex.Client, number string, runID string) (dex.FlowInfo, bool, error) {
-	info, err := client.DescribeFlow(ctx, number)
+	if runID == "" {
+		return dex.FlowInfo{}, false, nil
+	}
+	info, err := client.DescribeFlowRun(ctx, number, runID)
 	var notFound *dex.FlowNotFoundError
 	if errors.As(err, &notFound) {
 		return dex.FlowInfo{}, false, nil
@@ -498,7 +493,7 @@ func describeClaimedRun(ctx context.Context, client *dex.Client, number string, 
 	if err != nil {
 		return dex.FlowInfo{}, false, err
 	}
-	return info, info.RunID == runID, nil
+	return info, true, nil
 }
 
 var _ dex.Flow = (*OrderFulfillmentFlow)(nil)

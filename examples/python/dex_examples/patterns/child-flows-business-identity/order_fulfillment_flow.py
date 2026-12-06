@@ -394,22 +394,16 @@ async def reconcile_shipment(client: AsyncClient, number: str, run_id: str) -> S
     """Reads the claimed run of a shipment: its status first, then its outcome.
 
     Returns a "running" record while that run runs, and an "unavailable" record
-    when that run no longer exists or another run replaced it. Keeps an outcome
-    only when the run is still the claimed one after the read. Any other failure
-    raises, so the Step retries.
+    when that run cannot be found. Any other failure raises, so the Step retries.
     """
-    info, found = await describe_claimed_run(client, number, run_id)
-    if info is None or not found:
+    info = await describe_claimed_run(client, number, run_id)
+    if info is None:
         return ShipmentRecord(status=SHIPMENT_UNAVAILABLE)
     if info.status is FlowStatus.RUNNING:
         return ShipmentRecord(status=info.status.value)
     try:
-        values = await client.get_attributes(number, SHIPMENT_OUTCOME)
+        values = await client.get_attributes(number, SHIPMENT_OUTCOME, run_id=run_id)
     except FlowNotFoundError:
-        return ShipmentRecord(status=info.status.value)
-    # The Attribute read targets the latest run, so confirm it is still the claimed one.
-    _, still_claimed = await describe_claimed_run(client, number, run_id)
-    if not still_claimed:
         return ShipmentRecord(status=info.status.value)
     # An unset outcome Attribute leaves the outcome empty: the shipment ended without one.
     return ShipmentRecord(
@@ -419,18 +413,17 @@ async def reconcile_shipment(client: AsyncClient, number: str, run_id: str) -> S
 
 async def describe_claimed_run(
     client: AsyncClient, number: str, run_id: str
-) -> tuple[FlowInfo | None, bool]:
-    """Describes the latest run of a shipment.
+) -> FlowInfo | None:
+    """Describes a shipment run by its Run ID.
 
-    Returns None and False when the shipment does not exist, and the run's
-    info with False when its latest run is not ``run_id``. Any other failure
-    raises.
+    Returns None when the claimed run cannot be found. Any other failure raises.
     """
+    if not run_id:
+        return None
     try:
-        info = await client.describe_flow(number)
+        return await client.describe_flow(number, run_id=run_id)
     except FlowNotFoundError:
-        return None, False
-    return info, info.run_id == run_id
+        return None
 
 
 class OrderFulfillmentFlow(Flow[Order]):

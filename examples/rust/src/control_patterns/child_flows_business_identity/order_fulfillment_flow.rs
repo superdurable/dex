@@ -465,9 +465,7 @@ enum ShipmentReading {
 /// Reads the claimed run of a shipment: its status first, then its outcome.
 ///
 /// Returns `Running` while that run runs, and an "unavailable" record when that
-/// run no longer exists or another run replaced it. Keeps an outcome only when
-/// the run is still the claimed one after the read. Returns an error for any
-/// other failure so the Step retries.
+/// run cannot be found. Returns an error for any other failure so the Step retries.
 fn reconcile_shipment(
     client: &Client,
     number: &str,
@@ -487,29 +485,27 @@ fn reconcile_shipment(
         ..ShipmentRecord::default()
     };
     // An unset outcome Attribute leaves the outcome empty: the shipment ended without one.
-    let outcome = match client.get_attributes(number, (&*SHIPMENT_OUTCOME,)) {
+    record.outcome = match client.get_flow_run_attributes(number, run_id, (&*SHIPMENT_OUTCOME,)) {
         Ok((outcome,)) => outcome,
         Err(SdkError::FlowNotFound { .. }) => return Ok(ShipmentReading::Closed(record)),
         Err(error) => return Err(HandlerError::from_error(error)),
     };
-    // The Attribute read targets the latest run, so confirm it is still the claimed one.
-    if describe_claimed_run(client, number, run_id)?.is_some() {
-        record.outcome = outcome;
-    }
     Ok(ShipmentReading::Closed(record))
 }
 
-/// Describes the latest run of a shipment.
+/// Describes a shipment run by its Run ID.
 ///
-/// Returns `None` when the shipment does not exist or its latest run is not
-/// `run_id`, and an error for any other failure.
+/// Returns `None` when the claimed run cannot be found, and an error for any other failure.
 fn describe_claimed_run(
     client: &Client,
     number: &str,
     run_id: &str,
 ) -> HandlerResult<Option<FlowInfo>> {
-    match client.describe_flow(number) {
-        Ok(info) => Ok((info.run_id == run_id).then_some(info)),
+    if run_id.is_empty() {
+        return Ok(None);
+    }
+    match client.describe_flow_run(number, run_id) {
+        Ok(info) => Ok(Some(info)),
         Err(SdkError::FlowNotFound { .. }) => Ok(None),
         Err(error) => Err(HandlerError::from_error(error)),
     }
