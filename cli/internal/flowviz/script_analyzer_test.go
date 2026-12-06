@@ -1339,6 +1339,48 @@ func TestTypeScriptEveryHiddenDecisionIsBlocking(t *testing.T) {
 	}
 }
 
+func TestPythonEveryHiddenDecisionIsBlocking(t *testing.T) {
+	cases := map[string]struct {
+		execute       string
+		hiddenCount   int
+		hasRecognized bool
+	}{
+		"helper in one branch":   {"if step_input:\n            return force_complete()\n        return choose_decision()", 1, true},
+		"variable in one branch": {"decision = force_complete()\n        if step_input:\n            return force_complete()\n        return decision", 1, true},
+		"conditional arm":        {"return force_complete() if step_input else choose_decision()", 1, true},
+		"every return hidden":    {"if step_input:\n            return choose_decision()\n        return choose_decision()", 2, false},
+	}
+	for name, testCase := range cases {
+		t.Run(name, func(t *testing.T) {
+			sourcePath := scriptFixture(t, "python")
+			source, err := os.ReadFile(sourcePath)
+			require.NoError(t, err)
+			modified := strings.Replace(string(source), "return force_complete()", testCase.execute, 1)
+			modified += "\n\ndef choose_decision():\n    return force_complete()\n"
+			require.NoError(t, os.WriteFile(sourcePath, []byte(modified), 0o644))
+			graph, err := Analyze(context.Background(), sourcePath, AnalyzeOptions{SchemaVersion: SchemaVersionV2})
+			require.NoError(t, err)
+			require.False(t, graph.Valid)
+			hiddenCount := 0
+			for _, diagnostic := range graph.Diagnostics {
+				if diagnostic.Code == "hidden_dex_decision" {
+					require.Equal(t, "error", diagnostic.Severity)
+					require.Equal(t, "execute must directly return a Dex decision such as dex.go_to or dex.graceful_complete", diagnostic.Message)
+					hiddenCount++
+				}
+			}
+			require.Equal(t, testCase.hiddenCount, hiddenCount, "%+v", graph.Diagnostics)
+			hasRecognized := false
+			for _, node := range graph.Nodes {
+				if node.Kind == "decision" && node.ParentID == "step:FinishStep" && node.Decision.Type == "forceComplete" {
+					hasRecognized = true
+				}
+			}
+			require.Equal(t, testCase.hasRecognized, hasRecognized)
+		})
+	}
+}
+
 func TestTypeScriptAnalyzerResolvesCompilerFromSourceProject(t *testing.T) {
 	sourcePath := scriptFixture(t, "typescript")
 	root, err := filepath.Abs(filepath.Join("..", "..", ".."))

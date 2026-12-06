@@ -870,9 +870,14 @@ func (analyzer *goAnalyzer) analyzeDecisionHandler(ownerID string, method *ast.F
 	}
 	localMovements := analyzer.collectLocalMovements(method.Body)
 	outcomes := make([]goDecisionOutcome, 0)
+	hiddenDecisions := make([]ast.Expr, 0)
 	analyzer.walkStatements(method.Body.List, "", func(expression ast.Expr, condition string) bool {
 		decisionType := analyzer.decisionType(expression, phase == "rpc")
 		if decisionType == "" {
+			if phase != "rpc" && analyzer.isHiddenStepDecision(expression) {
+				hiddenDecisions = append(hiddenDecisions, expression)
+				return true
+			}
 			return false
 		}
 		outcomes = append(outcomes, goDecisionOutcome{
@@ -898,11 +903,13 @@ func (analyzer *goAnalyzer) analyzeDecisionHandler(ownerID string, method *ast.F
 			}
 		}
 	}
-	if len(outcomes) == 0 && analyzer.returnsStepDecisionCall(method) {
-		unknownID := fmt.Sprintf("unknown:%s:%d", ownerID, analyzer.fileSet.Position(method.Pos()).Line)
-		analyzer.graph.AddNode(Node{ID: unknownID, Kind: "unknown", Name: "Dynamic Dex decision", Span: analyzer.span(method)})
-		analyzer.graph.AddEdge(Edge{Kind: "transition", From: ownerID, To: unknownID, Label: "dynamic", Span: analyzer.span(method)})
-		analyzer.graph.AddDiagnostic("error", "hidden_dex_decision", fmt.Sprintf("%s hides its Dex decision in a helper", method.Name.Name), analyzer.span(method))
+	if len(outcomes) == 0 && len(hiddenDecisions) == 0 && analyzer.returnsStepDecisionCall(method) {
+		hiddenDecisions = append(hiddenDecisions, nil)
+	}
+	for _, hidden := range hiddenDecisions {
+		analyzer.addHiddenDecision(ownerID, method, hidden, phase)
+	}
+	if len(outcomes) == 0 {
 		return
 	}
 	if len(outcomes) > 1 {
@@ -947,6 +954,34 @@ func (analyzer *goAnalyzer) analyzeDecisionHandler(ownerID string, method *ast.F
 			}
 		}
 	}
+}
+
+// A nil returned expression reports the whole handler.
+func (analyzer *goAnalyzer) addHiddenDecision(ownerID string, method *ast.FuncDecl, returned ast.Expr, phase string) {
+	span := analyzer.span(method)
+	if returned != nil {
+		span = analyzer.span(returned)
+	}
+	unknownID := fmt.Sprintf("unknown:%s:%d:%d", ownerID, span.StartLine, span.StartColumn)
+	analyzer.graph.AddNode(Node{ID: unknownID, Kind: "unknown", Name: "Dynamic Dex decision", Span: span})
+	analyzer.graph.AddEdge(Edge{Kind: "transition", From: ownerID, To: unknownID, Label: "dynamic", Span: span})
+	message := "Execute must directly return a Dex decision such as dex.GoTo or dex.GracefulComplete"
+	if phase == "timeout" {
+		message = "HandleTimeout must directly return a Dex decision such as dex.GoTo or dex.ForceFail"
+		if returned != nil {
+			message += fmt.Sprintf(" (%s)", analyzer.expressionString(returned))
+		}
+	}
+	analyzer.graph.AddDiagnostic("error", "hidden_dex_decision", message, span)
+}
+
+// A non-nil StepDecision that is not a direct Dex decision call hides one.
+func (analyzer *goAnalyzer) isHiddenStepDecision(expression ast.Expr) bool {
+	typeAndValue, ok := analyzer.typeInfo.Types[expression]
+	if !ok || typeAndValue.Type == nil || typeAndValue.IsNil() {
+		return false
+	}
+	return strings.Contains(typeAndValue.Type.String(), "StepDecision")
 }
 
 func (analyzer *goAnalyzer) analyzeWaitFor(ownerID string, stepType string, method *ast.FuncDecl) {

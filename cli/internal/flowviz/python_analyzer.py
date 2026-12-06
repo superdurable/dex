@@ -1682,22 +1682,24 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
     def analyze_decisions(self, owner_id, method, rpc):
         locals_map = self.local_movements(method)
         outcomes = []
+        hidden_decisions = []
 
         def collect_decisions(expression, condition):
-            found = self.decision_outcomes(expression, condition, rpc, locals_map)
+            hidden_count = len(hidden_decisions)
+            found = self.decision_outcomes(expression, condition, rpc, locals_map, hidden_decisions)
             outcomes.extend(found)
-            return bool(found)
+            return bool(found) or len(hidden_decisions) > hidden_count
 
         self.walk_statements(method.body, "", collect_decisions)
         if any(outcome.get("condition") for outcome in outcomes) and len(outcomes) > 1:
             for outcome in outcomes:
                 if not outcome.get("condition"):
                     outcome["condition"] = "otherwise"
-        if not outcomes and self.has_hidden_decision(method):
-            node_id = f"unknown:{owner_id}:{method.lineno}"
-            self.add_node({"id": node_id, "kind": "unknown", "name": "Dynamic Dex decision", "span": self.span(method)})
-            self.add_edge("transition", owner_id, node_id, label="dynamic", span=self.span(method))
-            self.error("hidden_dex_decision", f"{method.name} hides its Dex decision in a helper", self.span(method))
+        if not outcomes and not hidden_decisions and self.has_hidden_decision(method):
+            hidden_decisions.append(method)
+        for hidden in hidden_decisions:
+            self.add_hidden_decision(owner_id, hidden)
+        if not outcomes:
             return
         if len(outcomes) > 1:
             self.add_node({
@@ -1735,6 +1737,19 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
                 if transition.get("movementOptions") is not None:
                     options, frame = self.resolved_value(transition["movementOptions"], self.current_frame)
                     self.analyze_step_options(target_id, options, frame)
+
+    def add_hidden_decision(self, owner_id, node):
+        source_span = self.span(node)
+        node_id = f"unknown:{owner_id}:{source_span['startLine']}:{source_span['startColumn']}"
+        self.add_node({"id": node_id, "kind": "unknown", "name": "Dynamic Dex decision", "span": source_span})
+        self.add_edge("transition", owner_id, node_id, label="dynamic", span=source_span)
+        if owner_id.startswith("timeout_handler:"):
+            message = "handle_timeout must directly return a Dex decision such as dex.go_to or dex.force_fail"
+            if isinstance(node, ast.expr):
+                message += f" ({self.unparse(node)})"
+        else:
+            message = "execute must directly return a Dex decision such as dex.go_to or dex.graceful_complete"
+        self.error("hidden_dex_decision", message, source_span)
 
     def analyze_wait(self, owner_id, step_name, method):
         outcomes = []
@@ -1795,15 +1810,18 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
                 has_raise = True
         return has_raise
 
-    def decision_outcomes(self, expression, condition, rpc, locals_map):
+    # RPCs may return plain output values, so only Step and timeout returns can hide a decision.
+    def decision_outcomes(self, expression, condition, rpc, locals_map, hidden_decisions):
         if isinstance(expression, ast.IfExp):
             branch = self.unparse(expression.test)
             return (
-                self.decision_outcomes(expression.body, self.combine(condition, branch), rpc, locals_map)
-                + self.decision_outcomes(expression.orelse, self.combine(condition, self.negate(branch)), rpc, locals_map)
+                self.decision_outcomes(expression.body, self.combine(condition, branch), rpc, locals_map, hidden_decisions)
+                + self.decision_outcomes(expression.orelse, self.combine(condition, self.negate(branch)), rpc, locals_map, hidden_decisions)
             )
         decision_type = self.decision_type(expression, rpc)
         if not decision_type:
+            if not rpc:
+                hidden_decisions.append(expression)
             return []
         return [{
             "decisionType": decision_type,

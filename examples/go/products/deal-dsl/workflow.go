@@ -333,7 +333,19 @@ func (step preConditionStep) Execute(
 			actionStepInput{StateName: state.Name, Phase: preActionPhase},
 		), nil
 	}
-	return step.flow.gotoState(ctx, state)
+	if err := CurrentState.Set(ctx, state.Name); err != nil {
+		return nil, err
+	}
+	if len(state.PostActions) > 0 {
+		return dex.GoTo(
+			executeAction{flow: step.flow},
+			actionStepInput{StateName: state.Name, Phase: postActionPhase},
+		), nil
+	}
+	return dex.GoTo(
+		postConditionStep{flow: step.flow},
+		stateStepInput{StateName: state.Name},
+	), nil
 }
 
 type executeAction struct {
@@ -412,7 +424,15 @@ func (step executeAction) Execute(
 		return nil, err
 	}
 	if input.Phase == preActionPhase {
-		return step.flow.gotoState(ctx, state)
+		if err := CurrentState.Set(ctx, state.Name); err != nil {
+			return nil, err
+		}
+		if len(state.PostActions) > 0 {
+			return dex.GoTo(
+				executeAction{flow: step.flow},
+				actionStepInput{StateName: state.Name, Phase: postActionPhase},
+			), nil
+		}
 	}
 	return dex.GoTo(
 		postConditionStep{flow: step.flow},
@@ -483,28 +503,6 @@ func (step postConditionStep) Execute(
 	return dex.GoTo(
 		preConditionStep{flow: step.flow},
 		stateStepInput{StateName: nextState},
-	), nil
-}
-
-func (flow *DealDSLFlow) gotoState(
-	ctx dex.Context,
-	state StateDefinition,
-) (*dex.StepDecision, error) {
-	if err := CurrentState.Set(ctx, state.Name); err != nil {
-		return nil, err
-	}
-	if err := CurrentActionIndexToExecute.Set(ctx, 0); err != nil {
-		return nil, err
-	}
-	if len(state.PostActions) > 0 {
-		return dex.GoTo(
-			executeAction{flow: flow},
-			actionStepInput{StateName: state.Name, Phase: postActionPhase},
-		), nil
-	}
-	return dex.GoTo(
-		postConditionStep{flow: flow},
-		stateStepInput{StateName: state.Name},
 	), nil
 }
 
