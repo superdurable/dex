@@ -231,7 +231,7 @@ func (encryption *payloadEncryption) encryptValues(
 			return nil, fmt.Errorf("PayloadCodec.Encode returned an envelope without a cipher")
 		}
 		if err := validatePayloadEnvelopeHeader(envelope); err != nil {
-			return nil, fmt.Errorf("PayloadCodec.Encode returned an invalid envelope: %w", dropPayloadKeyID(err))
+			return nil, fmt.Errorf("PayloadCodec.Encode returned an invalid envelope: %w", omitSummaryKeyID(err))
 		}
 		payload, err := proto.Marshal(envelope)
 		if err != nil {
@@ -469,13 +469,13 @@ func validatePayloadEnvelopeHeader(envelope *dexpb.PayloadEnvelope) error {
 	return nil
 }
 
-// dropPayloadKeyID removes a key ID that came from a rejected Encode envelope, which the codec chose.
-func dropPayloadKeyID(err error) error {
+// omitSummaryKeyID keeps a codec-chosen key ID of a rejected Encode envelope out of plaintext summaries.
+func omitSummaryKeyID(err error) error {
 	decodeErr, ok := err.(*PayloadDecodeError)
-	if !ok || decodeErr == nil {
-		return err
+	if ok && decodeErr != nil && decodeErr.sdkSnapshot != nil {
+		decodeErr.sdkSnapshot = &payloadDecodeErrorSnapshot{category: decodeErr.sdkSnapshot.category}
 	}
-	return newSDKPayloadDecodeError(decodeErr.Category, "", decodeErr.reason, decodeErr.cause)
+	return err
 }
 
 func validatePayloadKeyID(keyID string) error {

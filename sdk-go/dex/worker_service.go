@@ -71,7 +71,7 @@ func (service *workerService) prepareRequestValues(
 ) error {
 	setFlowTypeOfValuePointers(valuePointers, flowType)
 	if err := service.hydrator.HydrateValuesInPlace(ctx, valuePointers); err != nil {
-		return markSDKGeneratedWorkerError(withholdExternalHydrationText(service.logger, metadata.GetFlowId(), err))
+		return workerHydrationFailure(service.logger, metadata.GetFlowId(), err)
 	}
 	if err := service.payloadEncryption.decryptFlowValues(ctx, valuePointers); err != nil {
 		return service.payloadWorkerFailure(codes.InvalidArgument, "decrypt", metadata.GetFlowId(), err)

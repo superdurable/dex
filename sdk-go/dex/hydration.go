@@ -12,7 +12,6 @@ package dex
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -202,7 +201,7 @@ func (hydrator *valueHydratorImpl) hydrateBlobValues(
 		if len(omissionError.Error()) > maxWorkerErrorDetailBytes {
 			hydrator.logger.Error("LoadBlobs omitted blobs", "error", omissionError)
 		}
-		return newWorkerFailure(codes.Internal, omissionError)
+		return &workerFailure{code: codes.Internal, cause: omissionError, isSDKHydrationDiagnostic: true}
 	}
 	for _, miss := range misses {
 		concrete := values[miss.blobID.value]
@@ -258,7 +257,10 @@ func (hydrator *valueHydratorImpl) loadBlobValues(
 		return nil, ctxErr
 	}
 	if !isGrpcMessageSizeError(err) {
-		return nil, newWorkerFailure(codes.Internal, &loadBlobsRPCError{cause: err})
+		return nil, newWorkerFailure(
+			codes.Internal,
+			fmt.Errorf("dex: LoadBlobs: %w", err),
+		)
 	}
 	if len(misses) == 1 {
 		return nil, newWorkerFailure(codes.Internal, &BlobMessageTooLargeError{
@@ -282,39 +284,28 @@ func (hydrator *valueHydratorImpl) loadBlobValues(
 	return merged, nil
 }
 
-// loadBlobsRPCError keeps gRPC error text, which may hold credential text, for Clients only.
-type loadBlobsRPCError struct {
-	cause error
-}
-
-func (rpcError *loadBlobsRPCError) Error() string {
-	return "dex: LoadBlobs: " + rpcError.cause.Error()
-}
-
-func (rpcError *loadBlobsRPCError) Unwrap() error {
-	return rpcError.cause
-}
-
-// withholdExternalHydrationText swaps embedded gRPC error text for fixed text and logs the original.
-func withholdExternalHydrationText(logger Logger, flowID string, err error) error {
-	var rpcErr *loadBlobsRPCError
-	if errors.As(err, &rpcErr) && rpcErr != nil {
-		logger.Warn("LoadBlobs failed", "flowID", flowID, "error", err)
-		return newWorkerFailure(codes.Internal, fmt.Errorf(
-			"dex: LoadBlobs failed with gRPC status %s; the Worker log has the error text",
-			status.Code(rpcErr.cause),
-		))
+// workerHydrationFailure keeps only SDK-written diagnostics plaintext; other hydration errors follow error-text encryption.
+func workerHydrationFailure(logger Logger, flowID string, err error) error {
+	failure, ok := err.(*workerFailure)
+	if !ok || failure == nil {
+		return err
 	}
-	var tooLarge *BlobMessageTooLargeError
-	if errors.As(err, &tooLarge) && tooLarge != nil {
-		logger.Warn("LoadBlobs blob exceeds the gRPC message size limit", "flowID", flowID, "error", err)
-		return newWorkerFailure(codes.Internal, fmt.Errorf(
+	if failure.isSDKHydrationDiagnostic {
+		return markSDKGeneratedWorkerError(err)
+	}
+	tooLarge, ok := failure.cause.(*BlobMessageTooLargeError)
+	if !ok || tooLarge == nil {
+		return err
+	}
+	logger.Warn("LoadBlobs blob exceeds the gRPC message size limit", "flowID", flowID, "error", err)
+	return &sdkGeneratedWorkerError{
+		cause: newWorkerFailure(failure.code, fmt.Errorf(
 			"dex: blob %q of Flow ID %q exceeds the gRPC message size limit (gRPC status %s); "+
 				"raise GrpcMaxMessageBytes or the Dex server's api.grpcMaxMessageBytes",
 			tooLarge.BlobID, tooLarge.FlowID, status.Code(tooLarge.Err),
-		))
+		)),
+		errorType: fmt.Sprintf("%T", tooLarge),
 	}
-	return err
 }
 
 func (hydrator *valueHydratorImpl) loadCached(

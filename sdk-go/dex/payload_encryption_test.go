@@ -1004,7 +1004,21 @@ func TestPayloadEncryptionOmitsKeyIDOfRejectedEncodeEnvelope(t *testing.T) {
 	encryptErr := slots.seal(context.Background(), encryption)
 	require.Error(t, encryptErr)
 	require.Equal(t, string(PayloadErrorLimitExceeded), payloadFailureSummary(encryptErr, "encrypt_failed"))
-	require.NotContains(t, encryptErr.Error(), payloadProviderSentinel)
+	require.Contains(t, encryptErr.Error(), payloadProviderSentinel, "the Client error keeps the envelope key ID")
+	var decodeErr *PayloadDecodeError
+	require.ErrorAs(t, encryptErr, &decodeErr)
+	require.Equal(t, payloadProviderSentinel, decodeErr.KeyID)
+
+	registry, err := NewRegistry([]Flow{payloadEncryptionTestFlow{}})
+	require.NoError(t, err)
+	flow, _ := registry.lookupFlow("payloadEncryptionTestFlow")
+	service := newWorkerService(registry, concreteValueHydrator{}, &capturingPayloadLogger{}, &negotiatedServerProtocol{}, encryption)
+	sealErr := service.sealStepResult(context.Background(), flow, workerStepContext(), workerStepResultFields{
+		recordedEvents: []*dexpb.KV{{Key: "event", Value: stringValue("secret")}},
+	})
+	require.Error(t, sealErr)
+	frame := workerFrameForError(t, &capturingPayloadLogger{}, encryption, sealErr)
+	require.Equal(t, "dex: the Worker could not encrypt payloads: limit_exceeded", frame.GetDetail())
 }
 
 func TestPayloadEncryptionPassesPlaintextLimitToCustomCodecs(t *testing.T) {

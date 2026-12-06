@@ -37,6 +37,8 @@ var (
 type workerFailure struct {
 	code  codes.Code
 	cause error
+	// isSDKHydrationDiagnostic marks SDK-written hydration text that the Server matches in plaintext.
+	isSDKHydrationDiagnostic bool
 }
 
 func newWorkerFailure(code codes.Code, cause error) error {
@@ -94,6 +96,8 @@ func finishWorkerCall(logger Logger, recovered any, err error) error {
 // errors, whose detail stays plaintext. The server matches hydration error text.
 type sdkGeneratedWorkerError struct {
 	cause error
+	// errorType, when set, keeps the original error type after the SDK rewrote the detail.
+	errorType string
 }
 
 func markSDKGeneratedWorkerError(err error) error {
@@ -162,6 +166,9 @@ func workerTaskPayloadContext(task *dexpb.PollWorkerTask) PayloadContext {
 
 func workerErrorType(reported error) string {
 	if generated, ok := reported.(*sdkGeneratedWorkerError); ok && generated != nil {
+		if generated.errorType != "" {
+			return generated.errorType
+		}
 		reported = generated.cause
 	}
 	var failure *workerFailure
