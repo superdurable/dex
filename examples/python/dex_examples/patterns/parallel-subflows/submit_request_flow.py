@@ -12,11 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from dataclasses import replace
+from datetime import timedelta
 from typing import Callable
 
 from dex import (
     AsyncClient,
     AsyncContext,
+    Context,
     Flow,
     FlowNotActiveOrNotFoundError,
     IdReusePolicy,
@@ -24,6 +27,9 @@ from dex import (
     Step,
     StepDecision,
     StepList,
+    Timer,
+    Wait,
+    go_to,
     graceful_complete,
 )
 
@@ -37,8 +43,12 @@ from dex_examples.patterns.parallel_subflows.models import (
 )
 
 
+ADMISSION_INTERVAL = timedelta(seconds=30)
+ADMISSION_TIMER_ID = "parent-capacity"
+
+
 # dex:group group-id:submit group-label:"Submit"
-# dex:explanation text:"Pick a parent Flow by partition and queue the request on it."
+# dex:explanation text:"Submit to the chosen parent Flow and wait for a Timer before trying again if its buffer is full."
 class SubmitStep(Step[SubmitRequestInput]):
     def __init__(
         self,
@@ -47,6 +57,13 @@ class SubmitStep(Step[SubmitRequestInput]):
     ) -> None:
         self.client_provider = client_provider
         self.parent_flow = parent_flow
+
+    def wait_for(self, context: Context, input: SubmitRequestInput) -> Wait:
+        if not input.wait_for_capacity:
+            return Wait.skip_immediately()
+        return Wait.until(
+            Timer.by_duration(ADMISSION_INTERVAL, condition_id=ADMISSION_TIMER_ID)
+        )
 
     async def execute(  # type: ignore[override]
         self, context: AsyncContext, input: SubmitRequestInput
@@ -58,7 +75,7 @@ class SubmitStep(Step[SubmitRequestInput]):
             self.client_provider(), self.parent_flow, parent_id, input.request
         )
         if not accepted:
-            raise RuntimeError(f"parent {parent_id} rejected the request")
+            return go_to(SubmitStep, replace(input, wait_for_capacity=True))
         return graceful_complete(parent_id)
 
 

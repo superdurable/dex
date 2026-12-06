@@ -72,7 +72,6 @@ def create_parallel_subflows_blueprint(app_state: ExampleApp) -> Blueprint:
             app_state.submit_subflow_request,
             required_query("workflowId"),
             SubmitRequestInput("one", ["parallel-parent-0", "parallel-parent-1"]),
-            start_options(),
         )
 
     return blueprint

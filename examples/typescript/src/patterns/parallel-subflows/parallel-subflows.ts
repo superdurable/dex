@@ -25,6 +25,7 @@ import {
   StepList,
   StepMovement,
   SubFlow,
+  Timer,
   Wait,
   booleanCodec,
   doubleCodec,
@@ -53,6 +54,7 @@ import { isFlowMissingOrInactive } from "../../service-errors.js";
 
 const DEFAULT_CONCURRENCY = 10;
 const MAX_BUFFERED_REQUESTS = 100;
+const ADMISSION_INTERVAL_MS = 30_000;
 
 export interface ParentInput {
   readonly requests: readonly string[];
@@ -62,6 +64,7 @@ export interface ParentInput {
 export interface SubmitRequestInput {
   readonly request: string;
   readonly parentIds: readonly string[];
+  readonly waitForCapacity?: boolean;
 }
 
 const parentInputCodec: Codec<ParentInput> = jsonCodec<ParentInput>({
@@ -479,12 +482,17 @@ class SubmitStep implements Step<SubmitRequestInput> {
     return "SubmitStep";
   }
 
+  public waitFor(_context: Context, input: SubmitRequestInput): Wait {
+    if (!input.waitForCapacity) return Wait.skipImmediately();
+    return Wait.until(Timer.byDuration(ADMISSION_INTERVAL_MS));
+  }
+
   public async execute(_context: Context, input: SubmitRequestInput): Promise<StepDecision> {
     if (input.parentIds.length === 0) throw new Error("parent Flow IDs are required");
     const parentId = input.parentIds[partition(input.request, input.parentIds.length)];
     if (parentId === undefined) throw new Error("parent Flow ID is missing");
     const accepted = await enqueueRequest(getClient(), this.parentFlow, parentId, input.request);
-    if (!accepted) throw new Error(`parent ${parentId} rejected the request`);
+    if (!accepted) return goTo(SubmitStep, { ...input, waitForCapacity: true });
     return gracefulComplete(parentId);
   }
 }

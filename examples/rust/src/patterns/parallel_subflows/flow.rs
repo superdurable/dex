@@ -20,12 +20,13 @@ use dex_sdk::{
     Attribute, AttributeMap, Channel, Client, Context, Flow, FlowStatus, HandlerError,
     HandlerResult, IdReusePolicy, PersistenceSchema, Rpc, RpcList, RpcResult, SdkError,
     StartFlowOptions, Step, StepDecision, StepList, StepMovement, StepOptions, StopFlowOptions,
-    SubFlow, Wait,
+    SubFlow, Timer, Wait,
 };
 use serde::{Deserialize, Serialize};
 
 const DEFAULT_CONCURRENCY: usize = 10;
 const MAX_BUFFERED_REQUESTS: usize = 100;
+const ADMISSION_INTERVAL: Duration = Duration::from_secs(30);
 
 static REQUEST_CHANNEL: LazyLock<Channel<String>> =
     LazyLock::new(|| Channel::new("RequestChannel"));
@@ -54,6 +55,8 @@ pub struct ParentInput {
 pub struct SubmitRequestInput {
     pub request: String,
     pub parent_ids: Vec<String>,
+    #[serde(default)]
+    pub wait_for_capacity: bool,
 }
 
 #[derive(Default)]
@@ -576,7 +579,18 @@ struct SubmitStep {
 impl Step for SubmitStep {
     type Input = SubmitRequestInput;
 
-    fn execute(&self, _context: &mut Context, input: Self::Input) -> HandlerResult<StepDecision> {
+    fn wait_for(&self, _context: &mut Context, input: Self::Input) -> HandlerResult<Wait> {
+        if !input.wait_for_capacity {
+            return Ok(Wait::skip_immediately());
+        }
+        Ok(Wait::until(Timer::by_duration(ADMISSION_INTERVAL)))
+    }
+
+    fn execute(
+        &self,
+        _context: &mut Context,
+        mut input: Self::Input,
+    ) -> HandlerResult<StepDecision> {
         if input.parent_ids.is_empty() {
             return Err(HandlerError::new(
                 "ParallelSubFlows",
@@ -587,24 +601,22 @@ impl Step for SubmitStep {
         let client = self.client.as_ref().ok_or_else(|| {
             HandlerError::new("ParallelSubFlows", "Dex client is not initialized")
         })?;
-        let accepted = enqueue_request(client, parent_id, input.request)?;
+        let accepted = enqueue_request(client, parent_id, &input.request)?;
         if !accepted {
-            return Err(HandlerError::new(
-                "ParallelSubFlows",
-                format!("parent {parent_id} rejected the request"),
-            ));
+            input.wait_for_capacity = true;
+            return Ok(StepDecision::go_to(self, input));
         }
         Ok(StepDecision::graceful_complete(parent_id.clone()))
     }
 }
 
-fn enqueue_request(client: &Client, parent_id: &str, request: String) -> HandlerResult<bool> {
-    match client.invoke_rpc(parent_id, SEND_SHORT_LIVE_REQUEST, request.clone()) {
+fn enqueue_request(client: &Client, parent_id: &str, request: &str) -> HandlerResult<bool> {
+    match client.invoke_rpc(parent_id, SEND_SHORT_LIVE_REQUEST, request.to_owned()) {
         Ok(accepted) => Ok(accepted),
         Err(SdkError::FlowNotFound { .. } | SdkError::FlowNotActiveOrNotFound { .. }) => {
             let parent = AdvancedShortLiveParentFlow::default();
             let input = ParentInput {
-                requests: vec![request.clone()],
+                requests: vec![request.to_owned()],
                 concurrency: DEFAULT_CONCURRENCY,
             };
             let options = StartFlowOptions::new().id_reuse_policy(IdReusePolicy::AllowIfNotRunning);

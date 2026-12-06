@@ -31,8 +31,9 @@ type ParentInput struct {
 }
 
 type SubmitRequestInput struct {
-	Request   string   `json:"request"`
-	ParentIDs []string `json:"parentIds"`
+	Request         string   `json:"request"`
+	ParentIDs       []string `json:"parentIds"`
+	WaitForCapacity bool     `json:"waitForCapacity,omitempty"`
 }
 
 func concurrency(configured int) int {

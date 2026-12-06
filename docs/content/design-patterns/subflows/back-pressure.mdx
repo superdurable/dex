@@ -7,15 +7,17 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 # Advanced: Back Pressure for High Availability
 
-When a parent may reject requests because it is overloaded, submit each request through a short `SubmitRequestFlow`.
+When a parent may reject requests because it is overloaded, submit each request through a dedicated **SubmitRequestFlow**.
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
 ## How it works
 
-The client starts `SubmitRequestFlow` instead of retrying an RPC in memory. `SubmitStep` picks a parent for the request and calls its `SendRequest` RPC. It completes only after the parent accepts the request. `SendRequest` returns false when the parent's request buffer is full. Then the Step fails, and the Step retry policy tries again after a backoff. Each retry sends a new RPC request ID, the SDK default, so the parent decides admission again. A lost response can then admit the same request twice, so have the parent deduplicate accepted requests by a stable business request ID; the example parent does not. The same retry handles a race to start the parent; see [Multiple parents with partitioning](/design-patterns/subflows/multiple-parents-with-partitioning). Dex keeps retrying even if the submitting process or the Worker restarts.
+**SubmitStep** picks a parent and calls its **SendRequest** RPC immediately. On acceptance, the submit Flow completes with the parent Flow ID. When the buffer is full, **SendRequest** returns **false** and **GoTo** starts a new execution of **SubmitStep**. That execution waits on a 30-second Timer in **WaitFor** before sending the same request again. Dex preserves the wait if the submitting process or Worker restarts.
 
-Parent Flows stay bounded because they reject requests they cannot take. Each submission retries on its own until a parent accepts it or the Step retry policy runs out. Then the submit Flow fails. The retry limits are in [StepOptions defaults](/reference/python/step-options#defaults).
+Each round uses a fresh RPC request ID so the parent checks capacity again. If a response is lost after acceptance, a later round can admit the same request again. Use a stable business request ID to deduplicate accepted requests in the parent. The example leaves deduplication to the application.
+
+A full buffer uses no Step retry budget. The Step retry policy still handles errors, including a race to [start the parent](/design-patterns/subflows/multiple-parents-with-partitioning). Set a submit Flow timeout when the application needs to stop waiting after a deadline. See [StepOptions defaults](/reference/python/step-options#defaults) for the error retry limits.
 
 ## Core implementation
 
@@ -30,6 +32,10 @@ Parent Flows stay bounded because they reject requests they cannot take. Each su
 <SdkSnippet lang="python">
 
 ```python
+ADMISSION_INTERVAL = timedelta(seconds=30)
+ADMISSION_TIMER_ID = "parent-capacity"
+
+
 class SubmitStep(Step[SubmitRequestInput]):
     def __init__(
         self,
@@ -38,6 +44,13 @@ class SubmitStep(Step[SubmitRequestInput]):
     ) -> None:
         self.client_provider = client_provider
         self.parent_flow = parent_flow
+
+    def wait_for(self, context: Context, input: SubmitRequestInput) -> Wait:
+        if not input.wait_for_capacity:
+            return Wait.skip_immediately()
+        return Wait.until(
+            Timer.by_duration(ADMISSION_INTERVAL, condition_id=ADMISSION_TIMER_ID)
+        )
 
     async def execute(  # type: ignore[override]
         self, context: AsyncContext, input: SubmitRequestInput
@@ -49,7 +62,7 @@ class SubmitStep(Step[SubmitRequestInput]):
             self.client_provider(), self.parent_flow, parent_id, input.request
         )
         if not accepted:
-            raise RuntimeError(f"parent {parent_id} rejected the request")
+            return go_to(SubmitStep, replace(input, wait_for_capacity=True))
         return graceful_complete(parent_id)
 
 
@@ -87,6 +100,8 @@ class SubmitRequestFlow(Flow[SubmitRequestInput]):
 <SdkSnippet lang="go">
 
 ```go
+const admissionInterval = 30 * time.Second
+
 type SubmitRequestFlow struct {
 	dex.FlowDefaults
 	getClient  func() *dex.Client
@@ -111,12 +126,19 @@ func (*SubmitRequestFlow) GetPersistenceSchema() dex.PersistenceSchema {
 }
 
 type submitStep struct {
-	dex.StepDefaultsNoWaitFor[SubmitRequestInput]
+	dex.StepDefaults
 	getClient  func() *dex.Client
 	parentFlow *AdvancedShortLiveParentFlow
 }
 
 func (submitStep) GetStepType() string { return "Submit" }
+
+func (submitStep) WaitFor(_ dex.Context, input SubmitRequestInput) (*dex.Wait, error) {
+	if !input.WaitForCapacity {
+		return dex.SkipWaitImmediately(), nil
+	}
+	return dex.Until(dex.Timer(admissionInterval)), nil
+}
 
 func (step submitStep) Execute(_ dex.Context, input SubmitRequestInput) (*dex.StepDecision, error) {
 	if len(input.ParentIDs) == 0 {
@@ -134,7 +156,8 @@ func (step submitStep) Execute(_ dex.Context, input SubmitRequestInput) (*dex.St
 		return nil, err
 	}
 	if !accepted {
-		return nil, fmt.Errorf("parent %s rejected the request", parentID)
+		input.WaitForCapacity = true
+		return dex.GoTo(submitStep{}, input), nil
 	}
 	return dex.GracefulComplete(parentID), nil
 }
@@ -170,6 +193,7 @@ func enqueueRequest(
 ```java
 @Component
 public final class SubmitRequestFlow implements Flow<SubmitRequestInput> {
+    private static final Duration ADMISSION_INTERVAL = Duration.ofSeconds(30);
     private final SubmitStep submitStep;
 
     public SubmitRequestFlow(
@@ -200,13 +224,22 @@ public final class SubmitRequestFlow implements Flow<SubmitRequestInput> {
         }
 
         @Override
+        public Wait waitFor(final Context context, final SubmitRequestInput input) {
+            if (!input.waitForCapacity) {
+                return Wait.skipImmediately();
+            }
+            return Wait.until(Timer.byDuration(ADMISSION_INTERVAL));
+        }
+
+        @Override
         public StepDecision execute(final Context context, final SubmitRequestInput input) {
             if (input.parentIds.length == 0) {
                 throw new IllegalArgumentException("at least one parent Flow ID is required");
             }
             final String parentId = input.parentIds[partition(input.request, input.parentIds.length)];
             if (!enqueueRequest(parentId, input.request)) {
-                throw new IllegalStateException("parent " + parentId + " rejected the request");
+                return StepDecision.goTo(
+                        SubmitStep.class, new SubmitRequestInput(input.request, input.parentIds, true));
             }
             return StepDecision.gracefulComplete(parentId);
         }
@@ -230,6 +263,15 @@ public final class SubmitRequestFlow implements Flow<SubmitRequestInput> {
                 return true;
             }
         }
+
+        private static int partition(final String request, final int partitions) {
+            int hash = 0x811c9dc5;
+            for (final byte value : request.getBytes(StandardCharsets.UTF_8)) {
+                hash ^= Byte.toUnsignedInt(value);
+                hash *= 0x01000193;
+            }
+            return Integer.remainderUnsigned(hash, partitions);
+        }
     }
 }
 ```
@@ -238,6 +280,8 @@ public final class SubmitRequestFlow implements Flow<SubmitRequestInput> {
 <SdkSnippet lang="typescript">
 
 ```typescript
+const ADMISSION_INTERVAL_MS = 30_000;
+
 class SubmitStep implements Step<SubmitRequestInput> {
   public readonly inputCodec = submitRequestInputCodec;
 
@@ -247,12 +291,17 @@ class SubmitStep implements Step<SubmitRequestInput> {
     return "SubmitStep";
   }
 
+  public waitFor(_context: Context, input: SubmitRequestInput): Wait {
+    if (!input.waitForCapacity) return Wait.skipImmediately();
+    return Wait.until(Timer.byDuration(ADMISSION_INTERVAL_MS));
+  }
+
   public async execute(_context: Context, input: SubmitRequestInput): Promise<StepDecision> {
     if (input.parentIds.length === 0) throw new Error("parent Flow IDs are required");
     const parentId = input.parentIds[partition(input.request, input.parentIds.length)];
     if (parentId === undefined) throw new Error("parent Flow ID is missing");
     const accepted = await enqueueRequest(getClient(), this.parentFlow, parentId, input.request);
-    if (!accepted) throw new Error(`parent ${parentId} rejected the request`);
+    if (!accepted) return goTo(SubmitStep, { ...input, waitForCapacity: true });
     return gracefulComplete(parentId);
   }
 }
@@ -302,6 +351,8 @@ export class SubmitRequestFlow implements Flow<SubmitRequestInput> {
 <SdkSnippet lang="rust">
 
 ```rust
+const ADMISSION_INTERVAL: Duration = Duration::from_secs(30);
+
 #[derive(Default)]
 pub struct SubmitRequestFlow {
     submit: SubmitStep,
@@ -333,7 +384,18 @@ struct SubmitStep {
 impl Step for SubmitStep {
     type Input = SubmitRequestInput;
 
-    fn execute(&self, _context: &mut Context, input: Self::Input) -> HandlerResult<StepDecision> {
+    fn wait_for(&self, _context: &mut Context, input: Self::Input) -> HandlerResult<Wait> {
+        if !input.wait_for_capacity {
+            return Ok(Wait::skip_immediately());
+        }
+        Ok(Wait::until(Timer::by_duration(ADMISSION_INTERVAL)))
+    }
+
+    fn execute(
+        &self,
+        _context: &mut Context,
+        mut input: Self::Input,
+    ) -> HandlerResult<StepDecision> {
         if input.parent_ids.is_empty() {
             return Err(HandlerError::new(
                 "ParallelSubFlows",
@@ -344,24 +406,22 @@ impl Step for SubmitStep {
         let client = self.client.as_ref().ok_or_else(|| {
             HandlerError::new("ParallelSubFlows", "Dex client is not initialized")
         })?;
-        let accepted = enqueue_request(client, parent_id, input.request)?;
+        let accepted = enqueue_request(client, parent_id, &input.request)?;
         if !accepted {
-            return Err(HandlerError::new(
-                "ParallelSubFlows",
-                format!("parent {parent_id} rejected the request"),
-            ));
+            input.wait_for_capacity = true;
+            return Ok(StepDecision::go_to(self, input));
         }
         Ok(StepDecision::graceful_complete(parent_id.clone()))
     }
 }
 
-fn enqueue_request(client: &Client, parent_id: &str, request: String) -> HandlerResult<bool> {
-    match client.invoke_rpc(parent_id, SEND_SHORT_LIVE_REQUEST, request.clone()) {
+fn enqueue_request(client: &Client, parent_id: &str, request: &str) -> HandlerResult<bool> {
+    match client.invoke_rpc(parent_id, SEND_SHORT_LIVE_REQUEST, request.to_owned()) {
         Ok(accepted) => Ok(accepted),
         Err(SdkError::FlowNotFound { .. } | SdkError::FlowNotActiveOrNotFound { .. }) => {
             let parent = AdvancedShortLiveParentFlow::default();
             let input = ParentInput {
-                requests: vec![request.clone()],
+                requests: vec![request.to_owned()],
                 concurrency: DEFAULT_CONCURRENCY,
             };
             let options = StartFlowOptions::new().id_reuse_policy(IdReusePolicy::AllowIfNotRunning);

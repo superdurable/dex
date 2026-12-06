@@ -59,37 +59,36 @@ func RegisterRoutes(
 }
 
 func (controller *controller) startBasic(request *gin.Context) {
-	controller.start(request, controller.basic, []string{"one", "two", "three", "four"})
+	controller.start(request, controller.basic, []string{"one", "two", "three", "four"}, time.Hour)
 }
 
 func (controller *controller) startWaitForHalf(request *gin.Context) {
-	controller.start(request, controller.waitHalf, []string{"one", "two", "three", "four"})
+	controller.start(request, controller.waitHalf, []string{"one", "two", "three", "four"}, time.Hour)
 }
 
 func (controller *controller) startLongLive(request *gin.Context) {
 	controller.start(request, controller.longLive, ParentInput{
 		Requests: []string{"one", "two", "three"}, Concurrency: 3,
-	})
+	}, time.Hour)
 }
 
 func (controller *controller) startShortLive(request *gin.Context) {
 	controller.start(request, controller.shortLive, ParentInput{
 		Requests: []string{"one", "two", "three"}, Concurrency: 3,
-	})
+	}, time.Hour)
 }
 
 func (controller *controller) startSubmit(request *gin.Context) {
 	controller.start(request, controller.submit, SubmitRequestInput{
 		Request: "one", ParentIDs: []string{"parallel-parent-0", "parallel-parent-1"},
-	})
+	}, 0)
 }
 
-func (controller *controller) start(request *gin.Context, flow dex.Flow, input any) {
+func (controller *controller) start(request *gin.Context, flow dex.Flow, input any, timeout time.Duration) {
 	flowID, found := httputil.RequiredQuery(request, "workflowId")
 	if !found {
 		return
 	}
-	timeout := time.Hour
 	runID, err := controller.client.StartFlow(
 		request.Request.Context(), flow, flowID, input, dex.StartFlowOptions{Timeout: &timeout},
 	)

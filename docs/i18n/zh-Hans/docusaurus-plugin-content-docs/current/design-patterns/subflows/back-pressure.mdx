@@ -7,15 +7,17 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 
 # 高级：高可用背压
 
-当父 Flow 可能因过载而拒绝请求时，通过一个短生命周期的 `SubmitRequestFlow` 提交每个请求。
+当父 Flow 可能因过载而拒绝请求时，用专门的 **SubmitRequestFlow** 提交每个请求。
 
 <DocsFlowDefinitionGraph graph={flowDefinition} />
 
 ## 工作方式 {#how-it-works}
 
-客户端启动 `SubmitRequestFlow`，而不是在内存中重试 RPC。`SubmitStep` 为请求选出一个父 Flow，并调用它的 `SendRequest` RPC。只有父 Flow 接受请求后，这个 Step 才完成。父 Flow 的请求缓冲区满时，`SendRequest` 返回 false。这时 Step 失败，Step 重试策略会在退避后再次尝试。每次重试都发送新的 RPC request ID（SDK 的默认行为），所以父 Flow 会重新判断是否接受。响应丢失时，同一个请求可能被接受两次，所以父 Flow 要按稳定的业务请求 ID 对已接受的请求去重；示例中的父 Flow 没有这样做。启动父 Flow 时的竞争也由同一套重试处理，见[多父 Flow 分区](/design-patterns/subflows/multiple-parents-with-partitioning)。即使提交进程或 Worker 重启，Dex 也会继续重试。
+**SubmitStep** 选出一个父 Flow，立即调用它的 **SendRequest** RPC。父 Flow 接受请求后，提交 Flow 完成并返回父 Flow ID。缓冲区满时，**SendRequest** 返回 **false**，**GoTo** 随后启动一次新的 **SubmitStep** 执行。这次执行会在 **WaitFor** 中等待 30 秒的 Timer，然后再次发送同一个请求。即使提交进程或 Worker 重启，Dex 也会保留这次等待。
 
-父 Flow 会拒绝处理不了的请求，所以负载保持有界。每个提交请求各自重试，直到有父 Flow 接受，或者 Step 重试策略用完。重试策略用完时，提交 Flow 失败。重试上限见 [StepOptions 默认值](/reference/python/step-options#defaults)。
+每轮都使用新的 RPC 请求 ID，让父 Flow 重新检查容量。如果父 Flow 接受请求后响应丢失，后续轮次可能再次接收同一个请求。请用稳定的业务请求 ID 在父 Flow 中对已接受的请求去重。示例将去重交给应用实现。
+
+缓冲区满时的等待不消耗 Step 重试预算。Step 重试策略仍用于处理错误，包括[启动父 Flow](/design-patterns/subflows/multiple-parents-with-partitioning) 时发生的竞争。如果应用需要在截止时间停止等待，请为提交 Flow 设置超时。错误重试上限见 [StepOptions 默认值](/reference/python/step-options#defaults)。
 
 ## 核心实现 {#core-implementation}
 
@@ -30,6 +32,10 @@ import flowDefinition from '@site/src/data/flow-definitions/design-patterns/para
 <SdkSnippet lang="python">
 
 ```python
+ADMISSION_INTERVAL = timedelta(seconds=30)
+ADMISSION_TIMER_ID = "parent-capacity"
+
+
 class SubmitStep(Step[SubmitRequestInput]):
     def __init__(
         self,
@@ -38,6 +44,13 @@ class SubmitStep(Step[SubmitRequestInput]):
     ) -> None:
         self.client_provider = client_provider
         self.parent_flow = parent_flow
+
+    def wait_for(self, context: Context, input: SubmitRequestInput) -> Wait:
+        if not input.wait_for_capacity:
+            return Wait.skip_immediately()
+        return Wait.until(
+            Timer.by_duration(ADMISSION_INTERVAL, condition_id=ADMISSION_TIMER_ID)
+        )
 
     async def execute(  # type: ignore[override]
         self, context: AsyncContext, input: SubmitRequestInput
@@ -49,7 +62,7 @@ class SubmitStep(Step[SubmitRequestInput]):
             self.client_provider(), self.parent_flow, parent_id, input.request
         )
         if not accepted:
-            raise RuntimeError(f"parent {parent_id} rejected the request")
+            return go_to(SubmitStep, replace(input, wait_for_capacity=True))
         return graceful_complete(parent_id)
 
 
@@ -87,6 +100,8 @@ class SubmitRequestFlow(Flow[SubmitRequestInput]):
 <SdkSnippet lang="go">
 
 ```go
+const admissionInterval = 30 * time.Second
+
 type SubmitRequestFlow struct {
 	dex.FlowDefaults
 	getClient  func() *dex.Client
@@ -111,12 +126,19 @@ func (*SubmitRequestFlow) GetPersistenceSchema() dex.PersistenceSchema {
 }
 
 type submitStep struct {
-	dex.StepDefaultsNoWaitFor[SubmitRequestInput]
+	dex.StepDefaults
 	getClient  func() *dex.Client
 	parentFlow *AdvancedShortLiveParentFlow
 }
 
 func (submitStep) GetStepType() string { return "Submit" }
+
+func (submitStep) WaitFor(_ dex.Context, input SubmitRequestInput) (*dex.Wait, error) {
+	if !input.WaitForCapacity {
+		return dex.SkipWaitImmediately(), nil
+	}
+	return dex.Until(dex.Timer(admissionInterval)), nil
+}
 
 func (step submitStep) Execute(_ dex.Context, input SubmitRequestInput) (*dex.StepDecision, error) {
 	if len(input.ParentIDs) == 0 {
@@ -134,7 +156,8 @@ func (step submitStep) Execute(_ dex.Context, input SubmitRequestInput) (*dex.St
 		return nil, err
 	}
 	if !accepted {
-		return nil, fmt.Errorf("parent %s rejected the request", parentID)
+		input.WaitForCapacity = true
+		return dex.GoTo(submitStep{}, input), nil
 	}
 	return dex.GracefulComplete(parentID), nil
 }
@@ -170,6 +193,7 @@ func enqueueRequest(
 ```java
 @Component
 public final class SubmitRequestFlow implements Flow<SubmitRequestInput> {
+    private static final Duration ADMISSION_INTERVAL = Duration.ofSeconds(30);
     private final SubmitStep submitStep;
 
     public SubmitRequestFlow(
@@ -200,13 +224,22 @@ public final class SubmitRequestFlow implements Flow<SubmitRequestInput> {
         }
 
         @Override
+        public Wait waitFor(final Context context, final SubmitRequestInput input) {
+            if (!input.waitForCapacity) {
+                return Wait.skipImmediately();
+            }
+            return Wait.until(Timer.byDuration(ADMISSION_INTERVAL));
+        }
+
+        @Override
         public StepDecision execute(final Context context, final SubmitRequestInput input) {
             if (input.parentIds.length == 0) {
                 throw new IllegalArgumentException("at least one parent Flow ID is required");
             }
             final String parentId = input.parentIds[partition(input.request, input.parentIds.length)];
             if (!enqueueRequest(parentId, input.request)) {
-                throw new IllegalStateException("parent " + parentId + " rejected the request");
+                return StepDecision.goTo(
+                        SubmitStep.class, new SubmitRequestInput(input.request, input.parentIds, true));
             }
             return StepDecision.gracefulComplete(parentId);
         }
@@ -230,6 +263,15 @@ public final class SubmitRequestFlow implements Flow<SubmitRequestInput> {
                 return true;
             }
         }
+
+        private static int partition(final String request, final int partitions) {
+            int hash = 0x811c9dc5;
+            for (final byte value : request.getBytes(StandardCharsets.UTF_8)) {
+                hash ^= Byte.toUnsignedInt(value);
+                hash *= 0x01000193;
+            }
+            return Integer.remainderUnsigned(hash, partitions);
+        }
     }
 }
 ```
@@ -238,6 +280,8 @@ public final class SubmitRequestFlow implements Flow<SubmitRequestInput> {
 <SdkSnippet lang="typescript">
 
 ```typescript
+const ADMISSION_INTERVAL_MS = 30_000;
+
 class SubmitStep implements Step<SubmitRequestInput> {
   public readonly inputCodec = submitRequestInputCodec;
 
@@ -247,12 +291,17 @@ class SubmitStep implements Step<SubmitRequestInput> {
     return "SubmitStep";
   }
 
+  public waitFor(_context: Context, input: SubmitRequestInput): Wait {
+    if (!input.waitForCapacity) return Wait.skipImmediately();
+    return Wait.until(Timer.byDuration(ADMISSION_INTERVAL_MS));
+  }
+
   public async execute(_context: Context, input: SubmitRequestInput): Promise<StepDecision> {
     if (input.parentIds.length === 0) throw new Error("parent Flow IDs are required");
     const parentId = input.parentIds[partition(input.request, input.parentIds.length)];
     if (parentId === undefined) throw new Error("parent Flow ID is missing");
     const accepted = await enqueueRequest(getClient(), this.parentFlow, parentId, input.request);
-    if (!accepted) throw new Error(`parent ${parentId} rejected the request`);
+    if (!accepted) return goTo(SubmitStep, { ...input, waitForCapacity: true });
     return gracefulComplete(parentId);
   }
 }
@@ -302,6 +351,8 @@ export class SubmitRequestFlow implements Flow<SubmitRequestInput> {
 <SdkSnippet lang="rust">
 
 ```rust
+const ADMISSION_INTERVAL: Duration = Duration::from_secs(30);
+
 #[derive(Default)]
 pub struct SubmitRequestFlow {
     submit: SubmitStep,
@@ -333,7 +384,18 @@ struct SubmitStep {
 impl Step for SubmitStep {
     type Input = SubmitRequestInput;
 
-    fn execute(&self, _context: &mut Context, input: Self::Input) -> HandlerResult<StepDecision> {
+    fn wait_for(&self, _context: &mut Context, input: Self::Input) -> HandlerResult<Wait> {
+        if !input.wait_for_capacity {
+            return Ok(Wait::skip_immediately());
+        }
+        Ok(Wait::until(Timer::by_duration(ADMISSION_INTERVAL)))
+    }
+
+    fn execute(
+        &self,
+        _context: &mut Context,
+        mut input: Self::Input,
+    ) -> HandlerResult<StepDecision> {
         if input.parent_ids.is_empty() {
             return Err(HandlerError::new(
                 "ParallelSubFlows",
@@ -344,24 +406,22 @@ impl Step for SubmitStep {
         let client = self.client.as_ref().ok_or_else(|| {
             HandlerError::new("ParallelSubFlows", "Dex client is not initialized")
         })?;
-        let accepted = enqueue_request(client, parent_id, input.request)?;
+        let accepted = enqueue_request(client, parent_id, &input.request)?;
         if !accepted {
-            return Err(HandlerError::new(
-                "ParallelSubFlows",
-                format!("parent {parent_id} rejected the request"),
-            ));
+            input.wait_for_capacity = true;
+            return Ok(StepDecision::go_to(self, input));
         }
         Ok(StepDecision::graceful_complete(parent_id.clone()))
     }
 }
 
-fn enqueue_request(client: &Client, parent_id: &str, request: String) -> HandlerResult<bool> {
-    match client.invoke_rpc(parent_id, SEND_SHORT_LIVE_REQUEST, request.clone()) {
+fn enqueue_request(client: &Client, parent_id: &str, request: &str) -> HandlerResult<bool> {
+    match client.invoke_rpc(parent_id, SEND_SHORT_LIVE_REQUEST, request.to_owned()) {
         Ok(accepted) => Ok(accepted),
         Err(SdkError::FlowNotFound { .. } | SdkError::FlowNotActiveOrNotFound { .. }) => {
             let parent = AdvancedShortLiveParentFlow::default();
             let input = ParentInput {
-                requests: vec![request.clone()],
+                requests: vec![request.to_owned()],
                 concurrency: DEFAULT_CONCURRENCY,
             };
             let options = StartFlowOptions::new().id_reuse_policy(IdReusePolicy::AllowIfNotRunning);
