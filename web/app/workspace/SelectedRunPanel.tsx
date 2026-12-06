@@ -21,6 +21,7 @@ import { readableErrorMessage } from '@/lib/payloadCodec';
 import { usePayloadCodec } from '../payloadCodecContext';
 import type { V2Display } from '@/lib/types';
 import {
+  DEFINITION_CHANGED_RECONFIRM_OPERATION,
   DEFINITION_CHANGED_REVIEW_FORM,
   isSameContractPart,
   parseTypedValue,
@@ -180,6 +181,7 @@ export function SelectedRunPanel({
   // A new run must not inherit the previous run's values while its own read is in flight.
   useEffect(() => {
     setHeld(nothingHeld<DisplayRead>());
+    setActionError('');
     setActionValues({});
     setActiveQRScanner(null);
     setEditingKey('');
@@ -217,7 +219,10 @@ export function SelectedRunPanel({
       setEditingKey('');
       await loadDisplay();
     } catch (saveError) {
-      if (handleDefinitionError(saveError, [flowType])) return;
+      if (handleDefinitionError(saveError, [flowType])) {
+        setActionError(DEFINITION_CHANGED_RECONFIRM_OPERATION);
+        return;
+      }
       setFieldErrors((current) => ({
         ...current,
         [attributeKey]: saveError instanceof Error ? saveError.message : 'Edit failed',
@@ -259,7 +264,10 @@ export function SelectedRunPanel({
       onActed?.();
       return true;
     } catch (actionError) {
-      if (handleDefinitionError(actionError, [flowType])) return false;
+      if (handleDefinitionError(actionError, [flowType])) {
+        setActionError(DEFINITION_CHANGED_RECONFIRM_OPERATION);
+        return false;
+      }
       const encrypted = actionError instanceof DexAPIError && actionError.encodedMessage;
       setActionError(encrypted
         ? await readableErrorMessage(actionError, codec, { flowId, flowType }, readFailureReason(actionError))

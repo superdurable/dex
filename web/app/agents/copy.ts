@@ -6,6 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+import { DEFINITION_CHANGED_RECONFIRM_OPERATION } from '../catalog/definitionContract';
 import type { ToolCallState } from './sessionModel';
 
 /** Every string the session view and its cards can say, in one table. */
@@ -178,7 +179,7 @@ export const SESSION_COPY = {
   },
   changeWorkingAs: 'Change Working as',
   busy: 'The session is busy. Try again.',
-  definitionChanged: 'The Flow definition changed, so nothing was sent. Check your input against the new one and send it again.',
+  definitionChanged: DEFINITION_CHANGED_RECONFIRM_OPERATION,
   definitionUnavailable: 'The Flow definition is loading or could not be loaded, so nothing was sent. Try again once it loads.',
   definitionLoading: 'The Flow definition is loading.',
   noWorker: 'No Worker is connected to run this. Try again when Workers are back.',

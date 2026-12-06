@@ -20,15 +20,18 @@ import { webURL } from '@/lib/basePath';
 import { encodeStoredValue } from '@/lib/payloadCodec';
 import { startInputValue } from '@/lib/payloadWrites';
 import { usePayloadCodec } from '../payloadCodecContext';
-import { DEFINITION_CHANGED_REVIEW_FORM, isSameContractPart } from '../catalog/definitionContract';
+import {
+  DEFINITION_CHANGED_RECONFIRM_OPERATION,
+  DEFINITION_CHANGED_REVIEW_FORM,
+  isSameContractPart,
+} from '../catalog/definitionContract';
 
 interface StartFlowResult {
   flowId: string;
 }
 
 const START_COPY = {
-  definitionChangedLoading: 'The Flow definition changed, so nothing started. Dex Web is loading the new one.',
-  definitionChangedCheckInput: 'The Flow definition changed. Check your input, then start the Flow again.',
+  definitionChangedCheckInput: 'The Flow definition changed. Review your input before starting the Flow.',
 };
 
 export function StartFlowDialog({
@@ -70,8 +73,12 @@ export function StartFlowDialog({
     const isSameInput = isSameContractPart(drafted.input, definition.input);
     if (!isSameInput) draft = createStartInputDraft(definition.input);
     setDrafted({ input: definition.input, revision: definitionRevision, draft });
-    setDefinitionNotice(isSameInput ? START_COPY.definitionChangedCheckInput : DEFINITION_CHANGED_REVIEW_FORM);
-    if (!isSameInput) setErrors([]);
+    if (!isSameInput) {
+      setDefinitionNotice(DEFINITION_CHANGED_REVIEW_FORM);
+      setErrors([]);
+    } else if (submitError !== DEFINITION_CHANGED_RECONFIRM_OPERATION) {
+      setDefinitionNotice(START_COPY.definitionChangedCheckInput);
+    }
   }
 
   useEffect(() => {
@@ -129,7 +136,7 @@ export function StartFlowDialog({
       if (controller.signal.aborted) return;
       // Nothing started. The dialog keeps the input until the new definition arrives to check it against.
       if (onDefinitionChanged(error)) {
-        setDefinitionNotice(START_COPY.definitionChangedLoading);
+        setSubmitError(DEFINITION_CHANGED_RECONFIRM_OPERATION);
         return;
       }
       setSubmitError(error instanceof DexAPIError || error instanceof Error ? error.message : 'Start Flow failed');
@@ -192,8 +199,8 @@ export function StartFlowDialog({
           </fieldset>
           {definitionNotice && <div className="sfd-notice" role="status">{definitionNotice}</div>}
           {definitionLoadError && <div className="error-banner" role="alert">{definitionLoadError}</div>}
-          {submitError && <div className="error-banner" role="alert">{submitError}</div>}
         </div>
+        {submitError && <div className="error-banner" role="alert">{submitError}</div>}
         <footer className="sfd-actions">
           <button disabled={submitting} onClick={onClose} type="button">Cancel</button>
           <button

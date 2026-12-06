@@ -10,6 +10,8 @@ import type { FlowV2Action } from '@superdurable/flow-definition-renderer';
 
 /** Says that a draft was reset to the new Flow definition's defaults. */
 export const DEFINITION_CHANGED_REVIEW_FORM = 'The Flow definition changed. Review the form.';
+export const DEFINITION_CHANGED_RECONFIRM_OPERATION =
+  'Flow Definition updated. Review the refreshed definition and confirm the operation again.';
 
 /**
  * Reports whether the part of a contract a draft depends on is the same in two definitions. Both come from Dex
