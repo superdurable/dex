@@ -25,10 +25,21 @@ const FLOW_TYPES: [&str; 6] = ["Audit", "Billing", "Flow", "Report", "Search", "
 
 type WorkerResponses = mpsc::UnboundedReceiver<Result<PollWorkerTaskResponse, Status>>;
 
+mod caller_gate_tests;
+
 /// Registers one idle reserved-slot stream the way a Worker registration does.
 fn connect_stream(
     dispatch: &WorkerDispatch,
     app_worker_id: &str,
+) -> (Arc<WorkerStream>, WorkerResponses) {
+    connect_stream_with_slot(dispatch, app_worker_id, StreamSlot::ReservedStepAndRpc)
+}
+
+/// Registers one idle stream of `slot` serving every test Flow type.
+fn connect_stream_with_slot(
+    dispatch: &WorkerDispatch,
+    app_worker_id: &str,
+    slot: StreamSlot,
 ) -> (Arc<WorkerStream>, WorkerResponses) {
     let (output, responses) = mpsc::unbounded_channel();
     let (close, _) = watch::channel(false);
@@ -48,7 +59,7 @@ fn connect_stream(
             .map(|flow_type| (*flow_type).to_owned())
             .collect(),
         app_worker_id: app_worker_id.to_owned(),
-        slot: StreamSlot::ReservedStepAndRpc,
+        slot,
         output,
         close,
         state: Mutex::new(WorkerState {
@@ -634,153 +645,4 @@ fn assert_registry_is_consistent(dispatch: &WorkerDispatch, stream_count: usize)
         total_idle, idle_entries,
         "no queue keeps a stale idle entry"
     );
-}
-
-fn gated_rpc_request(
-    index: usize,
-    sticky: Option<&str>,
-    gate: &DispatchCallerGate,
-) -> DispatchRequest {
-    DispatchRequest {
-        caller_gate: Some(gate.clone()),
-        ..rpc_request(index, sticky.map(str::to_owned))
-    }
-}
-
-/// Returns the IDs of the task frames already queued on a Worker stream.
-fn queued_task_ids(responses: &mut WorkerResponses) -> Vec<String> {
-    let mut task_ids = Vec::new();
-    while let Ok(response) = responses.try_recv() {
-        if let Ok(PollWorkerTaskResponse {
-            frame: Some(poll_worker_task_response::Frame::Task(task)),
-        }) = response
-        {
-            task_ids.push(task.task_id);
-        }
-    }
-    task_ids
-}
-
-async fn reject_unknown_step(dispatch: &WorkerDispatch, worker: &WorkerStream, task_id: String) {
-    let frame = PollWorkerTaskRequest {
-        frame: Some(poll_worker_task_request::Frame::Reject(
-            dexzd_protocol::dex::PollWorkerTaskReject {
-                task_id,
-                reason: PollWorkerTaskRejectReason::UnknownStep as i32,
-            },
-        )),
-    };
-    worker_protocol::process_worker_frame(dispatch, worker, frame)
-        .await
-        .expect("a task rejection is valid");
-}
-
-/// A last caller leaving after the search's first check but before the enqueue stops the
-/// hand-out: no frame reaches the Worker, and the stream serves the next task.
-#[tokio::test]
-async fn a_caller_gate_closed_at_hand_out_sends_no_frame_and_frees_the_stream() {
-    let dispatch = WorkerDispatch::new(MatchingConfig::default(), Arc::new(SystemWallClock));
-    let (worker, mut responses) = connect_stream(&dispatch, "worker-a");
-    let gate = DispatchCallerGate::new();
-    // Lock 1 is the check before the pick; lock 2 is the check under the stream's state lock.
-    gate.close_on_lock_for_test(2);
-    let handle = dispatch
-        .dispatch(gated_rpc_request(0, None, &gate))
-        .expect("dispatch starts");
-    let outcome = within_test_wait_limit("the refused outcome", single_outcome(handle)).await;
-    assert!(
-        matches!(outcome, DispatchOutcome::CallersLeft),
-        "{outcome:?}"
-    );
-    assert!(gate.is_closed());
-    assert_eq!(queued_task_ids(&mut responses), Vec::<String>::new());
-    assert_eq!(dispatch.inner.metrics.matching_queued_tasks.get(), 0);
-    assert_registry_is_consistent(&dispatch, 1);
-    let next = dispatch
-        .dispatch(rpc_request(1, None))
-        .expect("dispatch starts");
-    let task_id = within_test_wait_limit("the next RPC task", next_task_id(&mut responses))
-        .await
-        .expect("a task");
-    complete_rpc(&dispatch, &worker, task_id).await;
-    assert!(matches!(
-        within_test_wait_limit("the next RPC outcome", single_outcome(next)).await,
-        DispatchOutcome::WorkerResult { .. }
-    ));
-}
-
-/// A Worker lost before any output may have run the RPC, so a later departure reports a
-/// disconnect with an unknown outcome instead of a plain refusal.
-#[tokio::test]
-async fn callers_leaving_after_a_worker_was_lost_report_an_unknown_outcome() {
-    let dispatch = WorkerDispatch::new(MatchingConfig::default(), Arc::new(SystemWallClock));
-    let (worker, mut responses) = connect_stream(&dispatch, "worker-a");
-    let gate = DispatchCallerGate::new();
-    let handle = dispatch
-        .dispatch(gated_rpc_request(0, None, &gate))
-        .expect("dispatch starts");
-    within_test_wait_limit("the RPC task", next_task_id(&mut responses))
-        .await
-        .expect("a task");
-    dispatch.disconnect(worker.id);
-    gate.close();
-    let outcome = within_test_wait_limit("the RPC outcome", single_outcome(handle)).await;
-    assert!(
-        matches!(
-            &outcome,
-            DispatchOutcome::DispatchError { reason, detail }
-                if *reason == DispatchTaskErrorReason::WorkerDisconnected
-                    && detail == task_frames::UNKNOWN_OUTCOME_DETAIL
-        ),
-        "{outcome:?}"
-    );
-}
-
-/// A Worker that declined the RPC did not run it, so a later departure is a plain refusal.
-#[tokio::test]
-async fn callers_leaving_after_a_worker_declined_report_that_no_worker_ran_it() {
-    let dispatch = WorkerDispatch::new(MatchingConfig::default(), Arc::new(SystemWallClock));
-    let (worker, mut responses) = connect_stream(&dispatch, "worker-a");
-    let gate = DispatchCallerGate::new();
-    let handle = dispatch
-        .dispatch(gated_rpc_request(0, None, &gate))
-        .expect("dispatch starts");
-    let task_id = within_test_wait_limit("the RPC task", next_task_id(&mut responses))
-        .await
-        .expect("a task");
-    reject_unknown_step(&dispatch, &worker, task_id).await;
-    gate.close();
-    let outcome = within_test_wait_limit("the RPC outcome", single_outcome(handle)).await;
-    assert!(
-        matches!(outcome, DispatchOutcome::CallersLeft),
-        "{outcome:?}"
-    );
-}
-
-/// After a Worker declines, the RPC goes to another Worker; callers leaving after that hand-out
-/// leave the running task alone.
-#[tokio::test]
-async fn a_declined_rpc_rematches_and_survives_callers_leaving_after_hand_out() {
-    let dispatch = WorkerDispatch::new(MatchingConfig::default(), Arc::new(SystemWallClock));
-    let (declining, mut declining_responses) = connect_stream(&dispatch, "worker-a");
-    let gate = DispatchCallerGate::new();
-    let handle = dispatch
-        .dispatch(gated_rpc_request(0, None, &gate))
-        .expect("dispatch starts");
-    let declined_task_id =
-        within_test_wait_limit("the first task", next_task_id(&mut declining_responses))
-            .await
-            .expect("a task");
-    reject_unknown_step(&dispatch, &declining, declined_task_id).await;
-    let (serving, mut serving_responses) = connect_stream(&dispatch, "worker-b");
-    let task_id =
-        within_test_wait_limit("the rematched task", next_task_id(&mut serving_responses))
-            .await
-            .expect("a task");
-    gate.close();
-    complete_rpc(&dispatch, &serving, task_id).await;
-    assert!(matches!(
-        within_test_wait_limit("the RPC outcome", single_outcome(handle)).await,
-        DispatchOutcome::WorkerResult { app_worker_id, .. } if app_worker_id == "worker-b"
-    ));
 }

@@ -52,6 +52,27 @@ impl QueueWaiter {
     }
 }
 
+/// How one Worker attempt of a dispatch ended.
+pub(super) enum AttemptOutcome {
+    Final(Box<DispatchOutcome>),
+    Capacity,
+    UnknownName,
+    /// The Worker declined the task for another reason before any output.
+    Disconnected,
+    /// The Worker took the task and its stream ended before any output; it may have run it.
+    LostBeforeOutput,
+}
+
+impl AttemptOutcome {
+    /// Returns whether the Worker declined the task before running it.
+    pub(super) fn is_declined(&self) -> bool {
+        matches!(
+            self,
+            Self::Capacity | Self::UnknownName | Self::Disconnected
+        )
+    }
+}
+
 /// One dispatch's exclusions and failure reasons across its sticky and fallback queues.
 pub(super) struct SearchState {
     pub(super) excluded_worker_ids: HashSet<String>,
@@ -59,8 +80,27 @@ pub(super) struct SearchState {
     pub(super) capacity_backoffs: HashMap<Uuid, Duration>,
     pub(super) unavailable: bool,
     pub(super) unknown: bool,
-    /// A Worker took the task and was lost before any output, so it may have run it.
-    pub(super) has_unknown_outcome: bool,
+}
+
+impl SearchState {
+    /// Returns the outcome of a search that found no Worker to run `request`.
+    pub(super) fn no_worker_outcome(
+        &self,
+        request: &DispatchRequest,
+        has_only_unsupported_streams: impl FnOnce() -> bool,
+    ) -> DispatchOutcome {
+        let is_unsupported_everywhere = self.unknown || has_only_unsupported_streams();
+        if is_unsupported_everywhere && !self.unavailable {
+            return DispatchOutcome::DispatchError {
+                reason: DispatchTaskErrorReason::UnknownName,
+                detail: request.unknown_name_detail(),
+            };
+        }
+        DispatchOutcome::DispatchError {
+            reason: DispatchTaskErrorReason::NoWorkerAvailable,
+            detail: "no Worker accepted the task".to_owned(),
+        }
+    }
 }
 
 pub(super) struct QueuedTaskMetric {
@@ -204,6 +244,17 @@ impl QueueState {
         let step_waiters = std::mem::take(&mut self.step_waiters);
         for waiter in rpc_waiters.into_values().chain(step_waiters.into_values()) {
             waiter.wakeup.notify_one();
+        }
+    }
+
+    /// Drops the Flow's preference for `worker_id`, as for a pick that never received the task.
+    pub(super) fn forget_affinity(&mut self, flow_id: &str, worker_id: &str) {
+        if self
+            .affinity
+            .get(flow_id)
+            .is_some_and(|(preferred, _)| preferred == worker_id)
+        {
+            self.affinity.remove(flow_id);
         }
     }
 

@@ -114,7 +114,11 @@ async fn an_rpc_waiting_when_matching_removes_its_partition_fails_as_retryable()
         .expect("removing the partition ends the wait")
         .expect("the RPC task completes");
     assert!(
-        matches!(outcome, Err(RpcInvokeError::NoWorkerAvailable { .. })),
+        matches!(
+            outcome.result,
+            Err(RpcInvokeError::NoWorkerAvailable { .. })
+        ),
         "{outcome:?}"
     );
+    assert!(!outcome.is_handed_out, "no Worker received the RPC");
 }

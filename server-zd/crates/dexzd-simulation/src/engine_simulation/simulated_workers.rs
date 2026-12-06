@@ -18,7 +18,7 @@ use std::time::Duration;
 use dexzd_engine::{
     MethodClaim, MethodDispatchSession, MethodDispatcher, MethodRequest, MethodStreamRequest,
     MethodStreamReservation, MethodTask, ReservedMethodStream, RpcInvokeError, RpcWorkerInvoker,
-    StepQueueStatus, WorkerRpcInvocation, WorkerRpcResult,
+    StepQueueStatus, WorkerRpcInvocation, WorkerRpcOutcome, WorkerRpcResult,
 };
 use dexzd_keyspace::PartitionId;
 use dexzd_keyspace::dispatch_queue_keys::DispatchQueueName;
@@ -28,8 +28,8 @@ use dexzd_protocol::dex::{
     invoke_wait_for_method_output, poll_worker_task_frame,
 };
 use dexzd_worker_dispatch::{
-    ClaimReply, DispatchOutcome, HeadsScanToken, QueuedTaskRef, ScannedQueueHead, StepTaskEvent,
-    StepTaskSendFailure, WorkerDispatch,
+    ClaimReply, DispatchCallerGate, DispatchOutcome, HeadsScanToken, QueuedTaskRef,
+    ScannedQueueHead, StepTaskEvent, StepTaskSendFailure, WorkerDispatch,
 };
 use futures::future::BoxFuture;
 use rand::{RngExt, SeedableRng};
@@ -45,6 +45,8 @@ use crate::engine_simulation::workload::{
 use simulated_task_queue::SimulatedTaskQueue;
 
 mod simulated_task_queue;
+#[cfg(test)]
+mod simulated_workers_tests;
 
 /// New Steps each run's Workers may create, so every run eventually closes.
 const STEPS_PER_RUN: u32 = 8;
@@ -940,11 +942,46 @@ impl StepQueueStatus for NodeWorkerPort {
     }
 }
 
+/// Applies hand-out admission as Worker dispatch does, on the Tokio clock.
+///
+/// Returns the refusal when every caller left or the caller's transport cutoff passed.
+fn admit_rpc_hand_out(invocation: &WorkerRpcInvocation) -> Result<(), RpcInvokeError> {
+    let is_past_cutoff = invocation
+        .caller_hand_out_by
+        .is_some_and(|hand_out_by| tokio::time::Instant::now() >= hand_out_by);
+    if is_past_cutoff {
+        return Err(RpcInvokeError::CallerDeadlineExceeded);
+    }
+    if invocation
+        .caller_gate
+        .as_ref()
+        .is_some_and(DispatchCallerGate::is_closed)
+    {
+        return Err(RpcInvokeError::CallersLeft);
+    }
+    Ok(())
+}
+
 impl RpcWorkerInvoker for NodeWorkerPort {
     fn invoke_worker_rpc(
         &self,
         invocation: WorkerRpcInvocation,
-    ) -> BoxFuture<'_, Result<WorkerRpcResult, RpcInvokeError>> {
-        Box::pin(self.workers.invoke_rpc(&self.process_label, invocation))
+    ) -> BoxFuture<'_, WorkerRpcOutcome> {
+        Box::pin(async move {
+            // Admission runs before any random draw, so a refusal changes no later Worker behavior.
+            if let Err(refusal) = admit_rpc_hand_out(&invocation) {
+                return WorkerRpcOutcome {
+                    result: Err(refusal),
+                    is_handed_out: false,
+                };
+            }
+            WorkerRpcOutcome {
+                result: self
+                    .workers
+                    .invoke_rpc(&self.process_label, invocation)
+                    .await,
+                is_handed_out: true,
+            }
+        })
     }
 }

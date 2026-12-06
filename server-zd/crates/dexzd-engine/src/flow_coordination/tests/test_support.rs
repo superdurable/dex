@@ -33,7 +33,8 @@ use crate::flow_coordination::{
     FlowCoordinationEffectSink, FlowCoordinatorDependencies, FlowCoordinatorRegistry,
     HardDeleteReadError, HardDeleteUploadError, HardDeleteUploadOutcome, HardDeleteUploads,
     HardDeleteValueReader, HardDeleteValueUploader, HistorySegmentReader, ReplayMismatch,
-    RpcInvokeError, RpcWorkerInvoker, StepQueueStatus, WorkerRpcInvocation, WorkerRpcResult,
+    RpcInvokeError, RpcWorkerInvoker, StepQueueStatus, WorkerRpcInvocation, WorkerRpcOutcome,
+    WorkerRpcResult,
 };
 
 type Rows = BTreeMap<(ColumnFamily, Vec<u8>), Vec<u8>>;
@@ -310,7 +311,7 @@ impl RpcWorkerInvoker for FakeRpcInvoker {
     fn invoke_worker_rpc(
         &self,
         invocation: WorkerRpcInvocation,
-    ) -> BoxFuture<'_, Result<WorkerRpcResult, RpcInvokeError>> {
+    ) -> BoxFuture<'_, WorkerRpcOutcome> {
         Box::pin(async move {
             self.invocations.lock().unwrap().push(invocation);
             self.entered.notify_one();
@@ -322,13 +323,28 @@ impl RpcWorkerInvoker for FakeRpcInvoker {
                 !self.should_panic.load(Ordering::SeqCst),
                 "scripted RPC panic"
             );
-            self.results.lock().unwrap().pop_front().unwrap_or(Err(
+            let result = self.results.lock().unwrap().pop_front().unwrap_or(Err(
                 RpcInvokeError::NoWorkerAvailable {
                     detail: "no scripted result".to_owned(),
                 },
-            ))
+            ));
+            WorkerRpcOutcome {
+                is_handed_out: is_scripted_hand_out(&result),
+                result,
+            }
         })
     }
+}
+
+/// Returns whether a Worker received the RPC, unless the scripted result says none did.
+fn is_scripted_hand_out(result: &Result<WorkerRpcResult, RpcInvokeError>) -> bool {
+    !matches!(
+        result,
+        Err(RpcInvokeError::NoWorkerAvailable { .. }
+            | RpcInvokeError::UnknownRpc { .. }
+            | RpcInvokeError::CallersLeft
+            | RpcInvokeError::CallerDeadlineExceeded)
+    )
 }
 
 /// Serves hard-delete values from a map keyed by object ID.

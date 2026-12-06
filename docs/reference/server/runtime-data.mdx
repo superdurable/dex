@@ -728,21 +728,25 @@ bound. After the Worker receives the RPC, the call runs under its handler
 timeout.
 
 The wait for a free Worker has its own caller bound, separate from the lock
-wait. Every RPC, with or without locks, is handed to a Worker only while a
-caller still waits, and no later than 100 milliseconds before the first
-caller's deadline. When that point passes first, the call fails with
-**DEADLINE_EXCEEDED**, and no Worker has received the RPC. When every caller
-has left first, the call leaves matching, and no Worker receives it. The lock
-conflict error, **ABORTED**, comes only from the lock wait and the waits after
-it, described above. The server places the RPC on the Worker's stream before
-the bound; the network may deliver it to the Worker later. A Worker that took
-the RPC and was lost before any output may have run it. If the call then
-fails, it fails with **UNAVAILABLE**, and its outcome is unknown; retry with
-the same request ID. A caller that repeats a request ID after every caller of
-that call has left waits for the call to end. It gets that call's reply when a
-Worker received the RPC, and otherwise starts the RPC again. Changed in
-0.1.40: before, an RPC could reach a Worker after its caller had given up, so
-a retry with a new request ID could run it twice.
+wait. The server enqueues every RPC, with or without locks, on a Worker's
+stream only while a caller still waits, and only until 100 milliseconds
+before the first caller's deadline. When that point passes first, the call
+fails with **DEADLINE_EXCEEDED**. When every caller has left first, the call
+leaves matching. The lock conflict error, **ABORTED**, comes only from the
+lock wait and the waits after it, described above. The bound applies to the
+enqueue; the network may deliver the RPC to the Worker later. A Worker that
+declines the RPC, for example because it has no free slot or does not know
+the RPC name, may have received it but did not run the handler. The RPC then
+goes to another Worker. A Worker that took the RPC and was lost before any
+output may have run it.
+
+A call that fails without a Worker error keeps its status code, such as
+**DEADLINE_EXCEEDED** or **UNAVAILABLE**. When a Worker may have run the
+handler, the error detail says that the outcome is unknown. Retry such a call
+with the same request ID, as [RPC request IDs](#rpc-request-ids) describes.
+Without that detail, no handler ran. Changed in 0.1.40: before, the server had
+no caller bound on the Worker wait. An RPC could reach a Worker after its
+caller had given up, so a retry with a new request ID could run it twice.
 
 Each run can queue 64 RPCs per key and 256 RPCs in total. A call that needs
 several keys occupies one slot on each key and one slot in the run. It holds
@@ -1726,9 +1730,15 @@ These rules also apply:
   [RPC timeout](#rpc-timeout) of the Worker handler runs the handler again.
 - A client-side deadline or cancellation leaves the outcome unknown. The server
   may still commit the RPC. A retry with the same request ID applies the Flow
-  changes at most once. For a transactional or locking RPC, the retry joins
-  the invocation still in flight, or returns the recorded reply after it
-  commits. Any other RPC runs its handler again.
+  changes at most once. Handler side effects that Dex does not record, such
+  as calls to external systems, may run more than once. For a transactional
+  or locking RPC, the retry joins the invocation still in flight, or returns
+  the recorded reply after it commits. Any other RPC runs its handler again.
+- A transactional or locking RPC whose callers all left can still be in
+  flight on the server node that admitted it. A same-ID call that arrives on
+  that node then waits for that invocation to end. It gets the invocation's
+  reply or error when a Worker may have run the handler. It runs the RPC
+  again, with its own deadline, when no Worker did. Changed in 0.1.40.
 - UNAVAILABLE after the server's commit budget also leaves the outcome
   unknown. A retry with the same request ID can run the handler again, and
   still applies the Flow changes at most once.

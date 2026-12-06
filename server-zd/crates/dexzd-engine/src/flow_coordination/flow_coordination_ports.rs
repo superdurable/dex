@@ -72,10 +72,19 @@ pub struct WorkerRpcInvocation {
     pub request: InvokeWorkerRpcRequest,
     /// The call fails with [`RpcInvokeError::DeadlineExceeded`] after this instant.
     pub deadline: Instant,
-    /// The first caller's transport cutoff; no Worker receives the request from then on.
+    /// The first caller's transport cutoff, on the Tokio clock; hand-out admission refuses from then on.
     pub caller_hand_out_by: Option<Instant>,
-    /// Closed once every caller of a shared call left; no Worker receives the request after.
+    /// Closed once every caller left; hand-out admission refuses once it is closed.
     pub caller_gate: Option<DispatchCallerGate>,
+}
+
+/// How one Worker RPC call ended, and whether a Worker may have run its handler.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkerRpcOutcome {
+    /// The Worker's response, or why no response came.
+    pub result: Result<WorkerRpcResult, RpcInvokeError>,
+    /// Whether a Worker may have run the handler; `false` proves none did, whatever `result` says.
+    pub is_handed_out: bool,
 }
 
 /// A Worker's successful RPC response.
@@ -128,14 +137,18 @@ pub enum RpcInvokeError {
 }
 
 /// Calls RPC handlers on Workers. The Worker dispatch layer implements it.
+///
+/// Hand-out admission, the last check before each enqueue, refuses after the gate closes
+/// or the cutoff.
 pub trait RpcWorkerInvoker: Send + Sync + 'static {
     /// Sends `invocation` to a Worker and waits for its response or the deadline.
     ///
-    /// Returns the response, or [`RpcInvokeError`] when no Worker produced one.
-    fn invoke_worker_rpc(
-        &self,
-        invocation: WorkerRpcInvocation,
-    ) -> BoxFuture<'_, Result<WorkerRpcResult, RpcInvokeError>>;
+    /// Once the returned future is dropped, the request goes to no further Worker.
+    ///
+    /// Returns the response or [`RpcInvokeError`], with whether any hand-out passed admission and
+    /// was not declined before its handler ran.
+    fn invoke_worker_rpc(&self, invocation: WorkerRpcInvocation)
+    -> BoxFuture<'_, WorkerRpcOutcome>;
 }
 
 /// Answers what Worker matching knows about queued Steps. Worker matching implements it.

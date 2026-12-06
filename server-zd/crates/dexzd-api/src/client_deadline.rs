@@ -124,3 +124,26 @@ impl WaitCallDeadline {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_call_answers_200_ms_and_stops_handing_out_100_ms_before_the_client_deadline() {
+        let client_deadline = Instant::now() + Duration::from_secs(1);
+        let mut request = Request::new(());
+        request
+            .extensions_mut()
+            .insert(ClientDeadline(client_deadline));
+        assert_eq!(
+            client_answer_by(&request),
+            Some(client_deadline - Duration::from_millis(200))
+        );
+        assert_eq!(
+            client_transport_cutoff(&request),
+            Some(client_deadline - Duration::from_millis(100))
+        );
+        assert_eq!(client_transport_cutoff(&Request::new(())), None);
+    }
+}

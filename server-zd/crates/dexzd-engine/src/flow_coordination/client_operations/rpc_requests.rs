@@ -40,7 +40,7 @@ struct PendingRpcRequest {
     caller_count: usize,
     /// Closed, under the table lock, when `caller_count` reaches zero; it never reopens.
     caller_gate: DispatchCallerGate,
-    may_have_reached_worker: Arc<AtomicBool>,
+    is_handed_out: Arc<AtomicBool>,
 }
 
 pub(crate) struct RpcRequestGuard {
@@ -48,8 +48,8 @@ pub(crate) struct RpcRequestGuard {
     key: RpcRequestKey,
     sender: Option<watch::Sender<Option<RpcResult>>>,
     caller_gate: DispatchCallerGate,
-    /// Set as Worker dispatch starts; cleared only when dispatch refused before any hand-out.
-    may_have_reached_worker: Arc<AtomicBool>,
+    /// The invoker's report that a Worker may have run the call; `true` while the invoker runs.
+    is_handed_out: Arc<AtomicBool>,
     _task: TaskTrackerToken,
 }
 
@@ -67,7 +67,7 @@ pub(crate) enum RpcRequestAdmission {
 /// A shared call that every caller left; a same-ID caller waits for it to end.
 pub(crate) struct LeavingRpcCall {
     result: RpcResultReceiver,
-    may_have_reached_worker: Arc<AtomicBool>,
+    is_handed_out: Arc<AtomicBool>,
 }
 
 /// One caller waiting for a shared call; dropping the last one closes the call's caller gate.
@@ -105,7 +105,7 @@ impl RpcRequestTable {
             if pending.caller_count == 0 {
                 return Ok(RpcRequestAdmission::PreviousCallLeaving(LeavingRpcCall {
                     result: pending.result.subscribe(),
-                    may_have_reached_worker: Arc::clone(&pending.may_have_reached_worker),
+                    is_handed_out: Arc::clone(&pending.is_handed_out),
                 }));
             }
             pending.caller_count += 1;
@@ -137,14 +137,14 @@ impl RpcRequestTable {
         }
         let (sender, receiver) = watch::channel(None);
         let caller_gate = DispatchCallerGate::new();
-        let may_have_reached_worker = Arc::new(AtomicBool::new(false));
+        let is_handed_out = Arc::new(AtomicBool::new(false));
         requests.insert(
             key.clone(),
             PendingRpcRequest {
                 result: sender.clone(),
                 caller_count: 1,
                 caller_gate: caller_gate.clone(),
-                may_have_reached_worker: Arc::clone(&may_have_reached_worker),
+                is_handed_out: Arc::clone(&is_handed_out),
             },
         );
         let caller = RpcCaller {
@@ -159,7 +159,7 @@ impl RpcRequestTable {
             key,
             sender: Some(sender),
             caller_gate,
-            may_have_reached_worker,
+            is_handed_out,
             _task: self.tasks.token(),
         };
         Ok(RpcRequestAdmission::Waiting {
@@ -202,8 +202,7 @@ impl RpcRequestGuard {
 
     /// Completes once no caller waits for the result.
     ///
-    /// The call stays in the table until it finishes. A same-ID caller arriving after the last
-    /// one left waits for it to leave the table, then starts a new call.
+    /// A later same-ID caller waits for the call's cleanup and re-admits when definitely not executed.
     pub(crate) async fn all_callers_left(&self) {
         self.caller_gate.wait_until_closed().await;
     }
@@ -218,14 +217,9 @@ impl RpcRequestGuard {
         self.caller_gate.clone()
     }
 
-    /// Records, before the RPC goes to Worker dispatch, that a Worker may run it.
-    pub(crate) fn record_worker_dispatch_started(&self) {
-        self.may_have_reached_worker.store(true, Ordering::SeqCst);
-    }
-
-    /// Records that Worker dispatch refused the RPC before any Worker received it.
-    pub(crate) fn record_worker_dispatch_refused(&self) {
-        self.may_have_reached_worker.store(false, Ordering::SeqCst);
+    /// Records whether a Worker may have run the call, as its invoker reported.
+    pub(crate) fn record_hand_out(&self, is_handed_out: bool) {
+        self.is_handed_out.store(is_handed_out, Ordering::SeqCst);
     }
 
     fn resolve(&mut self, result: RpcResult) {
@@ -265,15 +259,15 @@ impl RpcCaller {
 impl LeavingRpcCall {
     /// Waits for the call to leave the table.
     ///
-    /// Returns the call's result when a Worker may have received it, so the RPC never runs
-    /// twice; returns `None` when no Worker received it and the caller may start it anew.
+    /// Returns the call's result when a Worker may have run it, or `None` when definitely not
+    /// executed, so the caller re-admits.
     pub(crate) async fn wait_until_left(mut self) -> Option<RpcResult> {
         // A dropped sender also means the call left the table.
         let result = match self.result.wait_for(Option::is_some).await {
             Ok(result) => result.clone(),
             Err(_) => None,
         };
-        if !self.may_have_reached_worker.load(Ordering::SeqCst) {
+        if !self.is_handed_out.load(Ordering::SeqCst) {
             return None;
         }
         Some(result.unwrap_or_else(|| {

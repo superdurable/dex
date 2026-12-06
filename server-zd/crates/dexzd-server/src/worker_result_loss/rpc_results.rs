@@ -9,7 +9,9 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use dexzd_engine::{RpcInvokeError, RpcWorkerInvoker, WorkerRpcInvocation, WorkerRpcResult};
+use dexzd_engine::{
+    RpcInvokeError, RpcWorkerInvoker, WorkerRpcInvocation, WorkerRpcOutcome, WorkerRpcResult,
+};
 use futures::future::BoxFuture;
 
 use super::ResultLossDecisions;
@@ -32,15 +34,29 @@ impl ResultLossRpcInvoker {
         }
     }
 
-    async fn invoke(
-        &self,
-        invocation: WorkerRpcInvocation,
-    ) -> Result<WorkerRpcResult, RpcInvokeError> {
+    async fn invoke(&self, invocation: WorkerRpcInvocation) -> WorkerRpcOutcome {
         // The invocation moves into the transport; the decision needs these two names afterwards.
         let flow_id = invocation.flow.flow_id.clone();
         let rpc_name = invocation.request.rpc_name.clone();
-        let result = self.inner.invoke_worker_rpc(invocation).await?;
-        let result_number = self.next_result_number(&flow_id, &rpc_name);
+        let outcome = self.inner.invoke_worker_rpc(invocation).await;
+        let result = match outcome.result {
+            Ok(result) => self.drop_result_by_decision(result, &flow_id, &rpc_name),
+            Err(error) => Err(error),
+        };
+        WorkerRpcOutcome {
+            result,
+            is_handed_out: outcome.is_handed_out,
+        }
+    }
+
+    /// Returns `result`, or a Worker disconnect when the fault decision drops it.
+    fn drop_result_by_decision(
+        &self,
+        result: WorkerRpcResult,
+        flow_id: &str,
+        rpc_name: &str,
+    ) -> Result<WorkerRpcResult, RpcInvokeError> {
+        let result_number = self.next_result_number(flow_id, rpc_name);
         let is_dropped = self.decisions.is_dropped(&[
             b"rpc",
             flow_id.as_bytes(),
@@ -82,7 +98,7 @@ impl RpcWorkerInvoker for ResultLossRpcInvoker {
     fn invoke_worker_rpc(
         &self,
         invocation: WorkerRpcInvocation,
-    ) -> BoxFuture<'_, Result<WorkerRpcResult, RpcInvokeError>> {
+    ) -> BoxFuture<'_, WorkerRpcOutcome> {
         Box::pin(self.invoke(invocation))
     }
 }

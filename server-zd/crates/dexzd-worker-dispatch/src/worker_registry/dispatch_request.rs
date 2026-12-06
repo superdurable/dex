@@ -6,9 +6,8 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-use std::fmt;
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant, SystemTime};
+use std::sync::MutexGuard;
+use std::time::{Duration, SystemTime};
 
 use dexzd_keyspace::PartitionId;
 use dexzd_protocol::dex::{
@@ -16,10 +15,14 @@ use dexzd_protocol::dex::{
     InvokeWorkerRpcRequest, PollWorkerTaskFrame,
 };
 use dexzd_request_validation::quote_go_string;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
+use tokio::time::Instant;
 
-use super::task_frames::{UNKNOWN_OUTCOME_DETAIL, disconnected_outcome};
+use super::dispatch_handle::HandOutRecord;
 use super::unsupported_types::{TaskKind, TaskTypeKey};
+use super::worker_streams::HandOutAdmission;
+use crate::DispatchCallerGate;
+use crate::dispatch_caller_gate::CallerGateState;
 
 /// One ordered frame from the Worker, an assignment change, or the terminal dispatch outcome.
 #[derive(Debug)]
@@ -109,45 +112,32 @@ pub struct DispatchRequest {
     pub dispatch_wait: Option<Duration>,
     /// Partition of the Flow; removing the partition ends the search while it waits.
     pub partition: Option<PartitionId>,
-    /// The caller's transport cutoff; no Worker receives the task from then on. `None` sets no bound.
+    /// The caller's transport cutoff, on the Tokio clock; no task frame is enqueued from then on.
     pub caller_hand_out_by: Option<Instant>,
     /// Closed once every caller left; no Worker receives the task after that.
     pub caller_gate: Option<DispatchCallerGate>,
 }
 
 impl DispatchRequest {
-    /// Returns the outcome of an RPC search that ended after a Worker took the task and was
-    /// lost before any output, or `None` when the usual no-Worker result applies.
-    ///
-    /// Step dispatches keep the usual result; their attempts record it.
-    pub(super) fn lost_worker_outcome(&self, has_unknown_outcome: bool) -> Option<DispatchOutcome> {
-        let is_rpc = matches!(self.payload, DispatchTaskPayload::Rpc(_));
-        (is_rpc && has_unknown_outcome).then(|| disconnected_outcome(UNKNOWN_OUTCOME_DETAIL))
-    }
-
     /// Returns the outcome for a search its callers abandoned, or `None` while a caller waits.
-    ///
-    /// `has_unknown_outcome` reports that an earlier attempt's Worker took the task and was lost
-    /// before any output; the result then names a disconnect, whose outcome is unknown.
-    pub(super) fn abandoned_outcome(&self, has_unknown_outcome: bool) -> Option<DispatchOutcome> {
+    pub(super) fn abandoned_outcome(&self) -> Option<DispatchOutcome> {
         let is_gate_closed = self
             .caller_gate
             .as_ref()
             .is_some_and(DispatchCallerGate::is_closed);
-        self.departure_outcome(is_gate_closed, has_unknown_outcome)
+        self.departure_outcome(is_gate_closed)
     }
 
     /// Admits one hand-out: returns guards to hold until the task frame is enqueued, or the
     /// outcome when the dispatch was cancelled, its callers left, or the hand-out deadline passed.
     ///
-    /// Holding the guards orders the enqueue against [`DispatchHandle::cancel`] and
-    /// [`DispatchCallerGate::close`].
+    /// The guards order the enqueue against [`DispatchHandle::cancel`] and [`DispatchCallerGate::close`].
     ///
     /// [`DispatchHandle::cancel`]: super::DispatchHandle::cancel
     pub(super) fn admit_hand_out<'a>(
         &'a self,
         cancel: &'a watch::Receiver<bool>,
-        has_unknown_outcome: bool,
+        hand_outs: &'a HandOutRecord,
     ) -> Result<HandOutGuards<'a>, Box<DispatchOutcome>> {
         let is_cancelled = cancel.borrow();
         if *is_cancelled {
@@ -158,43 +148,32 @@ impl DispatchRequest {
             .as_ref()
             .map(DispatchCallerGate::lock_state);
         let is_gate_closed = open_gate.as_ref().is_some_and(|state| state.is_closed);
-        if let Some(outcome) = self.departure_outcome(is_gate_closed, has_unknown_outcome) {
+        if let Some(outcome) = self.departure_outcome(is_gate_closed) {
             return Err(Box::new(outcome));
         }
         Ok(HandOutGuards {
             _is_cancelled: is_cancelled,
             _open_gate: open_gate,
+            hand_outs,
         })
     }
 
-    fn departure_outcome(
-        &self,
-        is_gate_closed: bool,
-        has_unknown_outcome: bool,
-    ) -> Option<DispatchOutcome> {
+    fn departure_outcome(&self, is_gate_closed: bool) -> Option<DispatchOutcome> {
         let is_past_hand_out = self
             .caller_hand_out_by
             .is_some_and(|hand_out_by| Instant::now() >= hand_out_by);
-        if !is_gate_closed && !is_past_hand_out {
-            return None;
-        }
-        if has_unknown_outcome {
-            return Some(disconnected_outcome(UNKNOWN_OUTCOME_DETAIL));
-        }
-        Some(if is_gate_closed {
-            DispatchOutcome::CallersLeft
+        if is_gate_closed {
+            Some(DispatchOutcome::CallersLeft)
         } else {
-            DispatchOutcome::CallerDeadlineExceeded
-        })
+            is_past_hand_out.then_some(DispatchOutcome::CallerDeadlineExceeded)
+        }
     }
 
     /// Completes when the hand-out deadline passes or every caller leaves; never without either.
     pub(super) async fn abandoned(&self) {
         let caller_deadline = async {
             match self.caller_hand_out_by {
-                Some(hand_out_by) => {
-                    tokio::time::sleep_until(tokio::time::Instant::from_std(hand_out_by)).await;
-                }
+                Some(hand_out_by) => tokio::time::sleep_until(hand_out_by).await,
                 None => std::future::pending().await,
             }
         };
@@ -247,115 +226,15 @@ impl DispatchRequest {
     }
 }
 
-/// Closes once every caller of a dispatch left; no Worker receives the task after it closes.
-///
-/// The owner of the callers closes it, for example when its last caller leaves. Matching holds
-/// its lock while it enqueues a task frame, so a close either comes first and stops the
-/// hand-out, or waits until the frame is enqueued.
-#[derive(Clone, Default)]
-pub struct DispatchCallerGate {
-    inner: Arc<DispatchCallerGateInner>,
-}
-
-#[derive(Default)]
-struct DispatchCallerGateInner {
-    state: Mutex<CallerGateState>,
-    closed: Notify,
-    /// Closes the gate as its lock is taken for this many more times; zero never does.
-    #[cfg(test)]
-    closing_lock_countdown_for_test: std::sync::atomic::AtomicUsize,
-}
-
-#[derive(Default)]
-pub(super) struct CallerGateState {
-    pub(super) is_closed: bool,
-}
-
-impl DispatchCallerGate {
-    /// Creates an open gate.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Closes the gate; once this returns, matching hands the task to no Worker.
-    pub fn close(&self) {
-        self.lock_state().is_closed = true;
-        self.inner.closed.notify_waiters();
-    }
-
-    /// Returns whether the gate is closed.
-    pub fn is_closed(&self) -> bool {
-        self.lock_state().is_closed
-    }
-
-    /// Completes once the gate is closed.
-    pub async fn wait_until_closed(&self) {
-        loop {
-            let closed = self.inner.closed.notified();
-            tokio::pin!(closed);
-            // Registers before the check, so a close in between still wakes this wait.
-            closed.as_mut().enable();
-            if self.is_closed() {
-                return;
-            }
-            closed.await;
-        }
-    }
-
-    pub(super) fn lock_state(&self) -> MutexGuard<'_, CallerGateState> {
-        #[cfg_attr(
-            not(test),
-            expect(unused_mut, reason = "only tests close the gate here")
-        )]
-        let mut state = self
-            .inner
-            .state
-            .lock()
-            .expect("dispatch caller gate lock poisoned");
-        #[cfg(test)]
-        self.count_down_closing_lock_for_test(&mut state);
-        state
-    }
-
-    /// Makes the `lock_count`-th lock from now close the gate, as a racing last caller would.
-    #[cfg(test)]
-    pub(super) fn close_on_lock_for_test(&self, lock_count: usize) {
-        self.inner
-            .closing_lock_countdown_for_test
-            .store(lock_count, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    #[cfg(test)]
-    fn count_down_closing_lock_for_test(&self, state: &mut CallerGateState) {
-        use std::sync::atomic::Ordering;
-        let countdown = &self.inner.closing_lock_countdown_for_test;
-        let remaining = countdown.load(Ordering::SeqCst);
-        if remaining == 0 {
-            return;
-        }
-        countdown.store(remaining - 1, Ordering::SeqCst);
-        if remaining == 1 {
-            state.is_closed = true;
-        }
-    }
-}
-
-impl fmt::Debug for DispatchCallerGate {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("DispatchCallerGate")
-            .finish_non_exhaustive()
-    }
-}
-
-impl PartialEq for DispatchCallerGate {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.inner, &other.inner)
-    }
-}
-
 /// Locks that keep a cancel or a caller-gate close from passing a hand-out in progress.
 pub(super) struct HandOutGuards<'a> {
     _is_cancelled: watch::Ref<'a, bool>,
     _open_gate: Option<MutexGuard<'a, CallerGateState>>,
+    hand_outs: &'a HandOutRecord,
+}
+
+impl HandOutAdmission for HandOutGuards<'_> {
+    fn record_enqueued(&mut self) {
+        self.hand_outs.record_enqueued();
+    }
 }

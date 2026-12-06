@@ -8,7 +8,9 @@
 
 use std::time::SystemTime;
 
-use dexzd_engine::{RpcInvokeError, RpcWorkerInvoker, WorkerRpcInvocation, WorkerRpcResult};
+use dexzd_engine::{
+    RpcInvokeError, RpcWorkerInvoker, WorkerRpcInvocation, WorkerRpcOutcome, WorkerRpcResult,
+};
 use dexzd_protocol::dex::{
     DispatchTaskErrorReason, PullRouting, PullRoutingSource, WorkerErrorResponse,
     poll_worker_task_frame,
@@ -28,38 +30,39 @@ impl PullWorkerRpcInvoker {
         Self { dispatch }
     }
 
-    async fn invoke(
-        &self,
-        invocation: WorkerRpcInvocation,
-    ) -> Result<WorkerRpcResult, RpcInvokeError> {
+    async fn invoke(&self, invocation: WorkerRpcInvocation) -> WorkerRpcOutcome {
         let remaining = invocation
             .deadline
             .saturating_duration_since(tokio::time::Instant::now());
         let sticky_app_worker_id = invocation.sticky_app_worker_id;
         let task_queue = invocation.task_queue;
-        let mut handle = self
-            .dispatch
-            .dispatch(DispatchRequest {
-                tenant_id: invocation.flow.tenant_id.0,
-                flow_id: invocation.flow.flow_id,
-                flow_type: invocation.flow_type,
-                task_queue: task_queue.clone(),
-                sticky_app_worker_id: Some(sticky_app_worker_id.clone())
-                    .filter(|worker| !worker.is_empty()),
-                payload: DispatchTaskPayload::Rpc(invocation.request),
-                deadline: SystemTime::now() + remaining,
-                sticky_wait: None,
-                dispatch_wait: None,
-                partition: Some(invocation.partition),
-                caller_hand_out_by: invocation
-                    .caller_hand_out_by
-                    .map(tokio::time::Instant::into_std),
-                caller_gate: invocation.caller_gate,
-            })
-            .map_err(|status| RpcInvokeError::NoWorkerAvailable {
-                detail: status.message().to_owned(),
-            })?;
-        loop {
+        let dispatched = self.dispatch.dispatch(DispatchRequest {
+            tenant_id: invocation.flow.tenant_id.0,
+            flow_id: invocation.flow.flow_id,
+            flow_type: invocation.flow_type,
+            task_queue: task_queue.clone(),
+            sticky_app_worker_id: Some(sticky_app_worker_id.clone())
+                .filter(|worker| !worker.is_empty()),
+            payload: DispatchTaskPayload::Rpc(invocation.request),
+            deadline: SystemTime::now() + remaining,
+            sticky_wait: None,
+            dispatch_wait: None,
+            partition: Some(invocation.partition),
+            caller_hand_out_by: invocation.caller_hand_out_by,
+            caller_gate: invocation.caller_gate,
+        });
+        let mut handle = match dispatched {
+            Ok(handle) => handle,
+            Err(status) => {
+                return WorkerRpcOutcome {
+                    result: Err(RpcInvokeError::NoWorkerAvailable {
+                        detail: status.message().to_owned(),
+                    }),
+                    is_handed_out: false,
+                };
+            }
+        };
+        let result = loop {
             match handle.next().await {
                 Some(
                     DispatchEvent::Assigned { .. }
@@ -67,14 +70,18 @@ impl PullWorkerRpcInvoker {
                     | DispatchEvent::Output(_),
                 ) => {}
                 Some(DispatchEvent::Completed(outcome)) => {
-                    return rpc_result(outcome, &task_queue, &sticky_app_worker_id);
+                    break rpc_result(outcome, &task_queue, &sticky_app_worker_id);
                 }
                 None => {
-                    return Err(RpcInvokeError::WorkerDisconnected {
+                    break Err(RpcInvokeError::WorkerDisconnected {
                         detail: "dispatch ended without an outcome".to_owned(),
                     });
                 }
             }
+        };
+        WorkerRpcOutcome {
+            result,
+            is_handed_out: handle.is_handed_out(),
         }
     }
 }
@@ -83,7 +90,7 @@ impl RpcWorkerInvoker for PullWorkerRpcInvoker {
     fn invoke_worker_rpc(
         &self,
         invocation: WorkerRpcInvocation,
-    ) -> BoxFuture<'_, Result<WorkerRpcResult, RpcInvokeError>> {
+    ) -> BoxFuture<'_, WorkerRpcOutcome> {
         Box::pin(self.invoke(invocation))
     }
 }

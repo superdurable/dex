@@ -119,9 +119,9 @@ receives an **UNAVAILABLE** error directly. The default dispatch wait is 10
 seconds, including up to 5 seconds for a sticky queue with connected streams.
 The wait never extends past the method deadline of the attempt. It also ends
 100 milliseconds before the caller's deadline, with **DEADLINE_EXCEEDED**, and
-when every caller has left. No Worker receives the RPC after that. The server
-places the RPC on the Worker's stream before that point; the network may
-deliver it later. Changed in 0.1.40. See
+when every caller has left. The server enqueues the RPC on a Worker's stream
+only before that point; the network may deliver it later. Changed in 0.1.40.
+See
 [Pull Worker dispatch](#pull-worker-dispatch) for the wait settings, and
 [RPC lock conflicts](/reference/server/data-primitive-semantics#rpc-lock-conflicts) for
 the separate lock wait, which fails with **ABORTED**.

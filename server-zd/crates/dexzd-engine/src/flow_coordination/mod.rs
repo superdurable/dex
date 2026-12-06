@@ -36,7 +36,7 @@ pub use flow_coordination_ports::{
     HardDeleteUploadOutcome, HardDeleteUploads, HardDeleteValueReader, HardDeleteValueUploader,
     LoadedOffloadedValues, RpcInvokeError, RpcWorkerInvoker, SegmentedTimeTravelHistory,
     StepQueueStatus, TimeTravelHistoryError, TimeTravelHistoryOpener, TimeTravelRunHistory,
-    WorkerRpcInvocation, WorkerRpcResult,
+    WorkerRpcInvocation, WorkerRpcOutcome, WorkerRpcResult,
 };
 pub use history_reads::{HistoryReadsConfig, HistorySegmentReader};
 pub use registry::{

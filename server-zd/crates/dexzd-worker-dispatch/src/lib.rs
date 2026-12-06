@@ -8,15 +8,16 @@
 
 //! Pull Worker protocol server for server-zd: Worker registration, task queues, matching, cancellation, and keepalive.
 
+mod dispatch_caller_gate;
 mod matching_config;
 mod task_backlog;
 mod worker_registry;
 
+pub use dispatch_caller_gate::DispatchCallerGate;
 pub use matching_config::MatchingConfig;
 pub use task_backlog::{ClaimReply, ClaimResult, HeadsScanToken, QueuedTaskRef, ScannedQueueHead};
 pub use worker_registry::{
-    DispatchCallerGate, DispatchEvent, DispatchHandle, DispatchOutcome, DispatchRequest,
-    DispatchTaskPayload, ReservedStepStream, StepStreamRequest, StepStreamReservation,
-    StepTaskEvent, StepTaskHandle, StepTaskSendFailure, TaskClaim, WorkerDispatch,
-    WorkerTaskService,
+    DispatchEvent, DispatchHandle, DispatchOutcome, DispatchRequest, DispatchTaskPayload,
+    ReservedStepStream, StepStreamRequest, StepStreamReservation, StepTaskEvent, StepTaskHandle,
+    StepTaskSendFailure, TaskClaim, WorkerDispatch, WorkerTaskService,
 };

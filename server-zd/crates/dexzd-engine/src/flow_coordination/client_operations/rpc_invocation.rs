@@ -41,7 +41,7 @@ use crate::flow_coordination::registry::TransactionalRpcAdmission;
 use crate::flow_coordination::rpc_locks::abandoned_rpc_conflict;
 use crate::flow_coordination::{
     FlowAddress, FlowCoordinationError, FlowCoordinatorRegistry, RpcInvokeError,
-    WorkerRpcInvocation, WorkerRpcResult, grpc_code,
+    WorkerRpcInvocation, WorkerRpcOutcome, WorkerRpcResult, grpc_code,
 };
 
 // Commit outcomes may be unknown at this bound; it is independent of the Worker's RPC timeout.
@@ -380,7 +380,7 @@ impl FlowCoordinatorRegistry {
         limits.confirm_a_caller_waits()?;
         let deadline = tokio::time::Instant::now() + self.rpc_worker_timeout(&request);
         if let Some(shared_call) = shared_call {
-            shared_call.record_worker_dispatch_started();
+            shared_call.record_hand_out(true);
         }
         let call = self
             .inner
@@ -403,17 +403,19 @@ impl FlowCoordinatorRegistry {
                 caller_gate,
             });
         // A stalled invoker must not hold the RPC locks past the deadline (plan 8.3).
-        let result = tokio::time::timeout_at(deadline, call)
+        let outcome = tokio::time::timeout_at(deadline, call)
             .await
-            .unwrap_or(Err(RpcInvokeError::DeadlineExceeded));
-        let is_refused_before_hand_out = matches!(
-            result,
-            Err(RpcInvokeError::CallersLeft | RpcInvokeError::CallerDeadlineExceeded)
-        );
-        if let Some(shared_call) = shared_call.filter(|_| is_refused_before_hand_out) {
-            shared_call.record_worker_dispatch_refused();
+            .unwrap_or(WorkerRpcOutcome {
+                result: Err(RpcInvokeError::DeadlineExceeded),
+                is_handed_out: true,
+            });
+        if let Some(shared_call) = shared_call {
+            shared_call.record_hand_out(outcome.is_handed_out);
         }
-        let result = result.map_err(rpc_invoke_error)?;
+        let is_handed_out = outcome.is_handed_out;
+        let result = outcome
+            .result
+            .map_err(|error| rpc_invoke_error(error, is_handed_out))?;
         validate_worker_response(
             WorkerResponse::Rpc(Some(&result.response)),
             &self.inner.config.validation,
@@ -835,33 +837,49 @@ fn has_rpc_effects(response: &InvokeWorkerRpcResponse) -> bool {
             .is_some_and(|mappings| !mappings.mappings.is_empty())
 }
 
-fn rpc_invoke_error(error: RpcInvokeError) -> FlowCoordinationError {
-    match error {
-        RpcInvokeError::WorkerError { response } => FlowCoordinationError::WorkerRpcFailed {
-            worker_error: response,
-        },
-        RpcInvokeError::NoWorkerAvailable { detail }
-        | RpcInvokeError::WorkerDisconnected { detail } => {
-            FlowCoordinationError::Unavailable { detail }
+/// Maps a failed Worker RPC call to the caller's error.
+///
+/// Returns the Worker's own error unchanged. Any other failure keeps its status code; when a
+/// Worker may have run the handler (`is_handed_out`), its detail says the outcome is unknown.
+fn rpc_invoke_error(error: RpcInvokeError, is_handed_out: bool) -> FlowCoordinationError {
+    let (code, detail) = match error {
+        RpcInvokeError::WorkerError { response } => {
+            return FlowCoordinationError::WorkerRpcFailed {
+                worker_error: response,
+            };
         }
-        RpcInvokeError::UnknownRpc { detail } => FlowCoordinationError::rejected(
-            grpc_code::FAILED_PRECONDITION,
-            ErrorSubStatus::Uncategorized,
-            detail,
-        ),
-        RpcInvokeError::DeadlineExceeded => FlowCoordinationError::rejected(
+        RpcInvokeError::NoWorkerAvailable { detail }
+        | RpcInvokeError::WorkerDisconnected { detail } => (grpc_code::UNAVAILABLE, detail),
+        RpcInvokeError::UnknownRpc { detail } => (grpc_code::FAILED_PRECONDITION, detail),
+        RpcInvokeError::DeadlineExceeded => (
             grpc_code::DEADLINE_EXCEEDED,
-            ErrorSubStatus::Uncategorized,
-            "worker RPC deadline exceeded",
+            "worker RPC deadline exceeded".to_owned(),
         ),
-        RpcInvokeError::CallerDeadlineExceeded => FlowCoordinationError::rejected(
+        RpcInvokeError::CallerDeadlineExceeded if !is_handed_out => (
             grpc_code::DEADLINE_EXCEEDED,
-            ErrorSubStatus::Uncategorized,
-            "the caller deadline passed before a Worker received the RPC; no Worker ran it",
-        ),
-        RpcInvokeError::CallersLeft => FlowCoordinationError::Unavailable {
-            detail: "every caller left before a Worker received the RPC; no Worker ran it"
+            "the caller deadline passed before a Worker received the RPC; no Worker ran it"
                 .to_owned(),
-        },
+        ),
+        RpcInvokeError::CallerDeadlineExceeded => (
+            grpc_code::DEADLINE_EXCEEDED,
+            "the caller deadline passed while the RPC waited for another Worker".to_owned(),
+        ),
+        RpcInvokeError::CallersLeft => (
+            grpc_code::UNAVAILABLE,
+            "every caller left while the RPC waited for a Worker".to_owned(),
+        ),
+    };
+    let detail = if is_handed_out {
+        format!("{detail}; {HANDED_OUT_OUTCOME_DETAIL}")
+    } else {
+        detail
+    };
+    if code == grpc_code::UNAVAILABLE {
+        FlowCoordinationError::Unavailable { detail }
+    } else {
+        FlowCoordinationError::rejected(code, ErrorSubStatus::Uncategorized, detail)
     }
 }
+
+const HANDED_OUT_OUTCOME_DETAIL: &str =
+    "a Worker may have run the RPC handler, so the outcome is unknown";

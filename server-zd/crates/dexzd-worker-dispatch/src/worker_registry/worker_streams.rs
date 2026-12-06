@@ -103,6 +103,16 @@ pub(super) enum TaskSendError {
     LeaseInvalid,
 }
 
+/// What an admitted hand-out holds until its task frame is enqueued.
+pub(super) trait HandOutAdmission {
+    /// Records that the task frame was enqueued on the Worker's stream.
+    fn record_enqueued(&mut self);
+}
+
+impl HandOutAdmission for () {
+    fn record_enqueued(&mut self) {}
+}
+
 /// Why a task frame that needed admission did not go out.
 pub(super) enum AdmittedSendError<E> {
     /// The send failed as an unconditional send fails.
@@ -170,35 +180,58 @@ pub(super) fn send_task_frame(
     task_type: &TaskTypeKey,
     task_frame: dexzd_protocol::dex::PollWorkerTask,
 ) -> Result<mpsc::Receiver<AssignmentFrame>, TaskSendError> {
+    // RPC hand-outs must pass hand-out admission, which records them.
+    debug_assert_eq!(task_type.kind, TaskKind::Step, "an RPC skipped admission");
     let admit_always = || Ok::<(), std::convert::Infallible>(());
-    send_admitted_task_frame(
-        dispatch,
-        worker,
-        task_id,
-        task_type,
-        task_frame,
-        admit_always,
+    let prepared = PreparedTaskFrame::new(task_id, task_type, task_frame);
+    send_admitted_task_frame(dispatch, worker, prepared, admit_always).map_err(
+        |error| match error {
+            AdmittedSendError::Send(error) => error,
+            AdmittedSendError::Refused(never) => match never {},
+        },
     )
-    .map_err(|error| match error {
-        AdmittedSendError::Send(error) => error,
-        AdmittedSendError::Refused(never) => match never {},
-    })
 }
 
-/// Sends like [`send_task_frame`] once `admit` passes under the stream's state lock.
+/// A task frame and its assignment, built before hand-out admission so admission is last.
+pub(super) struct PreparedTaskFrame {
+    assignment: Assignment,
+    response: Result<PollWorkerTaskResponse, Status>,
+    receiver: mpsc::Receiver<AssignmentFrame>,
+}
+
+impl PreparedTaskFrame {
+    pub(super) fn new(
+        task_id: &str,
+        task_type: &TaskTypeKey,
+        task_frame: dexzd_protocol::dex::PollWorkerTask,
+    ) -> Self {
+        let (sender, receiver) = mpsc::channel(32);
+        Self {
+            assignment: Assignment {
+                task_id: task_id.to_owned(),
+                task_type: task_type.clone(),
+                frames: sender,
+                has_output: false,
+            },
+            response: Ok(PollWorkerTaskResponse {
+                frame: Some(poll_worker_task_response::Frame::Task(task_frame)),
+            }),
+            receiver,
+        }
+    }
+}
+
+/// Sends like [`send_task_frame`]; `admit` is the hand-out admission point, right before the enqueue.
 ///
-/// The guard `admit` returns is held until the frame is enqueued, so whatever it locks is
-/// ordered against the enqueue.
+/// The guard `admit` returns is held through the enqueue. The network may deliver the frame later.
 ///
 /// Returns the receiver of the Worker's frames, [`AdmittedSendError::Refused`] with the error of
 /// `admit` (the stream stays with the caller), or [`AdmittedSendError::Send`] as
 /// [`send_task_frame`] fails.
-pub(super) fn send_admitted_task_frame<G, E>(
+pub(super) fn send_admitted_task_frame<G: HandOutAdmission, E>(
     dispatch: &WorkerDispatch,
     worker: &WorkerStream,
-    task_id: &str,
-    task_type: &TaskTypeKey,
-    task_frame: dexzd_protocol::dex::PollWorkerTask,
+    prepared: PreparedTaskFrame,
     admit: impl FnOnce() -> Result<G, E>,
 ) -> Result<mpsc::Receiver<AssignmentFrame>, AdmittedSendError<E>> {
     // Read before the state lock: stream readers hold this watch while taking that lock.
@@ -210,20 +243,21 @@ pub(super) fn send_admitted_task_frame<G, E>(
     if !dispatch.may_hand_out_tasks() {
         return Err(AdmittedSendError::Send(TaskSendError::LeaseInvalid));
     }
-    let admission = admit().map_err(AdmittedSendError::Refused)?;
-    let (sender, receiver) = mpsc::channel(32);
-    state.current = Some(Assignment {
-        task_id: task_id.to_owned(),
-        task_type: task_type.clone(),
-        frames: sender,
-        has_output: false,
-    });
-    let is_sent = worker
-        .output
-        .send(Ok(PollWorkerTaskResponse {
-            frame: Some(poll_worker_task_response::Frame::Task(task_frame)),
-        }))
-        .is_ok();
+    let mut admission = admit().map_err(AdmittedSendError::Refused)?;
+    #[cfg(test)]
+    if let Some(hook) = &*dispatch
+        .inner
+        .admitted_hand_out_hook_for_test
+        .lock()
+        .unwrap()
+    {
+        hook();
+    }
+    state.current = Some(prepared.assignment);
+    let is_sent = worker.output.send(prepared.response).is_ok();
+    if is_sent {
+        admission.record_enqueued();
+    }
     drop(admission);
     if !is_sent {
         state.current = None;
@@ -231,7 +265,7 @@ pub(super) fn send_admitted_task_frame<G, E>(
         dispatch.disconnect(worker.id);
         return Err(AdmittedSendError::Send(TaskSendError::NotDelivered));
     }
-    Ok(receiver)
+    Ok(prepared.receiver)
 }
 
 /// How an assignment ended on its stream.
