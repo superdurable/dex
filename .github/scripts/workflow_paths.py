@@ -58,10 +58,10 @@ NAME_PATTERN = re.compile(r"^name: (?P<name>.+?)\s*$")
 LIST_ITEM_PATTERN = re.compile(r"^(?P<indent> *)- *(?P<value>.+?)\s*$")
 SUPPORTED_GLOB_PATTERN = re.compile(r"^[A-Za-z0-9_./*-]+$")
 GATE_FILTER_OUTPUT_PATTERN = re.compile(
-    r"^\s+(?P<variable>FILTER_[A-Z_]+): \$\{\{ steps\.filter\.outputs\.(?P<filter>[a-z_]+) \}\}\s*$"
+    r"^\s+(?P<variable>FILTER_[A-Z0-9_]+): \$\{\{ steps\.filter\.outputs\.(?P<filter>[a-z0-9_]+) \}\}\s*$"
 )
 GATE_EXPECTED_PATTERN = re.compile(
-    r'^\s+\[\[ "\$(?P<variable>FILTER_[A-Z_]+)" == "true" \]\] && expected\+=\("(?P<name>[^"]+)"\)\s*$'
+    r'^\s+\[\[ "\$(?P<variable>FILTER_[A-Z0-9_]+)" == "true" \]\] && expected\+=\("(?P<name>[^"]+)"\)\s*$'
 )
 
 
