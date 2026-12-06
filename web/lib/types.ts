@@ -117,6 +117,13 @@ export interface StreamMessage {
   source: string;
 }
 
+export const InternalTimerStatus = {
+  Unspecified: 0,
+  Pending: 1,
+  Fired: 2,
+  Skipped: 3,
+} as const;
+
 export interface ActiveStepExecution {
   waitForPullRouting?: Record<string, unknown>;
   executePullRouting?: Record<string, unknown>;

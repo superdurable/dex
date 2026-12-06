@@ -20,7 +20,7 @@ import {
   stepEvent,
   type HistoryTestServer,
 } from '@/lib/historyTestServer';
-import type { FlowHistoryEvent, FlowState, FlowSummary, HistoryPage } from '@/lib/types';
+import type { ActiveStepExecution, FlowHistoryEvent, FlowState, FlowSummary, HistoryPage } from '@/lib/types';
 import { sessionTaskQueue } from '../agents/sessionFork';
 import { RUN_COPY } from '../workspace/runCopy';
 import { RunDetailsPage } from './RunDetailsPage';
@@ -390,6 +390,125 @@ describe('run attempts on the run page', () => {
       expect.any(Error),
     );
     warn.mockRestore();
+  });
+});
+
+describe('live Step state without new History events', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-24T17:00:00Z'));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  function mockLiveStepState(step: ActiveStepExecution) {
+    const lineage = [
+      firstAttemptLineage[0],
+      stepEvent(2, 'StepWaitForCompleted', { stepExecutionId: step.stepExecutionId, stepType: step.stepType }),
+    ];
+    let state = { ...emptyState, activeStepExecutions: [step] };
+    const fetchMock = vi.fn(async (input: string) => {
+      const url = new URL(input, 'http://dex.test');
+      if (url.pathname === '/api/flows/summary') return Response.json(summary(1));
+      if (url.pathname === '/api/flows/state') return Response.json(state);
+      if (url.pathname === '/api/flows/history') return Response.json(lineagePage(lineage, url.searchParams));
+      if (isNewestEventProbe(url)) return Response.json({ eventAvailable: true, availableInternalEventId: '2' });
+      if (url.pathname === '/api/flows/wait') return new Promise<Response>(() => {});
+      throw new Error(`unexpected request ${input}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return {
+      setStep: (activeStep: ActiveStepExecution) => { state = { ...state, activeStepExecutions: [activeStep] }; },
+      stateRequests: () => fetchMock.mock.calls.filter(([url]) => url.startsWith('/api/flows/state?')).length,
+      nonStateRequests: () => fetchMock.mock.calls.filter(([url]) => !url.startsWith('/api/flows/state?')).length,
+    };
+  }
+
+  const charge: ActiveStepExecution = {
+    stepExecutionId: 'Charge-1',
+    fromStepExecutionId: '',
+    stepType: 'Charge',
+    phase: 'Active',
+    stepExecutionLocals: [],
+    timers: [],
+    executeInvocation: { phase: 1, attempt: 1, pendingReason: 1 },
+  };
+
+  it('follows known retry deadlines while History is unchanged', async () => {
+    const backoff: ActiveStepExecution = {
+      ...charge,
+      executeInvocation: { phase: 3, attempt: 2, backoffFiresAtTime: '2026-10-24T17:00:05Z' },
+      lastFailureInfo: { details: { originalWorkerErrorDetail: 'payment provider unavailable' } },
+    };
+    const dex = mockLiveStepState(backoff);
+    await act(async () => { renderRun('/v1/flows/order-1/run-1?view=overview'); });
+    expect(screen.getByText('Backoff')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Last failure' })).toBeTruthy();
+    expect(screen.getByText('payment provider unavailable')).toBeTruthy();
+
+    dex.setStep({
+      ...backoff,
+      executeInvocation: { phase: 3, attempt: 3, backoffFiresAtTime: '2026-10-24T17:00:12Z' },
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5249); });
+    expect(dex.stateRequests()).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(dex.stateRequests()).toBe(2);
+    expect(screen.getByText('Attempt').closest('dt')?.nextElementSibling?.textContent).toBe('3');
+    expect(screen.getByText('Backoff ends')).toBeTruthy();
+
+    dex.setStep({ ...charge, executeInvocation: { phase: 2, attempt: 3 } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(7000); });
+    expect(dex.stateRequests()).toBe(3);
+    expect(screen.getByText('Phase').closest('dt')?.nextElementSibling?.textContent).toBe('Running');
+    expect(screen.queryByText('Backoff ends')).toBeNull();
+  });
+
+  it('reads state once at the Timer deadline and replaces the Timeline countdown', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(min-width: 761px)',
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const dex = mockLiveStepState({
+      ...charge,
+      phase: 'Waiting',
+      executeInvocation: undefined,
+      timers: [{ conditionId: 'deadline', status: 'INTERNAL_TIMER_STATUS_PENDING', firingUnixTimestampSeconds: Date.now() / 1000 + 8 }],
+    });
+    await act(async () => { renderRun('/v1/flows/order-1/run-1?view=timeline'); });
+    expect(screen.getByRole('button', { name: /^Now · waiting · fires in/ })).toBeTruthy();
+    const nonStateRequests = dex.nonStateRequests();
+    await act(async () => { await vi.advanceTimersByTimeAsync(8249); });
+    expect(dex.stateRequests()).toBe(1);
+    dex.setStep(charge);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(screen.getByRole('button', { name: 'Now · waiting for a Worker' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Now · waiting · fires in/ })).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(dex.stateRequests()).toBe(2);
+    expect(dex.nonStateRequests()).toBe(nonStateRequests);
+  });
+
+  it('does not schedule state reads when no transition time is known', async () => {
+    const dex = mockLiveStepState(charge);
+    await act(async () => { renderRun('/v1/flows/order-1/run-1?view=overview'); });
+    expect(screen.getByText('Waiting for a Worker')).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(dex.stateRequests()).toBe(1);
+  });
+
+  it('does not reread the same deadline when the returned state is unchanged', async () => {
+    const dex = mockLiveStepState({
+      ...charge,
+      executeInvocation: { phase: 3, attempt: 2, backoffFiresAtTime: '2026-10-24T17:00:02Z' },
+    });
+    await act(async () => { renderRun('/v1/flows/order-1/run-1?view=overview'); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2250); });
+    expect(dex.stateRequests()).toBe(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(dex.stateRequests()).toBe(2);
   });
 });
 
