@@ -15,8 +15,9 @@ use std::time::{Duration, Instant};
 use dexzd_object_store::ObjectStore;
 use dexzd_protocol::dexzd::v1::SnapshotReference;
 use dexzd_storage::{
-    InMemoryLocalStore, LocalReadView, RestoredLocalStore, RocksDbLocalStore, RocksDbStoreOptions,
-    restore_snapshot_with_lineage_id,
+    ChildDirectory, DirectoryTreeRemoval, InMemoryLocalStore, LocalReadView, ParentDirectory,
+    RestoredLocalStore, RocksDbLocalStore, RocksDbStoreOptions,
+    remove_directory_tree_on_parent_device, restore_snapshot_with_lineage_id,
 };
 use uuid::{Uuid, Version};
 
@@ -195,7 +196,9 @@ async fn restore_in_memory(
 ) -> Result<RestoredLocalStore, EngineStartError> {
     Ok(match requirements.snapshot {
         Some(snapshot) => {
-            let directory = std::env::temp_dir().join(format!("dexzd-restore-{}", Uuid::now_v7()));
+            let temporary_parent = std::env::temp_dir();
+            let directory_name = OsString::from(format!("dexzd-restore-{}", Uuid::now_v7()));
+            let directory = temporary_parent.join(&directory_name);
             let restored = restore_snapshot_with_lineage_id(
                 object_store,
                 &snapshot.manifest_key,
@@ -205,7 +208,8 @@ async fn restore_in_memory(
             )
             .await?;
             if matches!(restored, RestoredLocalStore::Memory(_))
-                && let Err(error) = std::fs::remove_dir_all(&directory)
+                && let Err(error) =
+                    remove_directory_tree_on_parent_device(&temporary_parent, &directory_name)
             {
                 tracing::warn!(path = %directory.display(), error = %error, "failed to remove snapshot restore directory");
             }
@@ -520,8 +524,13 @@ fn delete_set_aside_stores_except_newest(
         tracing::warn!(path = %directory.display(), "cannot match set-aside stores of a local store without a UTF-8 name");
         return;
     };
-    let mut set_aside_stores = match list_set_aside_stores(parent, prefix) {
-        Ok(stores) => stores,
+    // One open parent lists and removes, so a retargeted parent path cannot swap candidates.
+    let listed = ParentDirectory::open(parent).and_then(|parent_directory| {
+        let stores = list_set_aside_stores(&parent_directory, prefix)?;
+        Ok((parent_directory, stores))
+    });
+    let (parent_directory, mut set_aside_stores) = match listed {
+        Ok(listed) => listed,
         Err(error) => {
             tracing::warn!(path = %parent.display(), error = %error, "failed to list set-aside local stores");
             return;
@@ -540,9 +549,16 @@ fn delete_set_aside_stores_except_newest(
     // UUIDv7 bytes start with the creation time, so this sorts oldest first.
     set_aside_stores.sort_unstable_by_key(|(id, _)| *id);
     let deleted_count = set_aside_stores.len().saturating_sub(kept_count);
-    for (_, path) in set_aside_stores.into_iter().take(deleted_count) {
-        match std::fs::remove_dir_all(&path) {
-            Ok(()) => tracing::info!(path = %path.display(), "deleted a set-aside local store"),
+    for (_, store) in set_aside_stores.into_iter().take(deleted_count) {
+        let path = parent.join(store.name());
+        // A kept store is logged by the removal and retried at each start.
+        match parent_directory.remove_child_directory_tree(&store) {
+            Ok(DirectoryTreeRemoval::Removed) => {
+                tracing::info!(path = %path.display(), "deleted a set-aside local store");
+            }
+            Ok(DirectoryTreeRemoval::KeptOnOtherDevice) => {}
+            // Something changes the stores while cleanup runs, so the next start continues.
+            Ok(DirectoryTreeRemoval::KeptChangedEntry) => return,
             Err(error) => {
                 tracing::warn!(path = %path.display(), error = %error, "failed to delete a set-aside local store");
             }
@@ -550,43 +566,26 @@ fn delete_set_aside_stores_except_newest(
     }
 }
 
-/// Returns the UUIDv7 and path of every directory in `parent` named `<prefix><uuidv7>`, in
-/// directory order, skipping entries that cannot be read.
+/// Returns the UUIDv7 and listed directory of every directory in `parent` named
+/// `<prefix><uuidv7>`, in directory order, skipping entries that cannot be read.
 ///
 /// Returns an I/O error only when `parent` cannot be listed.
 fn list_set_aside_stores(
-    parent: &Path,
+    parent: &ParentDirectory,
     prefix: &str,
-) -> Result<Vec<(Uuid, PathBuf)>, std::io::Error> {
+) -> Result<Vec<(Uuid, ChildDirectory)>, std::io::Error> {
     let mut stores = Vec::new();
-    for entry in std::fs::read_dir(parent)? {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(error) => {
-                tracing::warn!(path = %parent.display(), error = %error, "skipped an unreadable entry while listing set-aside local stores");
-                continue;
-            }
-        };
-        let file_type = match entry.file_type() {
-            Ok(file_type) => file_type,
-            Err(error) => {
-                tracing::warn!(path = %entry.path().display(), error = %error, "skipped an entry of unknown type while listing set-aside local stores");
-                continue;
-            }
-        };
-        // set_aside renames a directory, so files and symbolic links are someone else's.
-        if !file_type.is_dir() {
-            continue;
-        }
-        let file_name = entry.file_name();
-        let Some(suffix) = file_name
+    // set_aside renames a directory, so files and symbolic links are someone else's.
+    for directory in parent.child_directories()? {
+        let Some(suffix) = directory
+            .name()
             .to_str()
             .and_then(|name| name.strip_prefix(prefix))
         else {
             continue;
         };
         if let Some(id) = parse_set_aside_id(suffix) {
-            stores.push((id, entry.path()));
+            stores.push((id, directory));
         }
     }
     Ok(stores)

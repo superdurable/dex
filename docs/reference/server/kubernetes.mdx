@@ -191,7 +191,9 @@ the directory in place. Examples are another process that holds the store open,
 and a permission error. Stop the other process or fix the permissions, then
 restart. If the store itself cannot be read, for example after a disk error,
 stop the node, move or delete the store directory, and restart. The node then
-rebuilds the store from object storage.
+rebuilds the store from object storage. Before you delete a store directory or
+a set-aside copy by hand, unmount every file system mounted inside it. A
+recursive delete such as **rm -rf** also deletes the files of those mounts.
 
 The node also sets aside a store that is newer than the metadata in object
 storage, and logs an error. That copy may be the only local evidence that the
@@ -200,14 +202,28 @@ metadata went backwards.
 After each successful start, the node deletes older set-aside directories. It
 keeps the newest **localStorage.retainedSetAsideStoreCount** of them for
 diagnosis, 1 by default. A copy that the current start set aside always counts
-as the newest. Set the count to 0 to keep none: the node then deletes every copy
-at once, including a copy of a store that was newer than the metadata.
+as the newest. Set the count to 0 to keep none: the node then tries to remove
+every copy at once, including a copy of a store that was newer than the
+metadata.
 
 The node logs each path it deletes. A failed deletion logs a warning and does
 not stop startup. The node deletes only directories that it set aside for this
 store. It never sets aside or deletes the active store while another process
 holds its lock. The node never opens a set-aside copy again. Cleanup does not
 check whether another tool has a set-aside copy open.
+
+Changed in 0.1.40: cleanup lists and removes the set-aside copies through one
+handle of their parent directory. It removes symbolic links without following
+them. It keeps every subtree on a different device than the parent directory,
+such as a volume mounted inside a copy, and logs a warning. Each later start
+tries that copy again while it is older than the retained copies. Unmount the
+file system, then delete the copy by hand. Cleanup cannot detect a bind mount
+of the same file system, and it removes the files under one, so keep every
+mount out of **localStorage.directory**, or unmount it before cleanup runs.
+Cleanup expects the parent directory and the set-aside copies to stay
+unchanged while it runs. When a copy or a directory inside it is replaced
+while cleanup runs, cleanup stops, logs a warning, and leaves the rest for the
+next start.
 
 Each snapshot writes a checkpoint of the store to its own directory, and
 deletes it when the upload ends. The checkpoint can hard-link SST and other

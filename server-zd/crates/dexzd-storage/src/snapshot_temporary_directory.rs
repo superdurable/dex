@@ -9,17 +9,18 @@
 use std::ffi::{CStr, CString, OsStr};
 use std::fs;
 use std::io;
-use std::os::fd::{AsFd, OwnedFd};
+use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use rustix::fs::{
-    AtFlags, Dev, Dir, FileType, Mode, OFlags, fstat, mkdirat, openat, statat, unlinkat,
-};
+use rustix::fs::{Dev, Dir, Mode, OFlags, fstat, mkdirat, openat};
 use rustix::io::Errno;
 use uuid::{Uuid, Variant, Version};
 
+use crate::directory_tree_removal::{
+    EntryDeviceReader, TreeRemoval, TreeWalk, device_from_stat, is_dot_entry, remove_entry_tree,
+};
 use crate::local_store::StorageResult;
 
 /// Store subdirectory holding snapshot checkpoints; only the store's lock holder uses it.
@@ -182,7 +183,11 @@ enum InStoreCreationFailure {
 /// Deletes leftover checkpoints in `<store_directory>/dexzd-snapshot-checkpoints` until
 /// `deadline`; the caller holds the store open.
 pub(crate) fn delete_leftover_snapshot_checkpoints(store_directory: &Path, deadline: Instant) {
-    delete_leftover_snapshot_checkpoints_until(store_directory, &mut || Instant::now() >= deadline);
+    delete_leftover_snapshot_checkpoints_until(
+        store_directory,
+        &mut || Instant::now() >= deadline,
+        &device_from_stat,
+    );
 }
 
 /// Deletes the UUIDv7-named entries of `<store_directory>/dexzd-snapshot-checkpoints` and keeps
@@ -190,10 +195,12 @@ pub(crate) fn delete_leftover_snapshot_checkpoints(store_directory: &Path, deadl
 ///
 /// It stops once `has_expired` returns true. It asks before it opens the store directory, before
 /// it opens the checkpoints directory, before it handles each entry, and before each unlink.
-/// Failures only log; a later call continues.
+/// Failures only log; a later call continues. It reads each entry's device with
+/// `read_entry_device`.
 pub(crate) fn delete_leftover_snapshot_checkpoints_until(
     store_directory: &Path,
     has_expired: &mut dyn FnMut() -> bool,
+    read_entry_device: &EntryDeviceReader,
 ) {
     let checkpoints_path = store_directory.join(SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME);
     let out_of_time = || {
@@ -224,9 +231,15 @@ pub(crate) fn delete_leftover_snapshot_checkpoints_until(
     };
     // Some file systems skip entries that a listing unlinks as it goes, so list again.
     loop {
-        match delete_listed_checkpoints(&checkpoints, &checkpoints_path, device, has_expired) {
+        match delete_listed_checkpoints(
+            &checkpoints,
+            &checkpoints_path,
+            device,
+            has_expired,
+            read_entry_device,
+        ) {
             Ok(CheckpointsPass::RemovedSome) => {}
-            Ok(CheckpointsPass::RemovedNone) => return,
+            Ok(CheckpointsPass::RemovedNone | CheckpointsPass::StoppedAtChangedEntry) => return,
             Ok(CheckpointsPass::OutOfTime) => {
                 out_of_time();
                 return;
@@ -244,6 +257,8 @@ enum CheckpointsPass {
     RemovedSome,
     RemovedNone,
     OutOfTime,
+    /// A checkpoint changed identity while it was removed.
+    StoppedAtChangedEntry,
 }
 
 /// Deletes the UUIDv7-named entries of one listing of `checkpoints`, at `checkpoints_path`.
@@ -254,6 +269,7 @@ fn delete_listed_checkpoints(
     checkpoints_path: &Path,
     device: Dev,
     has_expired: &mut dyn FnMut() -> bool,
+    read_entry_device: &EntryDeviceReader,
 ) -> io::Result<CheckpointsPass> {
     let mut pass = CheckpointsPass::RemovedNone;
     for entry in Dir::read_from(checkpoints)? {
@@ -270,13 +286,22 @@ fn delete_listed_checkpoints(
             tracing::info!(path = %path.display(), "kept an entry that is not a snapshot checkpoint");
             continue;
         }
-        match remove_entry_tree(checkpoints, name, device, has_expired) {
+        let mut walk = TreeWalk::new(device, read_entry_device, has_expired);
+        match remove_entry_tree(checkpoints, name, &mut walk) {
             Ok(TreeRemoval::Removed) => {
                 pass = CheckpointsPass::RemovedSome;
                 tracing::info!(path = %path.display(), "deleted a leftover snapshot checkpoint");
             }
             Ok(TreeRemoval::KeptOnOtherDevice) => {
                 tracing::warn!(path = %path.display(), "kept a leftover snapshot checkpoint that contains another file system");
+            }
+            // Another listing would treat the replacement as stable, so this call stops.
+            Ok(TreeRemoval::KeptChangedEntry) => {
+                if walk.has_kept_other_device {
+                    tracing::warn!(path = %path.display(), "kept a leftover snapshot checkpoint that contains another file system");
+                }
+                tracing::warn!(path = %path.display(), "kept a leftover snapshot checkpoint that changed during cleanup; the next start continues");
+                return Ok(CheckpointsPass::StoppedAtChangedEntry);
             }
             Ok(TreeRemoval::OutOfTime) => return Ok(CheckpointsPass::OutOfTime),
             Err(error) => {
@@ -285,15 +310,6 @@ fn delete_listed_checkpoints(
         }
     }
     Ok(pass)
-}
-
-/// What removing one entry tree did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TreeRemoval {
-    Removed,
-    /// Part of the tree is on another device, such as a mount point, and stays.
-    KeptOnOtherDevice,
-    OutOfTime,
 }
 
 /// Returns whether `error` is permission denied or a name that is too long.
@@ -380,90 +396,16 @@ fn delete_checkpoint(store_directory: &Path, name: &CStr) -> io::Result<()> {
             "the snapshot checkpoints directory is gone",
         ));
     };
-    match remove_entry_tree(&checkpoints, name, device, &mut || false)? {
+    let mut never_expires = || false;
+    let mut walk = TreeWalk::new(device, &device_from_stat, &mut never_expires);
+    match remove_entry_tree(&checkpoints, name, &mut walk)? {
         TreeRemoval::Removed => Ok(()),
         TreeRemoval::KeptOnOtherDevice | TreeRemoval::OutOfTime => Err(io::Error::other(
             "part of the directory is on another file system",
         )),
-    }
-}
-
-/// Removes entry `name` of `parent` and its tree on `device`; links are removed, never
-/// followed. It stops once `has_expired` returns true, asked before each entry and unlink.
-///
-/// Returns what it removed, or the first I/O error. An entry that vanished counts as removed.
-fn remove_entry_tree(
-    parent: &impl AsFd,
-    name: &CStr,
-    device: Dev,
-    has_expired: &mut dyn FnMut() -> bool,
-) -> io::Result<TreeRemoval> {
-    let entry = match statat(parent, name, AtFlags::SYMLINK_NOFOLLOW) {
-        Ok(entry) => entry,
-        Err(Errno::NOENT) => return Ok(TreeRemoval::Removed),
-        Err(error) => return Err(error.into()),
-    };
-    if entry.st_dev != device {
-        return Ok(TreeRemoval::KeptOnOtherDevice);
-    }
-    if FileType::from_raw_mode(entry.st_mode) != FileType::Directory {
-        if has_expired() {
-            return Ok(TreeRemoval::OutOfTime);
-        }
-        return unlink_entry(parent, name, AtFlags::empty());
-    }
-    let directory = match openat(
-        parent,
-        name,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::empty(),
-    ) {
-        Ok(directory) => directory,
-        Err(Errno::NOENT) => return Ok(TreeRemoval::Removed),
-        Err(error) => return Err(error.into()),
-    };
-    // The entry may have been replaced after statat.
-    if fstat(&directory)?.st_dev != device {
-        return Ok(TreeRemoval::KeptOnOtherDevice);
-    }
-    let mut is_complete = true;
-    loop {
-        let mut has_removed_entry = false;
-        for child in Dir::read_from(&directory)? {
-            let child = child?;
-            if is_dot_entry(child.file_name()) {
-                continue;
-            }
-            if has_expired() {
-                return Ok(TreeRemoval::OutOfTime);
-            }
-            match remove_entry_tree(&directory, child.file_name(), device, has_expired)? {
-                TreeRemoval::Removed => has_removed_entry = true,
-                TreeRemoval::KeptOnOtherDevice => is_complete = false,
-                TreeRemoval::OutOfTime => return Ok(TreeRemoval::OutOfTime),
-            }
-        }
-        // Some file systems skip entries that a listing unlinks as it goes, so list again.
-        if !has_removed_entry {
-            break;
-        }
-    }
-    if !is_complete {
-        return Ok(TreeRemoval::KeptOnOtherDevice);
-    }
-    if has_expired() {
-        return Ok(TreeRemoval::OutOfTime);
-    }
-    unlink_entry(parent, name, AtFlags::REMOVEDIR)
-}
-
-/// Unlinks entry `name` of `parent` with `flags`.
-///
-/// Returns [`TreeRemoval::Removed`], also when the entry already vanished, or the I/O error.
-fn unlink_entry(parent: &impl AsFd, name: &CStr, flags: AtFlags) -> io::Result<TreeRemoval> {
-    match unlinkat(parent, name, flags) {
-        Ok(()) | Err(Errno::NOENT) => Ok(TreeRemoval::Removed),
-        Err(error) => Err(error.into()),
+        TreeRemoval::KeptChangedEntry => Err(io::Error::other(
+            "part of the directory changed during cleanup",
+        )),
     }
 }
 
@@ -483,9 +425,4 @@ fn is_checkpoint_name(name: &str) -> bool {
             && id.get_variant() == Variant::RFC4122
             && id.hyphenated().to_string() == name
     })
-}
-
-/// Returns whether `name` is `.` or `..`.
-fn is_dot_entry(name: &CStr) -> bool {
-    name == c"." || name == c".."
 }
