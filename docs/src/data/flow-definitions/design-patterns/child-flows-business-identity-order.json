@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "generatedAt": "2026-12-06T08:38:38Z",
+  "generatedAt": "2026-12-06T09:10:17Z",
   "valid": true,
   "source": {
     "language": "python",
@@ -550,19 +550,39 @@
       "kind": "resource_read",
       "from": "resource:attribute:SHIPMENT_RECORDS",
       "to": "rpc:record_shipment_outcome",
-      "label": "load_attribute_maps",
+      "label": "get",
       "span": {
-        "startLine": 461,
-        "startColumn": 30,
-        "endLine": 461,
-        "endColumn": 46
+        "startLine": 387,
+        "startColumn": 37,
+        "endLine": 387,
+        "endColumn": 74
       },
       "metadata": {
-        "phase": "rpc"
+        "function": "load_shipment_record",
+        "phase": "rpc",
+        "via": "helper"
       }
     },
     {
       "id": "edge:0010",
+      "kind": "resource_read",
+      "from": "resource:attribute:SHIPMENT_RECORDS",
+      "to": "step:RecordShipmentEnd",
+      "label": "get",
+      "span": {
+        "startLine": 387,
+        "startColumn": 37,
+        "endLine": 387,
+        "endColumn": 74
+      },
+      "metadata": {
+        "function": "load_shipment_record",
+        "phase": "execute",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0011",
       "kind": "resource_write",
       "from": "rpc:record_shipment_outcome",
       "to": "resource:attribute:PENDING_SHIPMENT_REPORTS",
@@ -578,7 +598,7 @@
       }
     },
     {
-      "id": "edge:0011",
+      "id": "edge:0012",
       "kind": "resource_write",
       "from": "rpc:record_shipment_outcome",
       "to": "resource:attribute:SHIPMENT_RECORDS",
@@ -594,7 +614,7 @@
       }
     },
     {
-      "id": "edge:0012",
+      "id": "edge:0013",
       "kind": "resource_lock",
       "from": "rpc:record_shipment_outcome",
       "to": "resource:attribute:SHIPMENT_RECORDS_LOCK",
@@ -611,7 +631,7 @@
       }
     },
     {
-      "id": "edge:0013",
+      "id": "edge:0014",
       "kind": "resource_write",
       "from": "step:ClaimShipment",
       "to": "resource:attribute:PENDING_SHIPMENT_REPORTS",
@@ -627,7 +647,7 @@
       }
     },
     {
-      "id": "edge:0014",
+      "id": "edge:0015",
       "kind": "resource_write",
       "from": "step:ClaimShipment",
       "to": "resource:attribute:SHIPMENT_RECORDS",
@@ -643,7 +663,7 @@
       }
     },
     {
-      "id": "edge:0015",
+      "id": "edge:0016",
       "kind": "resource_lock",
       "from": "step:ClaimShipment",
       "to": "resource:attribute:SHIPMENT_RECORDS_LOCK",
@@ -659,7 +679,7 @@
       }
     },
     {
-      "id": "edge:0016",
+      "id": "edge:0017",
       "kind": "resource_write",
       "from": "step:RecordShipmentEnd",
       "to": "resource:attribute:SHIPMENT_RECORDS",
@@ -675,7 +695,7 @@
       }
     },
     {
-      "id": "edge:0017",
+      "id": "edge:0018",
       "kind": "resource_lock",
       "from": "step:RecordShipmentEnd",
       "to": "resource:attribute:SHIPMENT_RECORDS_LOCK",
@@ -691,7 +711,7 @@
       }
     },
     {
-      "id": "edge:0018",
+      "id": "edge:0019",
       "kind": "resource_write",
       "from": "step:StartShipments",
       "to": "resource:attribute:SHIPMENT_RECORDS",
@@ -707,7 +727,7 @@
       }
     },
     {
-      "id": "edge:0019",
+      "id": "edge:0020",
       "kind": "resource_lock",
       "from": "step:StartShipments",
       "to": "resource:attribute:SHIPMENT_RECORDS_LOCK",

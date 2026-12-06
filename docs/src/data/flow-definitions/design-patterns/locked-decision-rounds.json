@@ -681,6 +681,150 @@
     },
     {
       "id": "edge:0010",
+      "kind": "resource_read",
+      "from": "resource:attribute:ROUND_CANDIDATES",
+      "to": "rpc:submit_claim_withdrawal",
+      "label": "get",
+      "span": {
+        "startLine": 237,
+        "startColumn": 17,
+        "endLine": 237,
+        "endColumn": 56
+      },
+      "metadata": {
+        "function": "read_round_candidates",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0011",
+      "kind": "resource_read",
+      "from": "resource:attribute:ROUND_CANDIDATES",
+      "to": "rpc:submit_reviewer_decision",
+      "label": "get",
+      "span": {
+        "startLine": 237,
+        "startColumn": 17,
+        "endLine": 237,
+        "endColumn": 56
+      },
+      "metadata": {
+        "function": "read_round_candidates",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0012",
+      "kind": "resource_read",
+      "from": "resource:attribute:ROUND_CANDIDATES",
+      "to": "step:ArbitrateDecisionRound",
+      "label": "get",
+      "span": {
+        "startLine": 237,
+        "startColumn": 17,
+        "endLine": 237,
+        "endColumn": 56
+      },
+      "metadata": {
+        "function": "read_round_candidates",
+        "phase": "execute",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0013",
+      "kind": "resource_read",
+      "from": "resource:attribute:ROUND_CANDIDATES",
+      "to": "step:RecoverDecisionRound",
+      "label": "get",
+      "span": {
+        "startLine": 237,
+        "startColumn": 17,
+        "endLine": 237,
+        "endColumn": 56
+      },
+      "metadata": {
+        "function": "read_round_candidates",
+        "phase": "execute",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0014",
+      "kind": "resource_read",
+      "from": "resource:attribute:ROUND_WINDOWS",
+      "to": "rpc:submit_claim_withdrawal",
+      "label": "get",
+      "span": {
+        "startLine": 232,
+        "startColumn": 12,
+        "endLine": 232,
+        "endColumn": 48
+      },
+      "metadata": {
+        "function": "read_round_window",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0015",
+      "kind": "resource_read",
+      "from": "resource:attribute:ROUND_WINDOWS",
+      "to": "rpc:submit_reviewer_decision",
+      "label": "get",
+      "span": {
+        "startLine": 232,
+        "startColumn": 12,
+        "endLine": 232,
+        "endColumn": 48
+      },
+      "metadata": {
+        "function": "read_round_window",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0016",
+      "kind": "resource_read",
+      "from": "resource:attribute:ROUND_WINDOWS",
+      "to": "step:ArbitrateDecisionRound",
+      "label": "get",
+      "span": {
+        "startLine": 232,
+        "startColumn": 12,
+        "endLine": 232,
+        "endColumn": 48
+      },
+      "metadata": {
+        "function": "read_round_window",
+        "phase": "execute",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0017",
+      "kind": "resource_read",
+      "from": "resource:attribute:ROUND_WINDOWS",
+      "to": "step:RecoverDecisionRound",
+      "label": "get",
+      "span": {
+        "startLine": 232,
+        "startColumn": 12,
+        "endLine": 232,
+        "endColumn": 48
+      },
+      "metadata": {
+        "function": "read_round_window",
+        "phase": "execute",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0018",
       "kind": "wait_condition",
       "from": "resource:channel:ROUND_WAKEUPS",
       "to": "wait:ArbitrateDecisionRound:298:16:0",
@@ -693,7 +837,79 @@
       }
     },
     {
-      "id": "edge:0011",
+      "id": "edge:0019",
+      "kind": "resource_write",
+      "from": "rpc:submit_claim_withdrawal",
+      "to": "resource:attribute:ROUND_CANDIDATES",
+      "label": "set",
+      "span": {
+        "startLine": 223,
+        "startColumn": 5,
+        "endLine": 223,
+        "endColumn": 60
+      },
+      "metadata": {
+        "function": "admit_candidate",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0020",
+      "kind": "resource_publish",
+      "from": "rpc:submit_claim_withdrawal",
+      "to": "resource:channel:ROUND_WAKEUPS",
+      "label": "publish",
+      "span": {
+        "startLine": 226,
+        "startColumn": 9,
+        "endLine": 226,
+        "endColumn": 59
+      },
+      "metadata": {
+        "function": "admit_candidate",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0021",
+      "kind": "resource_write",
+      "from": "rpc:submit_reviewer_decision",
+      "to": "resource:attribute:ROUND_CANDIDATES",
+      "label": "set",
+      "span": {
+        "startLine": 223,
+        "startColumn": 5,
+        "endLine": 223,
+        "endColumn": 60
+      },
+      "metadata": {
+        "function": "admit_candidate",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0022",
+      "kind": "resource_publish",
+      "from": "rpc:submit_reviewer_decision",
+      "to": "resource:channel:ROUND_WAKEUPS",
+      "label": "publish",
+      "span": {
+        "startLine": 226,
+        "startColumn": 9,
+        "endLine": 226,
+        "endColumn": 59
+      },
+      "metadata": {
+        "function": "admit_candidate",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0023",
       "kind": "resource_write",
       "from": "step:ArbitrateDecisionRound",
       "to": "resource:attribute:ROUND_OUTCOMES",
@@ -709,7 +925,7 @@
       }
     },
     {
-      "id": "edge:0012",
+      "id": "edge:0024",
       "kind": "resource_write",
       "from": "step:ArbitrateDecisionRound",
       "to": "resource:attribute:ROUND_WINDOWS",
@@ -725,7 +941,7 @@
       }
     },
     {
-      "id": "edge:0013",
+      "id": "edge:0025",
       "kind": "failure_transition",
       "from": "step:ArbitrateDecisionRound",
       "to": "step:RecoverDecisionRound",
@@ -741,7 +957,7 @@
       }
     },
     {
-      "id": "edge:0014",
+      "id": "edge:0026",
       "kind": "resource_write",
       "from": "step:OpenDecisionRound",
       "to": "resource:attribute:CURRENT_ROUND_ID",
@@ -757,7 +973,7 @@
       }
     },
     {
-      "id": "edge:0015",
+      "id": "edge:0027",
       "kind": "resource_write",
       "from": "step:OpenDecisionRound",
       "to": "resource:attribute:ROUND_WINDOWS",
@@ -773,7 +989,7 @@
       }
     },
     {
-      "id": "edge:0016",
+      "id": "edge:0028",
       "kind": "resource_write",
       "from": "step:RecoverDecisionRound",
       "to": "resource:attribute:ROUND_OUTCOMES",
@@ -789,7 +1005,7 @@
       }
     },
     {
-      "id": "edge:0017",
+      "id": "edge:0029",
       "kind": "resource_write",
       "from": "step:RecoverDecisionRound",
       "to": "resource:attribute:ROUND_WINDOWS",
@@ -805,19 +1021,7 @@
       }
     }
   ],
-  "diagnostics": [
-    {
-      "severity": "warning",
-      "code": "unused_resource",
-      "message": "attribute roundCandidates has no direct access in the source file",
-      "span": {
-        "startLine": 173,
-        "startColumn": 1,
-        "endLine": 173,
-        "endColumn": 73
-      }
-    }
-  ],
+  "diagnostics": [],
   "groups": [
     {
       "id": "round",

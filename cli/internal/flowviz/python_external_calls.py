@@ -781,7 +781,13 @@ class ExternalCallAnalyzer:
         root = receiver
         while isinstance(root, (ast.Attribute, ast.Call, ast.Subscript, ast.Await)):
             root = root.func if isinstance(root, ast.Call) else root.value
-        if not isinstance(root, ast.Name) or root.id == "self" or depth > PYTHON_MAXIMUM_HELPER_DEPTH:
+        if depth > PYTHON_MAXIMUM_HELPER_DEPTH:
+            return False
+        if isinstance(root, ast.BoolOp) and isinstance(root.op, ast.Or):
+            return self.are_uncertain_operands(root.values, scope, depth + 1)
+        if isinstance(root, ast.IfExp):
+            return self.are_uncertain_operands([root.body, root.orelse], scope, depth + 1)
+        if not isinstance(root, ast.Name) or root.id == "self":
             return False
         qualified = self.qualified_import_name(root)
         if qualified is not None:
@@ -789,14 +795,34 @@ class ExternalCallAnalyzer:
             if self.project_module_target(qualified) is not None:
                 return False
             return isinstance(self.imported_callee("", qualified), UncertainCallee)
-        binding_scope = self.binding_scope(root)
-        bindings = self.scope_bindings.get(binding_scope, {}).get(root.id, [])
-        if len(bindings) != 1 or not isinstance(bindings[0], ast.Name):
-            return False
-        statement = self.parents.get(bindings[0])
-        if not isinstance(statement, (ast.Assign, ast.AnnAssign)) or statement.value is None:
-            return False
-        return self.is_uncertain_receiver(statement.value, scope, depth + 1)
+        value = self.single_assigned_value(root)
+        return value is not None and self.is_uncertain_receiver(value, scope, depth + 1)
+
+    # Returns the value of the name's one direct assignment, or None when a rebinding or global makes it unknown.
+    def single_assigned_value(self, name):
+        binding_scope = self.binding_scope(name)
+        binding = self.static_binding(binding_scope, name.id)
+        statement = self.assignment_statement(binding_scope, binding) if isinstance(binding, ast.Name) else None
+        return statement.value if statement is not None else None
+
+    # Constant operands, such as None, are skipped; any operand that is not an uncertain reference keeps it definite.
+    def are_uncertain_operands(self, operands, scope, depth):
+        kinds = [self.operand_certainty(operand, scope, depth) for operand in operands]
+        return "uncertain" in kinds and all(kind in ("uncertain", "constant") for kind in kinds)
+
+    # Returns "constant", "uncertain" for a plain name, attribute, or call of an uncertain value, or "definite".
+    def operand_certainty(self, operand, scope, depth):
+        if isinstance(operand, ast.Constant) or self.is_constant_name(operand):
+            return "constant"
+        root = operand
+        while isinstance(root, (ast.Attribute, ast.Call)):
+            root = root.func if isinstance(root, ast.Call) else root.value
+        if isinstance(root, ast.Name) and self.is_uncertain_receiver(operand, scope, depth):
+            return "uncertain"
+        return "definite"
+
+    def is_constant_name(self, expression):
+        return isinstance(expression, ast.Name) and isinstance(self.single_assigned_value(expression), ast.Constant)
 
     # Project modules are parsed, never imported or run, so following them executes no project code.
     def project_module_call(self, callee, target, arguments, keywords, scope):

@@ -118,6 +118,11 @@ type pythonLockedMethodCase struct {
 	linkedProjectFiles map[string]string
 }
 
+// pythonMaybePureParsers builds module values from a third-party package that may be pure.
+const pythonMaybePureParsers = `from dateutil import parser
+DEFAULT_PARSER = parser.parser()
+OTHER_PARSER = parser.parser()`
+
 // pythonRegistrationService does network I/O from another project module.
 const pythonRegistrationService = `import requests
 
@@ -539,6 +544,104 @@ func TestPythonLockedMethodExternalCall(t *testing.T) {
 				modulePrelude: "from dateutil import parser",
 			},
 			messages: []string{"and calls self.mailer.send (and 1 uncertain); Dex fails that RPC while the lock is held."},
+		},
+		"local built with or from values that may be pure is uncertain": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "override = None\n        chosen = override or DEFAULT_PARSER\n        chosen.parse(input)",
+				modulePrelude: pythonMaybePureParsers,
+			},
+			uncertainMessages: []string{"and calls chosen.parse. dexcli cannot determine whether this call performs I/O."},
+		},
+		"local built with a conditional from values that may be pure is uncertain": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = DEFAULT_PARSER if input else OTHER_PARSER\n        chosen.parse(input)",
+				modulePrelude: pythonMaybePureParsers,
+			},
+			uncertainMessages: []string{"and calls chosen.parse. dexcli cannot determine whether this call performs I/O."},
+		},
+		"or expression of values that may be pure is uncertain": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "(DEFAULT_PARSER or OTHER_PARSER).parse(input)",
+				modulePrelude: pythonMaybePureParsers,
+			},
+			uncertainMessages: []string{"and calls (DEFAULT_PARSER or OTHER_PARSER).parse. dexcli cannot determine whether this call performs I/O."},
+		},
+		"local built with or from an injected service is definite": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = self.mailer or DEFAULT_PARSER\n        chosen.send(input)",
+				modulePrelude: pythonMaybePureParsers,
+			},
+			messages: []string{"and calls chosen.send; Dex fails that RPC"},
+		},
+		"local built with a conditional from known I/O is definite": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = SESSION if input else DEFAULT_PARSER\n        chosen.get(input)",
+				modulePrelude: "import requests\n" + pythonMaybePureParsers + "\nSESSION = requests.Session()",
+			},
+			messages: []string{"and calls chosen.get; Dex fails that RPC"},
+		},
+		"local built with or from a Dex Client is definite": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = DEFAULT_PARSER or DEX_CLIENT\n        chosen.invoke_rpc(context.flow_id, \"StopReminders\", input)",
+				modulePrelude: pythonMaybePureParsers + "\nDEX_CLIENT = Client(None, None)",
+			},
+			messages: []string{"and calls chosen.invoke_rpc; Dex fails that RPC"},
+		},
+		"subscripted or of a listed injected service is definite": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = ([self.mailer] or DEFAULT_PARSER)[0]\n        chosen.send(input)",
+				modulePrelude: pythonMaybePureParsers,
+			},
+			messages: []string{"and calls chosen.send; Dex fails that RPC"},
+		},
+		"subscripted conditional of a listed Dex Client is definite": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = ([DEX_CLIENT] if input else DEFAULT_PARSER)[0]\n        chosen.invoke_rpc(context.flow_id, \"StopReminders\", input)",
+				modulePrelude: pythonMaybePureParsers + "\nDEX_CLIENT = Client(None, None)",
+			},
+			messages: []string{"and calls chosen.invoke_rpc; Dex fails that RPC"},
+		},
+		"None or a value that may be pure is uncertain": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = None or DEFAULT_PARSER\n        chosen.parse(input)",
+				modulePrelude: pythonMaybePureParsers,
+			},
+			uncertainMessages: []string{"and calls chosen.parse. dexcli cannot determine whether this call performs I/O."},
+		},
+		"and of a constant and a value that may be pure is definite": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = True and DEFAULT_PARSER\n        chosen.parse(input)",
+				modulePrelude: pythonMaybePureParsers,
+			},
+			messages: []string{"and calls chosen.parse; Dex fails that RPC"},
+		},
+		"or with a global that a function rebinds is definite": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = OVERRIDE or DEFAULT_PARSER\n        chosen.send(input)",
+				modulePrelude: pythonMaybePureParsers + "\nOVERRIDE = None\n\n\ndef inject(service):\n    global OVERRIDE\n    OVERRIDE = service",
+			},
+			messages: []string{"and calls chosen.send; Dex fails that RPC"},
+		},
+		"or assigned inside an if block is definite": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "if input:\n            chosen = None or DEFAULT_PARSER\n            chosen.parse(input)",
+				modulePrelude: pythonMaybePureParsers,
+			},
+			messages: []string{"and calls chosen.parse; Dex fails that RPC"},
+		},
+		"or with a subscripted injected service operand is definite": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = [self.mailer][0] or DEFAULT_PARSER\n        chosen.send(input)",
+				modulePrelude: pythonMaybePureParsers,
+			},
+			messages: []string{"and calls chosen.send; Dex fails that RPC"},
+		},
+		"conditional with a subscripted injected service operand is definite": {
+			source: pythonLockedMethodCase{
+				rpcLock: endingLock, executeLock: endingLock, executeBody: "chosen = [self.mailer][0] if input else DEFAULT_PARSER\n        chosen.send(input)",
+				modulePrelude: pythonMaybePureParsers,
+			},
+			messages: []string{"and calls chosen.send; Dex fails that RPC"},
 		},
 		"metaclass call opens a file": {
 			source: pythonLockedMethodCase{
