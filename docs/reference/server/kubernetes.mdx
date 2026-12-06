@@ -191,7 +191,9 @@ the directory in place. Examples are another process that holds the store open,
 and a permission error. Stop the other process or fix the permissions, then
 restart. If the store itself cannot be read, for example after a disk error,
 stop the node, move or delete the store directory, and restart. The node then
-rebuilds the store from object storage.
+rebuilds the store from object storage. Before you delete a store directory or
+a set-aside copy by hand, unmount every file system mounted inside it. A
+recursive delete such as **rm -rf** also deletes the files of those mounts.
 
 The node also sets aside a store that is newer than the metadata in object
 storage, and logs an error. That copy may be the only local evidence that the
@@ -208,6 +210,14 @@ not stop startup. The node deletes only directories that it set aside for this
 store. It never sets aside or deletes the active store while another process
 holds its lock. The node never opens a set-aside copy again. Cleanup does not
 check whether another tool has a set-aside copy open.
+
+Changed in 0.1.40: cleanup removes each set-aside copy through directory
+handles opened in its parent directory. It removes symbolic links without
+following them. It keeps the files of another file system, such as a volume
+mounted inside the copy, and logs a warning. Each later start tries that copy
+again while it is older than the retained copies. Unmount the file system, then delete the copy by hand. Cleanup cannot
+detect a bind mount of the same file system, so keep every mount out of
+**localStorage.directory**.
 
 Each snapshot writes a checkpoint of the store to its own directory, and
 deletes it when the upload ends. The checkpoint can hard-link SST and other

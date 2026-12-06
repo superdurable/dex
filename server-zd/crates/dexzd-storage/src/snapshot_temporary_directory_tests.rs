@@ -359,10 +359,10 @@ fn a_failed_device_check_returns_its_error_without_a_legacy_directory() {
 
 /// The message of each WARN event.
 #[derive(Clone, Default)]
-struct WarningMessages(Arc<Mutex<Vec<String>>>);
+pub(crate) struct WarningMessages(Arc<Mutex<Vec<String>>>);
 
 impl WarningMessages {
-    fn messages(&self) -> Vec<String> {
+    pub(crate) fn messages(&self) -> Vec<String> {
         self.0.lock().expect("lock").clone()
     }
 }

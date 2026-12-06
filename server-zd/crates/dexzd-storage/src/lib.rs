@@ -9,6 +9,7 @@
 //! Local RocksDB state store for server-zd, including atomic batch writes, state views, and snapshot upload and restore.
 
 mod directory_lock;
+mod directory_tree_removal;
 mod local_store;
 mod memory_store;
 mod rocksdb_store;
@@ -19,6 +20,7 @@ mod state_comparison;
 pub use directory_lock::{
     DirectoryLockHolder, is_directory_open_in_this_process, probe_directory_lock,
 };
+pub use directory_tree_removal::{DirectoryTreeRemoval, remove_directory_tree_on_parent_device};
 pub use local_store::{
     BoundedSeek, LocalReadView, LocalStore, ScanDirection, StorageError, StorageResult, WriteBatch,
     WriteOperation,
@@ -38,6 +40,8 @@ pub use state_comparison::{
 mod compaction_tests;
 #[cfg(test)]
 mod directory_lock_tests;
+#[cfg(test)]
+mod directory_tree_removal_tests;
 #[cfg(test)]
 mod snapshot_crash_tests;
 #[cfg(test)]
