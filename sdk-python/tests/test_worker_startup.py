@@ -364,34 +364,52 @@ def test_worker_stop_before_pull_loop_starts_opens_no_stream(
         worker = _sync_worker(flow_port)
         pull_run_reached = threading.Event()
         release_pull_run = threading.Event()
-        # Holds either before the loop is handed to stop or after it is.
-        owner: Any = worker if hold_point == "before_publish" else worker._pull
-        method_name = "_run_pull_loop" if hold_point == "before_publish" else "run"
-        run_pull = getattr(owner, method_name)
+        drain_requested = threading.Event()
+        if hold_point == "before_publish":
+            # Holds in upload, before start publishes the pull loop.
+            def hold_upload(*_args: Any, **_kwargs: Any) -> None:
+                pull_run_reached.set()
+                release_pull_run.wait(10)
 
-        async def hold_pull_run() -> None:
-            pull_run_reached.set()
-            await asyncio.to_thread(release_pull_run.wait, 10)
-            await run_pull()
+            monkeypatch.setattr(
+                worker_module, "upload_worker_flow_definitions", hold_upload
+            )
+        else:
+            run_pull = worker._pull.run
+            stop_pull = worker._pull.stop
 
-        monkeypatch.setattr(owner, method_name, hold_pull_run)
+            async def hold_pull_run(**kwargs: Any) -> None:
+                pull_run_reached.set()
+                await asyncio.to_thread(release_pull_run.wait, 10)
+                await run_pull(**kwargs)
+
+            async def record_drain() -> None:
+                drain_requested.set()
+                await stop_pull()
+
+            monkeypatch.setattr(worker._pull, "run", hold_pull_run)
+            monkeypatch.setattr(worker._pull, "stop", record_drain)
         failures: list[BaseException] = []
         stop_failures: list[BaseException] = []
         start_thread = _start_worker_thread(worker, failures)
         stop_thread = _call_in_thread(worker.stop, stop_failures)
         try:
             assert pull_run_reached.wait(timeout=5)
-            assert worker._state == "running"
             stop_thread.start()
-            stop_thread.join(timeout=3)
-            assert not stop_thread.is_alive(), "stop waited for the pull loop"
-            assert stop_failures == []
-            assert worker._state == "stopped"
+            if hold_point == "before_publish":
+                stop_thread.join(timeout=3)
+                assert not stop_thread.is_alive(), "stop waited for the upload"
+                assert worker._state == "stopped"
+            else:
+                assert drain_requested.wait(timeout=5)
             release_pull_run.set()
-            start_thread.join(timeout=3)
-            assert not start_thread.is_alive()
+            _join_started_threads(stop_thread, start_thread)
+            assert not stop_thread.is_alive() and not start_thread.is_alive()
+            assert stop_failures == []
             assert failures == []
+            assert worker._state == "stopped"
             assert service.poll_calls == []
+            assert worker._pull_loop is None
             assert worker._executor._shutdown
         finally:
             release_pull_run.set()
@@ -574,13 +592,160 @@ def test_worker_interrupted_upload_releases_resources(
 class _SignalingCondition(threading.Condition):
     """Signals ``waiting`` once any caller starts waiting on the lifecycle."""
 
-    def __init__(self) -> None:
+    def __init__(self, suppressed_notifications: int = 0) -> None:
         super().__init__()
         self.waiting = threading.Event()
+        # Lets a test run another shutdown before a waiter resumes.
+        self.suppressed_notifications = suppressed_notifications
 
     def wait(self, timeout: float | None = None) -> bool:
         self.waiting.set()
         return super().wait(timeout)
+
+    def notify_all(self) -> None:
+        if self.suppressed_notifications > 0:
+            self.suppressed_notifications -= 1
+            return
+        super().notify_all()
+
+
+def test_worker_waiter_reports_the_failed_attempt_it_waited_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = _sync_worker(1)
+    # The first stop's failure does not wake the waiter; the retry's success does.
+    lifecycle = _SignalingCondition(suppressed_notifications=1)
+    worker._lifecycle = lifecycle
+    in_cleanup = threading.Event()
+    release_cleanup = threading.Event()
+    shutdown_executor = worker._executor.shutdown
+    attempts: list[None] = []
+
+    def fail_first_after_release(
+        wait: bool = True, *, cancel_futures: bool = False
+    ) -> None:
+        attempts.append(None)
+        if len(attempts) == 1:
+            in_cleanup.set()
+            release_cleanup.wait(timeout=10)
+            raise OSError("first cleanup failed")
+        shutdown_executor(wait=wait, cancel_futures=cancel_futures)
+
+    monkeypatch.setattr(worker._executor, "shutdown", fail_first_after_release)
+    first_failures: list[BaseException] = []
+    waiter_failures: list[BaseException] = []
+    first = _call_in_thread(worker.stop, first_failures)
+    waiter = _call_in_thread(worker.close, waiter_failures)
+    try:
+        first.start()
+        assert in_cleanup.wait(timeout=5)
+        waiter.start()
+        assert lifecycle.waiting.wait(timeout=5), "close waits for the first stop"
+        release_cleanup.set()
+        first.join(timeout=5)
+        assert [type(failure) for failure in first_failures] == [OSError]
+        worker.stop()
+        assert worker._state == "stopped"
+        waiter.join(timeout=5)
+        assert not waiter.is_alive(), "the waiter never resumed"
+        assert len(waiter_failures) == 1
+        assert isinstance(waiter_failures[0], RuntimeError)
+        assert "first cleanup failed" in str(waiter_failures[0].__cause__)
+    finally:
+        release_cleanup.set()
+        _join_started_threads(first, waiter)
+        worker.close()
+
+
+def test_worker_start_keeps_a_protocol_error_that_precedes_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = SyncService()
+    flow_server, flow_port = _start_flow_server(service)
+    try:
+        worker = _sync_worker(flow_port)
+        negotiating = threading.Event()
+        stopped = threading.Event()
+
+        def fail_after_stop(*_args: Any, **_kwargs: Any) -> int:
+            # GetServerInfo has returned; Stop then runs before start reports the error.
+            negotiating.set()
+            stopped.wait(timeout=10)
+            raise RuntimeError("incompatible Server protocol")
+
+        monkeypatch.setattr(worker_module, "negotiate_server_protocol", fail_after_stop)
+        failures: list[BaseException] = []
+        start_thread = _start_worker_thread(worker, failures)
+        try:
+            assert negotiating.wait(timeout=5)
+            worker.stop()
+            stopped.set()
+            start_thread.join(timeout=5)
+            assert not start_thread.is_alive()
+            assert [str(failure) for failure in failures] == [
+                "incompatible Server protocol"
+            ]
+            assert worker._state == "stopped"
+        finally:
+            stopped.set()
+            _join_started_threads(start_thread)
+            worker.close()
+    finally:
+        flow_server.stop(grace=None).wait(timeout=5)
+
+
+def test_worker_stop_waits_for_a_hung_pull_channel_close(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    create_pull_channel = pull_worker_module.outbound_worker_task_channel
+    channel_created = threading.Event()
+    close_entered = threading.Event()
+    release_close = threading.Event()
+
+    def create_hanging_pull_channel(*args: Any, **kwargs: Any) -> grpc.aio.Channel:
+        channel = create_pull_channel(*args, **kwargs)
+        close_channel = channel.close
+
+        async def hang_close(*close_args: Any, **close_kwargs: Any) -> Any:
+            close_entered.set()
+            await asyncio.to_thread(release_close.wait, 10)
+            return await close_channel(*close_args, **close_kwargs)
+
+        monkeypatch.setattr(channel, "close", hang_close)
+        channel_created.set()
+        return channel
+
+    monkeypatch.setattr(
+        pull_worker_module, "outbound_worker_task_channel", create_hanging_pull_channel
+    )
+    service = SyncService()
+    flow_server, flow_port = _start_flow_server(service)
+    try:
+        worker = _sync_worker(flow_port)
+        failures: list[BaseException] = []
+        stop_failures: list[BaseException] = []
+        start_thread = _start_worker_thread(worker, failures)
+        stop_thread = _call_in_thread(worker.close, stop_failures)
+        try:
+            assert channel_created.wait(timeout=5)
+            stop_thread.start()
+            assert close_entered.wait(timeout=5)
+            # Close cannot finish while the pull channel close hangs.
+            assert stop_thread.is_alive()
+            assert worker._state == "stopping"
+            release_close.set()
+            _join_started_threads(stop_thread, start_thread)
+            assert not stop_thread.is_alive() and not start_thread.is_alive()
+            assert stop_failures == [] and failures == []
+            assert worker._state == "closed"
+            assert worker._pull._unclosed_outbound_channel is None
+            assert worker._pull_loop is None
+        finally:
+            release_close.set()
+            _join_started_threads(stop_thread, start_thread)
+            worker.close()
+    finally:
+        flow_server.stop(grace=None).wait(timeout=5)
 
 
 def _fail_first_executor_shutdown(
@@ -1418,18 +1583,23 @@ async def _async_worker_start_keeps_rejection_when_pull_channel_close_fails(
             await _cancel_and_collect(worker_task)
 
 
-def test_sync_worker_start_raises_pull_channel_close_failure_after_rejection(
+def test_sync_worker_start_keeps_rejection_and_retries_pull_channel_close(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     create_pull_channel = pull_worker_module.outbound_worker_task_channel
+    close_attempts: list[None] = []
 
     def create_failing_pull_channel(*args: Any, **kwargs: Any) -> grpc.aio.Channel:
         channel = create_pull_channel(*args, **kwargs)
+        close_channel = channel.close
 
-        async def fail_close(*close_args: Any, **close_kwargs: Any) -> Any:
-            raise RuntimeError("outbound close failure")
+        async def fail_two_closes(*close_args: Any, **close_kwargs: Any) -> Any:
+            close_attempts.append(None)
+            if len(close_attempts) <= 2:
+                raise RuntimeError("outbound close failure")
+            return await close_channel(*close_args, **close_kwargs)
 
-        monkeypatch.setattr(channel, "close", fail_close)
+        monkeypatch.setattr(channel, "close", fail_two_closes)
         return channel
 
     monkeypatch.setattr(
@@ -1450,9 +1620,17 @@ def test_sync_worker_start_raises_pull_channel_close_failure_after_rejection(
     try:
         with ThreadPoolExecutor(max_workers=1) as executor:
             started = executor.submit(worker.start)
-            with pytest.raises(RuntimeError, match="outbound close failure") as failed:
+            # run() and start's cleanup each fail to close; the rejection stays primary.
+            with pytest.raises(PullRegistrationError):
                 started.result(timeout=10)
-        assert isinstance(failed.value.__context__, PullRegistrationError)
+        assert len(close_attempts) == 2
+        assert worker._state == "stop_failed"
+        assert worker._pull._unclosed_outbound_channel is not None
+        worker.close()
+        assert len(close_attempts) == 3
+        assert worker._pull._unclosed_outbound_channel is None
+        assert worker._pull_loop is None
+        assert worker._state == "closed"
     finally:
         try:
             worker.close()
