@@ -48,6 +48,9 @@ type fakeSessions struct {
 	setApprovalPolicy  func(dexagents.SetApprovalPolicyRequest) (bool, error)
 	resolveRequests    []dexagents.ResolveInterruptRequest
 	policyRequests     []dexagents.SetApprovalPolicyRequest
+	// getSnapshot and readEvent answer those RPCs when set.
+	getSnapshot func(context.Context) (dexagents.AgentSnapshot, error)
+	readEvent   func(context.Context) (dexagents.AgentEvent, dex.StreamMessage, error)
 }
 
 func (sessions *fakeSessions) SendUserMessage(context.Context, string, dexagents.AgentUserMessage) (bool, error) {
@@ -119,7 +122,10 @@ func (sessions *fakeSessions) recordedSettings() []map[string]any {
 	return slices.Clone(sessions.writtenSettings)
 }
 
-func (sessions *fakeSessions) GetAgentSnapshot(context.Context, string) (dexagents.AgentSnapshot, error) {
+func (sessions *fakeSessions) GetAgentSnapshot(ctx context.Context, _ string) (dexagents.AgentSnapshot, error) {
+	if sessions.getSnapshot != nil {
+		return sessions.getSnapshot(ctx)
+	}
 	sessions.mutex.Lock()
 	defer sessions.mutex.Unlock()
 	return sessions.snapshot, nil
@@ -140,6 +146,9 @@ func (sessions *fakeSessions) ListAgentEvents(_ context.Context, _ string, pageS
 }
 
 func (sessions *fakeSessions) ReadAgentEvent(ctx context.Context, _ string, _ string) (dexagents.AgentEvent, dex.StreamMessage, error) {
+	if sessions.readEvent != nil {
+		return sessions.readEvent(ctx)
+	}
 	<-ctx.Done()
 	return dexagents.AgentEvent{}, dex.StreamMessage{}, ctx.Err()
 }
@@ -256,7 +265,7 @@ func TestSenderNamedMessageShowsItsName(t *testing.T) {
 }
 
 // An approval another client resolved names its resolver only from the
-// interrupt_resolved event that arrived before the snapshot.
+// interrupt_resolved event, which arrives before or after the snapshot.
 func TestForeignApprovalNamesTheResolverFromItsEvent(t *testing.T) {
 	alice := "Alice"
 	approval := dexagents.AgentInterrupt{InterruptID: "call-1", Kind: dexagents.InterruptKindToolApproval, ToolCallID: "call-1", ToolName: "publish"}
@@ -288,11 +297,12 @@ func TestForeignApprovalNamesTheResolverFromItsEvent(t *testing.T) {
 	})
 	t.Run("snapshot first", func(t *testing.T) {
 		harness := start(t)
-		// The record's name is never read; the late event adds no second resolution.
+		// The record's name is never read; the resolution waits for the late event.
 		harness.applySnapshot(snapshot(dexagents.ToolCallStatusApproved, &alice))
+		require.Empty(t, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
 		harness.model.applyEvent(approvedEvent)
 		require.Equal(t, []sessionfeed.InterruptResolved{
-			{InterruptID: "call-1", Resolution: sessionfeed.InterruptApproved, ResolvedBy: otherClientOrigin},
+			{InterruptID: "call-1", Resolution: sessionfeed.InterruptApproved, ResolvedBy: otherClientOrigin, ResolverName: "Alice"},
 		}, updatesOfType[sessionfeed.InterruptResolved](harness.drain()))
 	})
 	t.Run("malformed name keeps the event outcome", func(t *testing.T) {

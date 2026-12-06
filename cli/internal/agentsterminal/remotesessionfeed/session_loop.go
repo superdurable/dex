@@ -105,6 +105,7 @@ type sessionLoop struct {
 	isFetching        bool
 	isRefreshAgain    bool
 	refreshTimer      *time.Timer
+	deadlineTimer     *time.Timer
 	loadFailures      int
 	isLoadNoticeShown bool
 	// isPayloadFailureShown shows the decryption guidance once per session.
@@ -137,14 +138,45 @@ func (loop *sessionLoop) run(ctx context.Context) error {
 			loop.stopEvents()
 		}
 	}()
+	// The deadline timer runs apart from snapshot reads, which may hang until their timeout.
+	loop.deadlineTimer = time.NewTimer(time.Hour)
+	stopTimer(loop.deadlineTimer)
+	defer loop.deadlineTimer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-loop.refreshTimer.C:
 			loop.startFetch()
+		case <-loop.deadlineTimer.C:
+			loop.model.trySettle()
+			loop.model.settleDueInterrupts()
 		case input := <-loop.feed.inputs:
 			loop.handleInput(input)
+		}
+		loop.scheduleDeadlineTimer()
+	}
+}
+
+// scheduleDeadlineTimer wakes the loop at the next turn-end or interrupt
+// deadline, and stops the timer when none can settle.
+func (loop *sessionLoop) scheduleDeadlineTimer() {
+	now := loop.feed.now()
+	wait, hasWait := loop.model.nextUndecidedInterruptDeadline(now)
+	if turnWait, hasTurnWait := loop.model.nextSettlingTurnDeadline(now); hasTurnWait && (!hasWait || turnWait < wait) {
+		wait, hasWait = turnWait, true
+	}
+	stopTimer(loop.deadlineTimer)
+	if hasWait {
+		loop.deadlineTimer.Reset(wait)
+	}
+}
+
+func stopTimer(timer *time.Timer) {
+	if !timer.Stop() {
+		select {
+		case <-timer.C:
+		default:
 		}
 	}
 }
@@ -183,12 +215,14 @@ func (loop *sessionLoop) handleInput(input loopInput) {
 		if typed.epoch == model.epoch {
 			model.isEventsAvailable = false
 			model.trySettle()
+			model.settleDueInterrupts()
 			loop.feed.notice(sessionfeed.NoticeSeverityWarning, "Live output is off: "+typed.reason+". The chat updates from the session record.")
 		}
 	case eventsUndecryptable:
 		if typed.epoch == model.epoch {
 			model.isEventsAvailable = false
 			model.trySettle()
+			model.settleDueInterrupts()
 			loop.showPayloadFailure("Cannot read live output", typed.failure)
 			loop.feed.notice(sessionfeed.NoticeSeverityWarning, "Live output is off: an event cannot be decrypted. The chat updates from the session record.")
 		}
