@@ -367,6 +367,18 @@ async fn a_stale_result_whose_cleanup_reads_fail_until_shutdown_is_cleaned_after
     second.shutdown().await;
 }
 
+/// Yields until `is_done` holds, for at most ten real seconds, while blocking reads run.
+async fn yield_until(is_done: impl Fn() -> bool) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !is_done() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the condition never held"
+        );
+        tokio::task::yield_now().await;
+    }
+}
+
 /// Shutdown stops a cleanup retry blocked in a batch delete; the kept ledger recovers it.
 #[tokio::test(start_paused = true)]
 async fn shutdown_stops_a_cleanup_retry_blocked_in_object_deletion() {
@@ -380,13 +392,15 @@ async fn shutdown_stops_a_cleanup_retry_blocked_in_object_deletion() {
     );
     let first = EffectHarness::with_config(durable, EffectsConfig::default());
     let run_id = complete_with_hard_delete(&first, true, usize::MAX).await;
+    let reader_failures = Arc::clone(&first.flow_effect_operations.flow_state_reader_failures);
+    yield_until(|| reader_failures.load(Ordering::SeqCst) < usize::MAX).await;
     fault.set_enabled(true);
-    first
-        .flow_effect_operations
-        .flow_state_reader_failures
-        .store(0, Ordering::SeqCst);
+    reader_failures.store(0, Ordering::SeqCst);
+    let objects = Arc::clone(&first.durable.objects);
+    let deletes_before = objects.call_count(ObjectStoreOperation::Delete, "");
     tokio::time::advance(first.effect_context().config.retry_initial_backoff).await;
-    first.settle().await;
+    yield_until(|| objects.call_count(ObjectStoreOperation::Delete, "") == deletes_before + 1)
+        .await;
     assert_eq!(run_object_keys(&first, "order-1", run_id).await.len(), 1);
     assert_eq!(
         pending_upload_count(&first),
