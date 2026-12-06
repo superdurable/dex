@@ -329,8 +329,7 @@ async fn an_owed_next_ref_skips_a_row_cancelled_during_the_backoff() {
     harness.shutdown().await;
 }
 
-/// A panic recovery's give-back that ends a Claim before its real reply drops that reply's next
-/// ref; the give-back's later Queued still leads matching to the rows behind.
+/// A give-back that ends a Claim first loses the real reply's next ref; its Queued still leads on.
 #[tokio::test(start_paused = true)]
 async fn a_give_back_before_the_real_claim_reply_still_hands_out_the_later_rows() {
     let harness = harness_without_periodic_heads();
@@ -369,7 +368,7 @@ async fn a_give_back_before_the_real_claim_reply_still_hands_out_the_later_rows(
     assert_eq!(dropped[0].1.result, ClaimResult::Started);
     assert_eq!(dropped[0].1.next, Some(second.clone()));
 
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    tokio::time::advance(harness.effect_context().config.retry_initial_backoff).await;
     harness.settle().await;
     let refs = queued_refs(&harness);
     assert_eq!(refs.len(), 4, "the give-back sends the started row back");
@@ -389,6 +388,11 @@ async fn a_give_back_before_the_real_claim_reply_still_hands_out_the_later_rows(
         claim_results(&harness)[2],
         (3, ClaimResult::Started, Some(rows[2].1.clone()))
     );
+    harness.dispatcher.claim(4, rows[2].1.clone());
+    let last = harness.dispatcher.next_dispatch().await;
+    assert_eq!(last.request.flow_id, flow_ids[2]);
+    harness.settle().await;
+    assert_eq!(claim_results(&harness)[3], (4, ClaimResult::Started, None));
     assert_eq!(
         harness
             .dispatcher

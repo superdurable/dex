@@ -523,8 +523,8 @@ async fn hand_outs_that_panic_twice_after_a_return_hand_the_attempt_out_again() 
     harness.shutdown().await;
 }
 
-/// A partition that matching removes during the backoff after a hand-out panic goes to its
-/// next owner: a rebuild hands the attempt out once.
+/// A partition removed during the post-panic backoff leaves the attempt to a rebuild, which
+/// hands it out once.
 #[tokio::test(start_paused = true)]
 async fn a_partition_removed_during_the_backoff_after_a_hand_out_panic_is_left_to_a_rebuild() {
     let (harness, run_id, backoff) = return_and_panic_at_routing().await;
