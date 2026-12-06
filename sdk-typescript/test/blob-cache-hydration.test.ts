@@ -66,6 +66,30 @@ function assertOneCacheWriteWarning(warnings: readonly string[], cause: RegExp):
   assert.match(warning, cause);
 }
 
+test("hard-delete blob references bypass the BlobCache on every hydration", async (context) => {
+  const cache = {
+    config: { directory: "/unused", maxBytes: 1 },
+    get: context.mock.fn(() => ProtoValue.encode(blobReference).finish()),
+    put: context.mock.fn(() => true),
+    delete: () => undefined,
+    deleteAll: () => undefined,
+    close: () => undefined,
+  } satisfies BlobCache;
+  const service = new LoadBlobsService();
+  const hydrator = hydratorFor(service, cache);
+
+  for (const hardDeleteBlobId of ["hd/secret", "hd1|run-1|secret"]) {
+    const reference = ProtoValue.create({
+      kind: { $case: "internalBlobIdForStringValue", value: hardDeleteBlobId },
+    });
+    assert.deepEqual(await hydrator.hydrate(flowId, reference), loadedValue);
+    assert.deepEqual(await hydrator.hydrateAll(flowId, [reference, reference]), [loadedValue, loadedValue]);
+  }
+  assert.equal(service.loadBlobsCalls, 4);
+  assert.equal(cache.get.mock.callCount(), 0);
+  assert.equal(cache.put.mock.callCount(), 0);
+});
+
 test("a BlobCache whose put throws only logs a warning, and hydration returns the loaded value", async () => {
   const cacheFailure = new Error("disk full");
   const cacheWithFailingPut = {

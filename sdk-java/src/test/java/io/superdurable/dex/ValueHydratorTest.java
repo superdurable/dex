@@ -40,6 +40,39 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class ValueHydratorTest {
     @Test
+    void hardDeleteBlobReferencesBypassCacheOnEveryLoad() throws Exception {
+        final RecordingBlobService service = new RecordingBlobService(null);
+        final Server server = NettyServerBuilder.forPort(0).addService(service).build().start();
+        final ManagedChannel channel = ManagedChannelBuilder
+                .forAddress("127.0.0.1", server.getPort()).usePlaintext().build();
+        try {
+            final BlobCache cache = new MissOnlyBlobCache() {
+                @Override
+                public Optional<byte[]> get(final String blobId) {
+                    throw new AssertionError("unexpected cache read: " + blobId);
+                }
+
+                @Override
+                public boolean put(final String blobId, final byte[] payload) {
+                    throw new AssertionError("unexpected cache write: " + blobId);
+                }
+            };
+            final ValueHydrator hydrator = new ValueHydrator(FlowServiceGrpc.newBlockingStub(channel), cache);
+            final List<Value> references = Arrays.asList(blobReference("hd/secret"), blobReference("hd1|run-1|secret"));
+            final List<Value> expected = Arrays.asList(concrete("hd/secret"), concrete("hd1|run-1|secret"));
+            assertEquals(expected, hydrator.hydrateAll("flow", references));
+            assertEquals(expected, hydrator.hydrateAll("flow", references));
+            assertEquals(Arrays.asList("hd/secret", "hd1|run-1|secret", "hd/secret", "hd1|run-1|secret"),
+                    service.requestedBlobIds);
+        } finally {
+            channel.shutdownNow();
+            server.shutdownNow();
+            assertTrue(channel.awaitTermination(10, TimeUnit.SECONDS));
+            assertTrue(server.awaitTermination(10, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
     void batches2500EntriesInInputOrder() throws Exception {
         final RecordingBlobService service = new RecordingBlobService(null);
         final Server server = NettyServerBuilder.forPort(0).addService(service).build().start();
@@ -154,7 +187,7 @@ final class ValueHydratorTest {
         }
     }
 
-    private static final class MissOnlyBlobCache implements BlobCache {
+    private static class MissOnlyBlobCache implements BlobCache {
         @Override
         public Optional<byte[]> get(final String blobId) {
             return Optional.empty();

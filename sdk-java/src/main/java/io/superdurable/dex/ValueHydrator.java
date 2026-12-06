@@ -363,6 +363,9 @@ final class ValueHydrator {
     }
 
     private Value readCache(final PendingBlob blob) {
+        if (blob.key.isHardDelete()) {
+            return null;
+        }
         try {
             final Optional<byte[]> payload = cache.get(cacheKey(blob));
             if (!payload.isPresent()) {
@@ -382,6 +385,9 @@ final class ValueHydrator {
     }
 
     private void writeCache(final PendingBlob blob, final Value concrete) {
+        if (blob.key.isHardDelete()) {
+            return;
+        }
         try {
             final byte[] payload = blob.key.object
                     ? concrete.getObjValue().toByteArray()
@@ -486,6 +492,10 @@ final class ValueHydrator {
         private BlobKey(final String id, final boolean object) {
             this.id = id;
             this.object = object;
+        }
+
+        private boolean isHardDelete() {
+            return id.startsWith("hd/") || id.startsWith("hd1|");
         }
 
         @Override

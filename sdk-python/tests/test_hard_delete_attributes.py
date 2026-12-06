@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, cast
+from unittest.mock import AsyncMock, Mock, call
 
 import grpc
 import pytest
@@ -50,8 +51,10 @@ from dex import (
     graceful_complete,
     rpc,
 )
+from dex._async_value_hydrator import AsyncValueHydrator
 from dex._async_worker_dispatcher import AsyncWorkerDispatcher
 from dex._invocation_context import InvocationContext, InvocationMethod
+from dex._value_hydrator import ValueHydrator
 from dex._value_mapper import ValueMapper
 from dex._worker_dispatcher import WorkerDispatcher
 from dex.attribute import _apply_hard_delete_on_null
@@ -128,6 +131,46 @@ def test_hard_delete_definitions_accept_string_and_object_types() -> None:
     assert flow.tokens.hard_delete_on_null
     assert not flow.plain.hard_delete_on_null
     Registry((flow,))
+
+
+@pytest.mark.parametrize("blob_id", ("hd/secret", "hd1|run-1|secret"))
+@pytest.mark.parametrize("is_async", (False, True))
+def test_hard_delete_blob_hydration_bypasses_cache(
+    blob_id: str, is_async: bool
+) -> None:
+    blob_reference = pb.Value(internal_blob_id_for_string_value=blob_id)
+    first_value = pb.Value(string_value="first value")
+    second_value = pb.Value(string_value="second value")
+    cache = Mock(spec=BlobCache)
+    cache.get.return_value = b"stale value"
+    service = Mock(spec=dex_pb2_grpc.FlowServiceStub)
+    responses = [
+        pb.LoadBlobsResponse(values={blob_id: value})
+        for value in (first_value, second_value)
+    ]
+    load_blobs = (
+        AsyncMock(side_effect=responses) if is_async else Mock(side_effect=responses)
+    )
+    service.LoadBlobs = load_blobs
+
+    if is_async:
+        async_hydrator = AsyncValueHydrator(service, cache)
+        assert (
+            asyncio.run(async_hydrator.hydrate("flow", blob_reference)) == first_value
+        )
+        assert (
+            asyncio.run(async_hydrator.hydrate("flow", blob_reference)) == second_value
+        )
+    else:
+        hydrator = ValueHydrator(service, cache)
+        assert hydrator.hydrate("flow", blob_reference) == first_value
+        assert hydrator.hydrate("flow", blob_reference) == second_value
+
+    request = pb.LoadBlobsRequest(
+        entries=[pb.LoadBlobRequestEntry(flow_id="flow", blob_value=blob_reference)]
+    )
+    assert load_blobs.call_args_list == [call(request), call(request)]
+    assert cache.mock_calls == []
 
 
 def test_registry_rejects_hard_delete_numeric_custom_codec() -> None:

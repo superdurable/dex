@@ -174,8 +174,7 @@ export class ValueHydrator {
     if (blobId === undefined) {
       return value;
     }
-    const cacheKey = flowBlobCacheKey(flowId, blobId);
-    const cached = this.readCachedValue(cacheKey);
+    const cached = this.readCachedValue(flowId, blobId);
     if (cached !== undefined) {
       return cached;
     }
@@ -207,7 +206,7 @@ export class ValueHydrator {
         hydrated[index] = value;
         continue;
       }
-      const cached = this.readCachedValue(flowBlobCacheKey(flowId, blobId));
+      const cached = this.readCachedValue(flowId, blobId);
       if (cached !== undefined) {
         hydrated[index] = cached;
         continue;
@@ -245,10 +244,13 @@ export class ValueHydrator {
    * An application BlobCache failure becomes fixed SDK text, so its message never reaches Dex.
    * @returns The cached Value, or `undefined` on a cache miss.
    */
-  private readCachedValue(cacheKey: string): ProtoValue | undefined {
+  private readCachedValue(flowId: string, blobId: string): ProtoValue | undefined {
+    if (isHardDeleteBlobId(blobId)) {
+      return undefined;
+    }
     let cached: Uint8Array | undefined;
     try {
-      cached = this.blobCache.get(cacheKey);
+      cached = this.blobCache.get(flowBlobCacheKey(flowId, blobId));
     } catch {
       throw hydrationError("the BlobCache failed");
     }
@@ -257,6 +259,9 @@ export class ValueHydrator {
 
   /** Offers one hydrated Value to the BlobCache; a failed write only logs an error, since the cache is never authoritative. */
   private writeCachedValue(flowId: string, blobId: string, value: ProtoValue): void {
+    if (isHardDeleteBlobId(blobId)) {
+      return;
+    }
     const encoded = ProtoValue.encode(value).finish();
     try {
       this.blobCache.put(flowBlobCacheKey(flowId, blobId), encoded);
@@ -359,6 +364,10 @@ function blobIdOf(value: ProtoValue): string | undefined {
 
 function flowBlobCacheKey(flowId: string, blobId: string): string {
   return `${flowId.length}:${flowId}${blobId}`;
+}
+
+function isHardDeleteBlobId(blobId: string): boolean {
+  return blobId.startsWith("hd/") || blobId.startsWith("hd1|");
 }
 
 /** Logs a failed BlobCache write on one line; an error that cannot be converted to text is left out. */

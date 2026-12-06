@@ -32,6 +32,10 @@ _MAX_LOAD_BLOBS_ENTRIES = 1000
 _LOGGER = logging.getLogger(__name__)
 
 
+def _is_hard_delete_blob_id(blob_id: str) -> bool:
+    return blob_id.startswith(("hd/", "hd1|"))
+
+
 class BlobHydrationError(RuntimeError):
     """SDK-generated blob loading failure; the Server matches its plaintext text."""
 
@@ -311,6 +315,8 @@ class ValueHydrator:
         return dict(response.values)
 
     def _read_cache(self, blob: _PendingBlob) -> pb.Value | None:
+        if _is_hard_delete_blob_id(blob.blob_id):
+            return None
         try:
             payload = self._cache.get(self._cache_key(blob))
             if payload is None:
@@ -334,6 +340,8 @@ class ValueHydrator:
             return None
 
     def _write_cache(self, blob: _PendingBlob, concrete: pb.Value) -> None:
+        if _is_hard_delete_blob_id(blob.blob_id):
+            return
         try:
             payload = (
                 concrete.obj_value.SerializeToString()
