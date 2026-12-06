@@ -10,13 +10,13 @@ use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::Duration;
 
 use dexzd_object_store::ObjectStore;
 use dexzd_protocol::dexzd::v1::SnapshotReference;
 use dexzd_storage::{
     InMemoryLocalStore, LocalReadView, RestoredLocalStore, RocksDbLocalStore, RocksDbStoreOptions,
-    delete_leftover_snapshot_temporary_directories, restore_snapshot_with_lineage_id,
+    restore_snapshot_with_lineage_id,
 };
 use uuid::{Uuid, Version};
 
@@ -27,6 +27,9 @@ use crate::recovery::node_streams::NodeStreams;
 
 /// Separates the store directory name from the UUIDv7 of a set-aside copy.
 const SET_ASIDE_INFIX: &str = ".discarded-";
+
+/// Longest time a start spends deleting leftover snapshot checkpoints; the next start continues.
+const LEFTOVER_SNAPSHOT_CHECKPOINT_DELETION_BUDGET: Duration = Duration::from_secs(10);
 
 /// Where the node keeps its local state.
 #[derive(Clone)]
@@ -467,23 +470,28 @@ pub(crate) async fn delete_older_set_aside_stores(
     }
 }
 
-/// Deletes snapshot directories that a stopped process left next to a RocksDB `config`'s open
+/// Deletes snapshot checkpoints that a stopped process left for `store`, when it is a RocksDB
 /// store; failures only log.
-pub(crate) async fn delete_leftover_snapshot_directories(
-    config: &LocalStoreConfig,
+pub(crate) async fn delete_leftover_snapshot_checkpoints(
+    store: &Arc<EngineLocalStore>,
     blocking_work: BlockingWorkPlacement,
 ) {
-    let LocalStoreConfig::RocksDb { directory, .. } = config else {
+    if !matches!(store.as_ref(), RestoredLocalStore::RocksDb(_)) {
         return;
-    };
-    let directory = directory.clone();
+    }
+    // The work owns a handle, so the store stays locked until deletion ends, even after cancellation.
+    let store = Arc::clone(store);
     let deleted = blocking_work
         .run(move || {
-            delete_leftover_snapshot_temporary_directories(&directory, SystemTime::now());
+            if let RestoredLocalStore::RocksDb(rocks) = store.as_ref() {
+                rocks.delete_leftover_snapshot_checkpoints(
+                    LEFTOVER_SNAPSHOT_CHECKPOINT_DELETION_BUDGET,
+                );
+            }
         })
         .await;
     if let Err(failure) = deleted {
-        tracing::warn!(error = %failure, "failed to delete leftover snapshot directories");
+        tracing::warn!(error = %failure, "failed to delete leftover snapshot checkpoints");
     }
 }
 

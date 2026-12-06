@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use dexzd_keyspace::ColumnFamily;
 use rocksdb::{
@@ -137,6 +137,16 @@ impl RocksDbLocalStore {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Deletes checkpoints that crashed snapshots of this store left, for at most `time_budget`.
+    ///
+    /// Call it before this handle's first snapshot. Failures only log; a later call continues.
+    pub fn delete_leftover_snapshot_checkpoints(&self, time_budget: Duration) {
+        crate::snapshot_temporary_directory::delete_leftover_snapshot_checkpoints(
+            &self.path,
+            time_budget,
+        );
     }
 
     /// Compacts every column family on a background thread, unless a compaction is running.

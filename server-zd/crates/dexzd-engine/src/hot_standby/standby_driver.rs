@@ -35,7 +35,7 @@ use crate::hot_standby::log_follower::{
 use crate::hot_standby::{FollowingHandles, HotStandbyConfig, StandbyPhase, StandbyStatusCell};
 use crate::recovery::{
     ClusterMetadata, CommittedCommandSink, EngineStartError, LocalStoreConfig,
-    LocalStoreRequirements, OpenedLocalStore, delete_leftover_snapshot_directories,
+    LocalStoreRequirements, OpenedLocalStore, delete_leftover_snapshot_checkpoints,
     delete_older_set_aside_stores, find_unreplayable_gap, open_local_store,
     rebuild_search_order_indexes,
 };
@@ -234,6 +234,7 @@ impl StandbyDriver {
         )
         .await?;
         self.following.set_store(Arc::downgrade(&store));
+        delete_leftover_snapshot_checkpoints(&store, config.blocking_work).await;
         let rebuilt_search_order_partitions = rebuild_search_order_indexes(&store)?;
         if rebuilt_search_order_partitions > 0 {
             tracing::info!(
@@ -248,7 +249,6 @@ impl StandbyDriver {
             config.blocking_work,
         )
         .await;
-        delete_leftover_snapshot_directories(&config.local_store, config.blocking_work).await;
         // The standby holds no lease, so its own deadline stays disarmed.
         let write_fence = Arc::new(CommitState::new(
             partition_count,

@@ -1,4 +1,4 @@
 ---
 section: Fixed
 ---
-- A start deletes snapshot checkpoint directories that a crash left next to **localStorage.directory**, so they no longer fill the volume. Older **dexzd-snapshot-** directories go once they are 24 hours old. See [Local store volume](/reference/server/kubernetes#local-store-volume).
+- Snapshot checkpoints go into **localStorage.directory** plus **.snapshot-tmp**, and a start deletes the ones a crash left there, so they no longer fill the volume. Older **dexzd-snapshot-** directories stay; see [Local store volume](/reference/server/kubernetes#local-store-volume) to remove them.

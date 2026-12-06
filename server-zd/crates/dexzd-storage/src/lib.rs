@@ -30,9 +30,6 @@ pub use snapshot::{
     SnapshotUploadOptions, create_snapshot, restore_snapshot, restore_snapshot_with_lineage_id,
     retain_snapshots,
 };
-pub use snapshot_temporary_directory::{
-    LEGACY_SNAPSHOT_TEMPORARY_DIRECTORY_MINIMUM_AGE, delete_leftover_snapshot_temporary_directories,
-};
 pub use state_comparison::{
     CanonicalizedStoreField, StateComparisonError, StateDifference, compare_store_views,
 };
@@ -43,6 +40,8 @@ mod compaction_tests;
 mod directory_lock_tests;
 #[cfg(test)]
 mod snapshot_crash_tests;
+#[cfg(test)]
+mod snapshot_temporary_directory_tests;
 #[cfg(test)]
 mod snapshot_upload_options_tests;
 #[cfg(test)]

@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use bytes::Bytes;
 use dexzd_object_store::{
@@ -19,7 +19,6 @@ use tokio::sync::Notify;
 use crate::{
     InMemoryLocalStore, LocalReadView, RocksDbLocalStore, RocksDbStoreOptions, SnapshotIdentity,
     SnapshotUploadOptions, StorageError, create_snapshot,
-    delete_leftover_snapshot_temporary_directories,
 };
 
 /// Lands the armed manifest with a lost response, then stalls the read that reconciles it.
@@ -192,11 +191,15 @@ async fn a_restart_deletes_the_checkpoint_of_a_snapshot_killed_mid_upload() {
     }
     // Forgetting the upload skips its cleanup, as a killed process would.
     std::mem::forget(upload);
-    let leftovers = snapshot_directory_names(directory.path());
-    assert_eq!(leftovers.len(), 1, "one snapshot directory: {leftovers:?}");
+    let owned_directory = directory.path().join("db.snapshot-tmp");
+    let leftovers = checkpoint_names(&owned_directory);
+    assert_eq!(
+        leftovers.len(),
+        1,
+        "one checkpoint directory: {leftovers:?}"
+    );
     assert!(
-        directory
-            .path()
+        owned_directory
             .join(&leftovers[0])
             .join("checkpoint")
             .join("CURRENT")
@@ -207,8 +210,9 @@ async fn a_restart_deletes_the_checkpoint_of_a_snapshot_killed_mid_upload() {
 
     let store =
         RocksDbLocalStore::open(&path, RocksDbStoreOptions::default()).expect("RocksDB reopens");
-    delete_leftover_snapshot_temporary_directories(store.path(), SystemTime::now());
-    assert!(snapshot_directory_names(directory.path()).is_empty());
+    store.delete_leftover_snapshot_checkpoints(Duration::from_secs(60));
+    assert!(checkpoint_names(&owned_directory).is_empty());
+    assert!(owned_directory.join("dexzd-snapshot-owner").is_file());
     assert!(store.node_meta().expect("node metadata reads").is_some());
     assert_eq!(
         std::fs::read(&unrelated_file).expect("unrelated file"),
@@ -216,13 +220,13 @@ async fn a_restart_deletes_the_checkpoint_of_a_snapshot_killed_mid_upload() {
     );
 }
 
-/// Returns the names in `parent` that a snapshot of the `db` store gives its directory.
-fn snapshot_directory_names(parent: &std::path::Path) -> Vec<String> {
-    std::fs::read_dir(parent)
+/// Returns the entries of `owned_directory` other than its owner marker.
+pub(crate) fn checkpoint_names(owned_directory: &std::path::Path) -> Vec<String> {
+    std::fs::read_dir(owned_directory)
         .expect("list directory")
         .filter_map(Result::ok)
         .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| name.starts_with("db.snapshot-"))
+        .filter(|name| name != "dexzd-snapshot-owner")
         .collect()
 }
 

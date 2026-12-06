@@ -209,23 +209,37 @@ store. It never sets aside or deletes the active store while another process
 holds its lock. The node never opens a set-aside copy again. Cleanup does not
 check whether another tool has a set-aside copy open.
 
-Each snapshot writes a checkpoint of the store to a sibling directory named
-**&lt;store&gt;.snapshot-&lt;uuidv7&gt;**, such as
-**/var/lib/dex-server-zd/store.snapshot-0193…**, and deletes it when the upload
-ends. The checkpoint hard-links the store's files, so it takes little space
-at first. It keeps old files on disk after the store compacts them away. A
-process that crashes or is killed during a snapshot leaves the directory behind.
+Each snapshot writes a checkpoint of the store to its own directory, and
+deletes it when the upload ends. The checkpoint hard-links the store's files,
+so it takes little space at first. It keeps old files on disk after the store
+compacts them away. A process that crashes or is killed during a snapshot
+leaves the checkpoint behind.
 
-Changed in 0.1.40: when the node opens the store, it deletes every leftover
-**&lt;store&gt;.snapshot-** directory of that store before its first snapshot.
-No other process can be snapshotting the store while the node holds its lock.
-Earlier releases named the directory **dexzd-snapshot-&lt;uuidv7&gt;**. That name
-does not say which store it belongs to, so the node deletes such a directory
-only when its UUIDv7 is more than 24 hours old. A snapshot of another store
-in the same parent directory may still be using a younger one. The node logs
-each path it deletes, and a failed deletion only logs a warning. It deletes
-only directories with exactly these names. Files and symbolic links with
-these names are never deleted.
+Changed in 0.1.40: checkpoints go into a sibling directory that the store
+owns, **&lt;store&gt;.snapshot-tmp**, such as
+**/var/lib/dex-server-zd/store.snapshot-tmp**. The node creates it with an
+owner marker file, **dexzd-snapshot-owner**, that names the store. Right after
+the node opens the store, before it replays the log, it deletes the leftover
+checkpoints in that directory. The store's lock proves that no other process
+is taking a snapshot of it. A start spends at most 10 seconds on this, and the
+next start continues. The node logs each checkpoint it deletes, and a failed
+deletion only logs a warning.
+
+Cleanup only removes checkpoint directories named by a UUIDv7 inside a
+**&lt;store&gt;.snapshot-tmp** directory that carries this store's marker. It
+keeps a directory of that name without the marker, and keeps entries with
+other names. It never follows symbolic links and never deletes files on
+another file system, such as a volume mounted inside a checkpoint.
+
+The node uses a directory named **dexzd-snapshot-&lt;uuidv7&gt;** next to the
+store when it cannot use the owned directory. That happens when the store
+directory name is longer than 195 bytes, or when a directory named
+**&lt;store&gt;.snapshot-tmp** exists without this store's marker. Releases before
+0.1.40 used that name for every checkpoint. The name does not say which store
+it belongs to, so the node never deletes such a directory. To remove leftover
+**dexzd-snapshot-** directories, stop every node whose
+**localStorage.directory** is in the same parent directory. Then delete them
+and start the nodes again.
 
 By default, the history read cache sits next to the store directory on the same
 volume. Its size is **history.readCacheMaxBytes**, 1 GiB by default. If you

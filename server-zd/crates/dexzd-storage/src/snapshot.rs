@@ -54,14 +54,22 @@ pub trait SnapshotSource: LocalStore {
         directory: &Path,
         snapshot_number: u64,
     ) -> StorageResult<(LocalStoreKind, Vec<PartitionAppliedPosition>)>;
-    /// Returns the store's own directory, which holds snapshot checkpoints as siblings, or
-    /// `None` for a store without one.
+    fn snapshot_temporary_parent(&self) -> Option<&Path> {
+        None
+    }
+    /// Returns the store directory whose owned sibling `<store>.snapshot-tmp` holds checkpoints.
+    ///
+    /// Returns `None` to use [`Self::snapshot_temporary_parent`] instead.
     fn snapshot_store_directory(&self) -> Option<&Path> {
         None
     }
 }
 
 impl SnapshotSource for RocksDbLocalStore {
+    fn snapshot_temporary_parent(&self) -> Option<&Path> {
+        self.path().parent()
+    }
+
     fn snapshot_store_directory(&self) -> Option<&Path> {
         Some(self.path())
     }
@@ -174,7 +182,10 @@ pub async fn create_snapshot<S: SnapshotSource>(
         ));
     }
     let lineage_prefix = format!("snapshot/{}/{lineage}", identity.node_id);
-    let temporary = SnapshotTemporaryDirectory::create(store.snapshot_store_directory())?;
+    let temporary = SnapshotTemporaryDirectory::create(
+        store.snapshot_store_directory(),
+        store.snapshot_temporary_parent(),
+    )?;
     let checkpoint_path = temporary.path.join("checkpoint");
     let (kind, partition_positions) = store.export_snapshot(&checkpoint_path, snapshot_number)?;
     let mut files = Vec::new();

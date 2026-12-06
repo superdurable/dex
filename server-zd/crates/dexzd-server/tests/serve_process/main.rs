@@ -32,6 +32,7 @@ mod robustness;
 mod search_outbox;
 mod single_node_listen;
 mod single_node_partition_count;
+mod snapshot_checkpoint_cleanup;
 mod standby_failover;
 mod standby_health;
 mod standby_takeover;

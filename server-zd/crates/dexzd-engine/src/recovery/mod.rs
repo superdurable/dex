@@ -25,7 +25,7 @@ pub use log_replay::RecoveryConfig;
 
 pub(crate) use cluster_metadata::ClusterMetadata;
 pub(crate) use local_store_opening::{
-    LocalStoreRequirements, OpenedLocalStore, delete_leftover_snapshot_directories,
+    LocalStoreRequirements, OpenedLocalStore, delete_leftover_snapshot_checkpoints,
     delete_older_set_aside_stores, find_unreplayable_gap, lowest_applied_position,
     open_local_store, reusable_open_store,
 };
