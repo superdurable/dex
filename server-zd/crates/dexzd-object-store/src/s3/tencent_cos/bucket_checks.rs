@@ -136,6 +136,9 @@ pub async fn check_tencent_cos_bucket_versioning(
 /// Checks that `inner`, the Tencent COS store the versioned layer wraps, rejects a second
 /// create-only write of one key, then deletes the probe object.
 ///
+/// It deletes the probe only after its first write created it. After any other first write
+/// outcome, an object at the key may be another process's probe, so it stays.
+///
 /// The probe key is a plain object under the startup probe prefix, so
 /// [`crate::AliyunOssObjectStore::remove_stale_startup_probes`] removes it after a crash.
 ///
@@ -160,20 +163,20 @@ pub async fn check_tencent_cos_create_only_writes(
             .expect("system clock is after the Unix epoch")
             .as_nanos()
     );
+    let mut has_created_probe = false;
     // Bounded steps keep the probe younger than the age at which other processes remove it.
-    let checked =
-        tokio::time::timeout(STARTUP_SELF_CHECK_DEADLINE, create_twice(inner, &probe_key))
-            .await
-            .unwrap_or_else(|_| {
-                Err(TencentCosBucketCheckError::TimedOut {
-                    probe_key: probe_key.clone(),
-                })
-            });
-    // The object at a taken key is another process's probe, so it stays.
-    if matches!(
-        checked,
-        Err(TencentCosBucketCheckError::InitialCreateRejected { .. })
-    ) {
+    let checked = tokio::time::timeout(
+        STARTUP_SELF_CHECK_DEADLINE,
+        create_twice(inner, &probe_key, &mut has_created_probe),
+    )
+    .await
+    .unwrap_or_else(|_| {
+        Err(TencentCosBucketCheckError::TimedOut {
+            probe_key: probe_key.clone(),
+        })
+    });
+    // Without a confirmed create, an object at the key may be another process's probe.
+    if !has_created_probe {
         return checked;
     }
     let cleanup_limit = STARTUP_PROBE_MAXIMUM_LIFETIME.saturating_sub(STARTUP_SELF_CHECK_DEADLINE);
@@ -197,9 +200,12 @@ pub async fn check_tencent_cos_create_only_writes(
     }
 }
 
+/// Writes `probe_key` create-only twice. Sets `has_created_probe` once the first write
+/// confirms that it created the object.
 async fn create_twice(
     inner: &dyn ObjectStore,
     probe_key: &str,
+    has_created_probe: &mut bool,
 ) -> Result<(), TencentCosBucketCheckError> {
     let first = inner
         .put(
@@ -220,6 +226,7 @@ async fn create_twice(
             probe_key: probe_key.to_owned(),
         });
     }
+    *has_created_probe = true;
     let second = inner
         .put(
             probe_key,

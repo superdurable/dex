@@ -88,7 +88,7 @@ const PINNED_CANONICAL_COMMAND_DIGESTS: &[(EngineSimulationProfile, u64, u64, u1
         EngineSimulationProfile::Standard,
         FIRST_SEED,
         120,
-        0x227853f992110bd73299f47de080c518,
+        0xe5a48e39c9d12282b6c38b72545f1482,
     ),
     (
         EngineSimulationProfile::Standard,

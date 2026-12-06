@@ -15,15 +15,19 @@ use dexzd_clock::SystemWallClock;
 use dexzd_keyspace::{FlowHash, PartitionHasher, RunId, TenantId};
 use dexzd_object_store::{
     FaultAction, FaultInjector, InMemoryObjectStore, ObjectStore, ObjectStoreOperation,
+    WriteCondition,
 };
 use dexzd_protocol::dex::{AttributeWrite, Value};
 use dexzd_protocol::dexzd::v1::PendingHardDeleteUpload;
+use dexzd_storage::LocalReadView;
 use uuid::Uuid;
 
-use super::string_value;
+use super::{DurableState, EffectHarness, settings, start_request, string_value};
+use crate::effects::hard_delete_objects::remove_one_record_per_key;
 use crate::effects::{
-    EffectError, HardDeleteObjectOwner, HardDeleteObjects, HardDeletePrefixListing,
-    HardDeleteUploadLedger, decode_hard_delete_value,
+    EffectError, EffectsConfig, HardDeleteObjectOwner, HardDeleteObjects, HardDeletePrefixListing,
+    HardDeleteUploadLedger, NodeMetaUploadLedger, decode_hard_delete_value,
+    encode_hard_delete_value,
 };
 use crate::engine_id_source::{EngineIdSource, SystemEngineIdSource};
 
@@ -114,10 +118,7 @@ impl HardDeleteUploadLedger for InMemoryUploadLedger {
     }
 
     fn clear_pending_uploads(&self, object_keys: &[String]) -> Result<(), EffectError> {
-        self.uploads
-            .lock()
-            .expect("lock")
-            .retain(|upload| !object_keys.contains(&upload.object_key));
+        remove_one_record_per_key(&mut self.uploads.lock().expect("lock"), object_keys);
         Ok(())
     }
 
@@ -126,14 +127,14 @@ impl HardDeleteUploadLedger for InMemoryUploadLedger {
     }
 }
 
-/// Writes the put of one key, then reports an unknown outcome.
+/// Writes the put of each key ending with `key_suffix`, then reports an unknown outcome.
 struct UnknownPutOutcome {
-    object_key: String,
+    key_suffix: String,
 }
 
 impl FaultInjector for UnknownPutOutcome {
     fn action(&self, operation: ObjectStoreOperation, key: &str) -> FaultAction {
-        if operation == ObjectStoreOperation::Put && key == self.object_key {
+        if operation == ObjectStoreOperation::Put && key.ends_with(&self.key_suffix) {
             FaultAction::ApplyThenOutcomeUnknown
         } else {
             FaultAction::Proceed
@@ -240,8 +241,193 @@ async fn a_create_only_collision_keeps_the_existing_object_and_deletes_this_atte
     );
     assert_eq!(fixture.stored_value(written_id).await, None);
     assert_eq!(fixture.stored_value(unstarted_id).await, None);
-    // Recovery keeps the earlier object while committed state references it.
-    assert_eq!(fixture.ledger.recorded_keys(), [object_key(earlier_id)]);
+    assert!(fixture.ledger.recorded_keys().is_empty());
+}
+
+#[tokio::test]
+async fn repeated_collisions_leave_no_records() {
+    let earlier_id = Uuid::now_v7();
+    let fixture = UploadFixture::new(
+        InMemoryObjectStore::new(),
+        &[earlier_id, earlier_id, earlier_id, earlier_id],
+    );
+    fixture
+        .upload(&["earlier"])
+        .await
+        .expect("the earlier upload succeeds");
+
+    for attempt in 0..3 {
+        fixture
+            .upload(&["colliding"])
+            .await
+            .expect_err("the repeated object ID collides");
+
+        assert!(fixture.ledger.recorded_keys().is_empty(), "{attempt}");
+    }
+    assert_eq!(
+        fixture.stored_value(earlier_id).await,
+        Some(string_value("earlier"))
+    );
+}
+
+#[tokio::test]
+async fn a_repeated_key_whose_first_put_outcome_is_unknown_keeps_one_record() {
+    let repeated_id = Uuid::now_v7();
+    let repeated_key = object_key(repeated_id);
+    let store = InMemoryObjectStore::with_injector(Arc::new(UnknownPutOutcome {
+        key_suffix: repeated_key.clone(),
+    }));
+    let fixture = UploadFixture::new(store, &[repeated_id, repeated_id]);
+
+    fixture
+        .upload(&["first", "second"])
+        .await
+        .expect_err("the first put reports an unknown outcome");
+
+    assert_eq!(
+        fixture.stored_value(repeated_id).await,
+        Some(string_value("first"))
+    );
+    assert_eq!(fixture.ledger.recorded_keys(), [repeated_key]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_collision_followed_by_a_restart_keeps_the_existing_object() {
+    let first = EffectHarness::new();
+    first.rebuild_all_partitions().await;
+    let run_id = first.start_flow(start_request("order-1"), settings());
+    let owner = first
+        .hard_delete_objects
+        .owner_of(&EffectHarness::flow("order-1"), run_id);
+    let existing_id = Uuid::now_v7();
+    let existing_key = owner.object_key(&existing_id.hyphenated().to_string());
+    first
+        .durable
+        .objects
+        .put(
+            &existing_key,
+            encode_hard_delete_value(&string_value("existing")),
+            WriteCondition::CreateOnly,
+        )
+        .await
+        .expect("an object without a committed reference");
+    let objects = node_meta_upload_objects(&first.durable, &[existing_id]);
+
+    objects
+        .upload_attribute_writes(owner, &mut [secret_write(0, "colliding")])
+        .await
+        .expect_err("the object ID collides");
+    let durable = first.durable.clone();
+    first.shutdown().await;
+    let second = EffectHarness::with_config(durable.clone(), EffectsConfig::default());
+    second.rebuild_all_partitions().await;
+
+    assert!(
+        durable
+            .objects
+            .get(&existing_key)
+            .await
+            .expect("get")
+            .is_some(),
+        "recovery leaves the existing object"
+    );
+    assert_eq!(pending_upload_keys(&durable), Vec::<String>::new());
+    second.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_restart_deletes_an_unreferenced_object_of_a_repeated_key_with_an_unknown_outcome() {
+    let repeated_id = Uuid::now_v7();
+    let mut durable = DurableState::new();
+    durable.objects = Arc::new(InMemoryObjectStore::with_injector(Arc::new(
+        UnknownPutOutcome {
+            key_suffix: repeated_id.hyphenated().to_string(),
+        },
+    )));
+    let first = EffectHarness::with_config(durable, EffectsConfig::default());
+    first.rebuild_all_partitions().await;
+    let run_id = first.start_flow(start_request("order-1"), settings());
+    let owner = first
+        .hard_delete_objects
+        .owner_of(&EffectHarness::flow("order-1"), run_id);
+    let repeated_key = owner.object_key(&repeated_id.hyphenated().to_string());
+    let objects = node_meta_upload_objects(&first.durable, &[repeated_id, repeated_id]);
+    let mut writes = vec![secret_write(0, "first"), secret_write(1, "second")];
+
+    objects
+        .upload_attribute_writes(owner, &mut writes)
+        .await
+        .expect_err("the first put reports an unknown outcome");
+    let durable = first.durable.clone();
+    first.shutdown().await;
+    assert!(
+        durable
+            .objects
+            .get(&repeated_key)
+            .await
+            .expect("get")
+            .is_some(),
+        "the first put wrote its object"
+    );
+    assert_eq!(
+        pending_upload_keys(&durable),
+        std::slice::from_ref(&repeated_key)
+    );
+    let second = EffectHarness::with_config(durable.clone(), EffectsConfig::default());
+    second.rebuild_all_partitions().await;
+
+    assert!(
+        durable
+            .objects
+            .get(&repeated_key)
+            .await
+            .expect("get")
+            .is_none(),
+        "recovery deletes the unreferenced object"
+    );
+    assert_eq!(pending_upload_keys(&durable), Vec::<String>::new());
+    second.shutdown().await;
+}
+
+fn secret_write(index: usize, text: &str) -> AttributeWrite {
+    AttributeWrite {
+        key: format!("secret-{index}"),
+        value: Some(string_value(text)),
+        is_hard_delete_on_null: true,
+        ..AttributeWrite::default()
+    }
+}
+
+fn node_meta_ledger(durable: &DurableState) -> Arc<NodeMetaUploadLedger> {
+    Arc::new(NodeMetaUploadLedger::new(
+        Arc::clone(&durable.local_store) as _,
+        Arc::new(Mutex::new(())),
+    ))
+}
+
+/// Returns hard-delete operations over `durable`'s store and node metadata ledger that use
+/// `object_ids`.
+fn node_meta_upload_objects(durable: &DurableState, object_ids: &[Uuid]) -> HardDeleteObjects {
+    HardDeleteObjects::new(
+        Arc::clone(&durable.objects) as _,
+        node_meta_ledger(durable),
+        Arc::new(SystemWallClock),
+        PartitionHasher::new(&[7; 16], 16).expect("valid partition hasher"),
+        Arc::new(ScriptedObjectIdSource::new(object_ids)),
+        HardDeletePrefixListing::default(),
+    )
+}
+
+fn pending_upload_keys(durable: &DurableState) -> Vec<String> {
+    durable
+        .local_store
+        .node_meta()
+        .expect("read node meta")
+        .expect("node meta exists")
+        .pending_hard_delete_uploads
+        .into_iter()
+        .map(|upload| upload.object_key)
+        .collect()
 }
 
 #[tokio::test]
@@ -251,7 +437,7 @@ async fn an_unknown_put_outcome_leaves_its_object_for_pending_upload_recovery() 
     let unstarted_id = Uuid::now_v7();
     let unknown_key = object_key(unknown_id);
     let store = InMemoryObjectStore::with_injector(Arc::new(UnknownPutOutcome {
-        object_key: unknown_key.clone(),
+        key_suffix: unknown_key.clone(),
     }));
     let fixture = UploadFixture::new(store, &[written_id, unknown_id, unstarted_id]);
 

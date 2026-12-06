@@ -22,8 +22,7 @@ use dexzd_keyspace::{
     run_table_prefix,
 };
 use dexzd_object_store::{
-    ListingConsistency, ObjectStore, ObjectStoreErrorKind, TENCENT_COS_STALE_LISTING_BOUND,
-    WriteCondition, WriteOutcome,
+    ListingConsistency, ObjectStore, TENCENT_COS_STALE_LISTING_BOUND, WriteCondition, WriteOutcome,
 };
 use dexzd_protocol::dex::{AttributeWrite, Value, value};
 use dexzd_protocol::dexzd::v1::{
@@ -121,6 +120,9 @@ pub trait HardDeleteUploadLedger: Send + Sync + 'static {
         uploads: &[PendingHardDeleteUpload],
     ) -> Result<(), EffectError>;
     /// Removes records once their command committed or their objects were deleted.
+    ///
+    /// Removes one record per entry of `object_keys`, so a key listed twice removes two records
+    /// and another upload's record of the same key stays.
     fn clear_pending_uploads(&self, object_keys: &[String]) -> Result<(), EffectError>;
     /// Returns every recorded upload.
     fn pending_uploads(&self) -> Result<Vec<PendingHardDeleteUpload>, EffectError>;
@@ -174,7 +176,7 @@ impl HardDeleteUploadLedger for NodeMetaUploadLedger {
     }
 
     fn clear_pending_uploads(&self, object_keys: &[String]) -> Result<(), EffectError> {
-        self.update(|pending| pending.retain(|upload| !object_keys.contains(&upload.object_key)))
+        self.update(|pending| remove_one_record_per_key(pending, object_keys))
     }
 
     fn pending_uploads(&self) -> Result<Vec<PendingHardDeleteUpload>, EffectError> {
@@ -183,6 +185,22 @@ impl HardDeleteUploadLedger for NodeMetaUploadLedger {
             .node_meta()?
             .map(|meta| meta.pending_hard_delete_uploads)
             .unwrap_or_default())
+    }
+}
+
+/// Removes the newest record of each entry of `object_keys` from `pending`; a missing key
+/// removes nothing.
+pub(crate) fn remove_one_record_per_key(
+    pending: &mut Vec<PendingHardDeleteUpload>,
+    object_keys: &[String],
+) {
+    for object_key in object_keys {
+        if let Some(position) = pending
+            .iter()
+            .rposition(|upload| &upload.object_key == object_key)
+        {
+            pending.remove(position);
+        }
     }
 }
 
@@ -205,9 +223,9 @@ impl HardDeleteUploads {
 /// What a failed hard-delete upload put left at its key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FailedUploadPut {
-    /// The put failed without effect.
+    /// A create-only put found the key taken, so this upload wrote nothing.
     WroteNothing,
-    /// An earlier upload's object or an unknown outcome; its object and record stay for recovery.
+    /// The put may have written; its object and record stay for recovery.
     Unresolved,
 }
 
@@ -344,17 +362,10 @@ impl HardDeleteObjects {
                     EffectError::InvariantViolation {
                         detail: format!("hard-delete object {object_key} already exists"),
                     },
-                    FailedUploadPut::Unresolved,
+                    FailedUploadPut::WroteNothing,
                 )),
-                Err(error) => {
-                    let failed_put = match error.kind {
-                        ObjectStoreErrorKind::Transient | ObjectStoreErrorKind::Permanent => {
-                            FailedUploadPut::WroteNothing
-                        }
-                        _ => FailedUploadPut::Unresolved,
-                    };
-                    Some((EffectError::ObjectStore(error), failed_put))
-                }
+                // Some stores report a write they applied as a transient or permanent error.
+                Err(error) => Some((EffectError::ObjectStore(error), FailedUploadPut::Unresolved)),
             };
             if let Some((failure, failed_put)) = failure {
                 self.abandon_uploads(&uploads.object_keys, upload_index, failed_put)
@@ -498,8 +509,9 @@ impl HardDeleteObjects {
         Ok(())
     }
 
-    /// Deletes the objects written before upload `failed_upload` failed, and clears the records
-    /// of keys without an object.
+    /// Deletes the objects written before upload `failed_upload` failed, and clears one record
+    /// for each upload of this batch that left no object. An unresolved failed upload keeps its
+    /// record for recovery.
     async fn abandon_uploads(
         &self,
         object_keys: &[String],
@@ -509,7 +521,6 @@ impl HardDeleteObjects {
         let written_keys = &object_keys[..failed_upload];
         let first_unwritten_upload = match failed_put {
             FailedUploadPut::WroteNothing => failed_upload,
-            // Clearing by key would also drop an earlier upload's record of that key.
             FailedUploadPut::Unresolved => failed_upload + 1,
         };
         let mut cleared_keys = object_keys
