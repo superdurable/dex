@@ -210,36 +210,48 @@ holds its lock. The node never opens a set-aside copy again. Cleanup does not
 check whether another tool has a set-aside copy open.
 
 Each snapshot writes a checkpoint of the store to its own directory, and
-deletes it when the upload ends. The checkpoint hard-links the store's files,
-so it takes little space at first. It keeps old files on disk after the store
-compacts them away. A process that crashes or is killed during a snapshot
-leaves the checkpoint behind.
+deletes it when the upload ends. The checkpoint can hard-link SST and other
+store files, and it can copy some files. It keeps old files on disk after the
+store compacts them away. A process that crashes or is killed during a
+snapshot leaves the checkpoint behind.
 
 Changed in 0.1.40: checkpoints go into the **dexzd-snapshot-checkpoints**
 subdirectory of **localStorage.directory**, such as
-**/var/lib/dex-server-zd/store/dexzd-snapshot-checkpoints**. Only the process
-that holds the store's lock uses it. Right after the node opens the store,
-before it replays the log, it deletes everything in that subdirectory. A start
-spends at most about 10 seconds on this, and the next start continues. The node
-logs each checkpoint it deletes, and a failed deletion only logs a warning. A
-set-aside store keeps its checkpoints, and they go when the set-aside copy is
-deleted.
+**/var/lib/dex-server-zd/store/dexzd-snapshot-checkpoints**. server-zd reserves
+this name. Only the process that holds the store's lock uses it. Each
+checkpoint directory there is named by a UUIDv7. Right after the node opens the
+store, before it replays the log, it deletes those UUIDv7 directories. It keeps
+every other entry untouched. Before you upgrade, move away anything else that
+you keep under that name. The node logs each checkpoint it deletes, and a
+failed deletion only logs a warning. A set-aside store keeps its checkpoints,
+and they go when the set-aside copy is deleted.
+
+A start spends up to about 10 seconds on this cleanup, and the next start
+continues where it stopped. The limit is cooperative: the node checks it
+between file system calls. Waiting for a blocking thread and a slow file system
+call that has already started can delay the start beyond it.
 
 Cleanup removes symbolic links without following them. It keeps the files of
 another file system, such as a volume mounted inside the subdirectory. It
 cannot detect a bind mount of the same file system, so keep every mount out of
-**localStorage.directory**.
+**localStorage.directory**. The node resolves **localStorage.directory** by
+its path, so keep that path pointing at the same directory while server-zd
+runs: never retarget a symbolic link or swap the directory under it.
 
-When **dexzd-snapshot-checkpoints** is a symbolic link, a file, or another file
-system, the node leaves it alone. It then writes checkpoints to a directory
-named **dexzd-snapshot-&lt;uuidv7&gt;** next to the store, as releases before
-0.1.40 did for every checkpoint. That name does not say which store it belongs
-to, so the node never deletes such a directory. To remove leftover
-**dexzd-snapshot-** directories, stop every node whose
-**localStorage.directory** is in the same parent directory, including through
-shared mounts or symbolic links. Then delete them and start the nodes again.
-If the store cannot even be opened because the volume is full, stop the node
-and delete **dexzd-snapshot-checkpoints** inside the store directory by hand.
+The node writes a checkpoint to a directory named
+**dexzd-snapshot-&lt;uuidv7&gt;** next to the store when it cannot use
+**dexzd-snapshot-checkpoints**. That happens when that name is a symbolic link,
+a file, or another file system. It also happens when creating the checkpoint
+there fails with permission denied or a name that is too long. Releases before
+0.1.40 used that location for every checkpoint. Each upload still deletes its
+own legacy directory when it ends. A start keeps every leftover legacy
+directory, because the name does not say which store it belongs to. Reclaim
+them by hand: first confirm that each one is a plain directory that belongs to
+a stopped node's store. Stop every node whose **localStorage.directory** is in
+the same parent directory, including through shared mounts or symbolic links.
+Then delete them and start the nodes again. If the store cannot even be opened
+because the volume is full, stop the node and delete the UUIDv7 directories in
+**dexzd-snapshot-checkpoints** by hand.
 
 By default, the history read cache sits next to the store directory on the same
 volume. Its size is **history.readCacheMaxBytes**, 1 GiB by default. If you

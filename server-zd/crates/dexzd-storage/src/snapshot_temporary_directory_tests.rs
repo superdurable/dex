@@ -6,7 +6,9 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+use std::ffi::OsString;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -14,10 +16,13 @@ use std::time::{Duration, Instant};
 use dexzd_keyspace::ColumnFamily;
 use dexzd_object_store::InMemoryObjectStore;
 
-use crate::snapshot_crash_tests::checkpoint_names;
+use crate::snapshot_crash_tests::entry_names;
+use crate::snapshot_temporary_directory::{
+    SnapshotTemporaryDirectory, delete_leftover_snapshot_checkpoints_until,
+};
 use crate::{
     LocalReadView, LocalStore, RocksDbLocalStore, RocksDbStoreOptions, SnapshotIdentity,
-    SnapshotUploadOptions, WriteBatch, create_snapshot,
+    SnapshotSource, SnapshotUploadOptions, StorageError, WriteBatch, create_snapshot,
 };
 
 const CHECKPOINTS_DIRECTORY_NAME: &str = "dexzd-snapshot-checkpoints";
@@ -81,12 +86,12 @@ async fn a_snapshot_keeps_its_checkpoint_inside_the_store_and_removes_it() {
 
     take_snapshot(&store).await;
 
-    assert!(checkpoint_names(&path.join(CHECKPOINTS_DIRECTORY_NAME)).is_empty());
+    assert!(entry_names(&path.join(CHECKPOINTS_DIRECTORY_NAME)).is_empty());
     assert_eq!(entry_names(directory.path()), ["db"]);
 }
 
 #[tokio::test]
-async fn cleanup_removes_every_entry_without_following_links() {
+async fn cleanup_removes_checkpoints_without_following_links() {
     let directory = tempfile::tempdir().expect("temporary directory exists");
     let path = directory.path().join("db");
     let store = open_store(&path);
@@ -95,17 +100,17 @@ async fn cleanup_removes_every_entry_without_following_links() {
     let outside = directory.path().join("outside");
     fs::create_dir(&outside).expect("outside directory");
     fs::write(outside.join("kept"), b"outside contents").expect("outside file");
-    std::os::unix::fs::symlink(&outside, checkpoints.join("linked")).expect("linked entry");
+    std::os::unix::fs::symlink(&outside, checkpoints.join(uuid::Uuid::now_v7().to_string()))
+        .expect("linked checkpoint");
     let leftover = checkpoints.join(uuid::Uuid::now_v7().to_string());
     fs::create_dir_all(leftover.join("checkpoint")).expect("leftover");
     fs::write(leftover.join("checkpoint").join("000001.sst"), b"table").expect("leftover file");
     std::os::unix::fs::symlink(&outside, leftover.join("checkpoint").join("link"))
         .expect("link inside the leftover");
-    fs::write(checkpoints.join("notes"), b"stray file").expect("stray file");
 
-    store.delete_leftover_snapshot_checkpoints(CLEANUP_BUDGET);
+    store.delete_leftover_snapshot_checkpoints(Instant::now() + CLEANUP_BUDGET);
 
-    assert!(checkpoint_names(&checkpoints).is_empty());
+    assert!(entry_names(&checkpoints).is_empty());
     assert_eq!(
         fs::read(outside.join("kept")).expect("outside file survives"),
         b"outside contents"
@@ -113,21 +118,65 @@ async fn cleanup_removes_every_entry_without_following_links() {
 }
 
 #[tokio::test]
-async fn a_spent_time_budget_leaves_the_rest_for_the_next_call() {
+async fn cleanup_keeps_every_entry_that_is_not_named_by_a_uuidv7() {
     let directory = tempfile::tempdir().expect("temporary directory exists");
     let path = directory.path().join("db");
     let store = open_store(&path);
     take_snapshot(&store).await;
-    let leftover = path
-        .join(CHECKPOINTS_DIRECTORY_NAME)
-        .join(uuid::Uuid::now_v7().to_string());
-    fs::create_dir(&leftover).expect("leftover");
-    fs::write(leftover.join("000001.sst"), b"table").expect("leftover file");
+    let checkpoints = path.join(CHECKPOINTS_DIRECTORY_NAME);
+    let nested_path = checkpoints.join("nested-store");
+    let nested = open_store(&nested_path);
+    write_flows(&nested, 0, 10);
+    drop(nested);
+    fs::write(checkpoints.join("backup.txt"), b"user file").expect("user file");
+    let uppercase = uuid::Uuid::now_v7().to_string().to_uppercase();
+    let version_4 = "0b9c2f6e-6a43-4c55-9a7e-3d1a5f8e2b71";
+    for name in [uppercase.as_str(), version_4] {
+        fs::create_dir(checkpoints.join(name)).expect("other directory");
+    }
 
-    store.delete_leftover_snapshot_checkpoints(Duration::ZERO);
-    assert!(leftover.join("000001.sst").exists());
-    store.delete_leftover_snapshot_checkpoints(CLEANUP_BUDGET);
-    assert!(!leftover.exists());
+    store.delete_leftover_snapshot_checkpoints(Instant::now() + CLEANUP_BUDGET);
+
+    assert!(flow_value(&open_store(&nested_path)).is_some());
+    assert_eq!(
+        fs::read(checkpoints.join("backup.txt")).expect("user file survives"),
+        b"user file"
+    );
+    let mut expected: Vec<OsString> = [version_4, uppercase.as_str(), "backup.txt", "nested-store"]
+        .into_iter()
+        .map(OsString::from)
+        .collect();
+    expected.sort();
+    assert_eq!(entry_names(&checkpoints), expected);
+}
+
+#[tokio::test]
+async fn an_expired_deadline_stops_cleanup_and_the_next_call_continues() {
+    let directory = tempfile::tempdir().expect("temporary directory exists");
+    let path = directory.path().join("db");
+    let store = open_store(&path);
+    take_snapshot(&store).await;
+    let checkpoints = path.join(CHECKPOINTS_DIRECTORY_NAME);
+    let leftover = checkpoints.join(uuid::Uuid::now_v7().to_string());
+    fs::create_dir(&leftover).expect("leftover");
+    for number in 1..=3 {
+        fs::write(leftover.join(format!("00000{number}.sst")), b"table").expect("leftover file");
+    }
+
+    store.delete_leftover_snapshot_checkpoints(Instant::now());
+    assert_eq!(entry_names(&leftover).len(), 3);
+
+    // Checks: open, next entry, next child, unlink; the fifth check expires.
+    let mut checks = 0;
+    delete_leftover_snapshot_checkpoints_until(&path, &mut || {
+        checks += 1;
+        checks > 4
+    });
+    assert_eq!(checks, 5);
+    assert_eq!(entry_names(&leftover).len(), 2, "one file was deleted");
+
+    store.delete_leftover_snapshot_checkpoints(Instant::now() + CLEANUP_BUDGET);
+    assert!(entry_names(&checkpoints).is_empty());
 }
 
 #[tokio::test]
@@ -147,7 +196,7 @@ async fn a_checkpoints_path_that_is_a_link_or_file_is_never_used_or_emptied() {
 
     for store in [&linked, &with_file] {
         take_snapshot(store).await;
-        store.delete_leftover_snapshot_checkpoints(CLEANUP_BUDGET);
+        store.delete_leftover_snapshot_checkpoints(Instant::now() + CLEANUP_BUDGET);
     }
 
     assert_eq!(
@@ -179,10 +228,100 @@ async fn a_store_opened_through_a_link_keeps_checkpoints_in_its_directory() {
         .join(uuid::Uuid::now_v7().to_string());
     fs::create_dir(&leftover).expect("leftover");
 
-    store.delete_leftover_snapshot_checkpoints(CLEANUP_BUDGET);
+    store.delete_leftover_snapshot_checkpoints(Instant::now() + CLEANUP_BUDGET);
 
     assert!(!leftover.exists());
     assert_eq!(entry_names(directory.path()), ["link", "real"]);
+}
+
+#[tokio::test]
+async fn an_unwritable_checkpoints_directory_falls_back_to_a_legacy_directory() {
+    let directory = tempfile::tempdir().expect("temporary directory exists");
+    let path = directory.path().join("db");
+    let store = open_store(&path);
+    let checkpoints = path.join(CHECKPOINTS_DIRECTORY_NAME);
+    fs::create_dir(&checkpoints).expect("checkpoints directory");
+    fs::set_permissions(&checkpoints, fs::Permissions::from_mode(0o500)).expect("read-only");
+
+    let (temporary, exported) =
+        SnapshotTemporaryDirectory::export_into_new(Some(&path), Some(directory.path()), |path| {
+            Ok(path.to_path_buf())
+        })
+        .expect("the legacy directory works");
+    assert!(is_legacy_directory(&exported, directory.path()));
+    drop(temporary);
+    take_snapshot(&store).await;
+
+    fs::set_permissions(&checkpoints, fs::Permissions::from_mode(0o700)).expect("writable");
+    assert!(entry_names(&checkpoints).is_empty());
+    assert_eq!(entry_names(directory.path()), ["db"]);
+}
+
+#[test]
+fn a_checkpoint_path_that_is_too_long_falls_back_to_a_legacy_directory() {
+    let directory = tempfile::tempdir().expect("temporary directory exists");
+    let path = directory.path().join("db");
+    let store = open_store(&path);
+    // A name over 255 bytes stands in for a store path near the platform's path limit.
+    let too_long_name = "c".repeat(300);
+
+    let (temporary, (exported, _)) = SnapshotTemporaryDirectory::export_into_new(
+        Some(&path),
+        Some(directory.path()),
+        |temporary| {
+            let checkpoint = if temporary.starts_with(&path) {
+                temporary.join(&too_long_name)
+            } else {
+                temporary.join("checkpoint")
+            };
+            Ok((
+                temporary.to_path_buf(),
+                store.export_snapshot(&checkpoint, 1)?,
+            ))
+        },
+    )
+    .expect("the legacy directory works");
+
+    assert!(is_legacy_directory(&exported, directory.path()));
+    assert!(exported.join("checkpoint").join("CURRENT").is_file());
+    assert!(
+        !path.join(CHECKPOINTS_DIRECTORY_NAME).exists(),
+        "the attempt removes the checkpoints directory it created"
+    );
+    drop(temporary);
+    assert_eq!(entry_names(directory.path()), ["db"]);
+}
+
+#[test]
+fn other_export_errors_do_not_fall_back() {
+    let directory = tempfile::tempdir().expect("temporary directory exists");
+    let path = directory.path().join("db");
+    let _store = open_store(&path);
+    let mut attempts = Vec::new();
+
+    let failure = SnapshotTemporaryDirectory::export_into_new(
+        Some(&path),
+        Some(directory.path()),
+        |temporary| -> Result<(), StorageError> {
+            attempts.push(temporary.to_path_buf());
+            Err(StorageError::Invalid("export failed".into()))
+        },
+    );
+
+    assert!(matches!(failure, Err(StorageError::Invalid(_))));
+    assert_eq!(attempts.len(), 1);
+    assert!(attempts[0].starts_with(&path));
+    assert!(entry_names(&path.join(CHECKPOINTS_DIRECTORY_NAME)).is_empty());
+    assert_eq!(entry_names(directory.path()), ["db"]);
+}
+
+/// Returns whether `exported` is a `dexzd-snapshot-<uuidv7>` directory in `parent`.
+fn is_legacy_directory(exported: &Path, parent: &Path) -> bool {
+    exported.parent() == Some(parent)
+        && exported
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("dexzd-snapshot-"))
 }
 
 fn open_store(path: &Path) -> RocksDbLocalStore {
@@ -231,15 +370,4 @@ async fn take_snapshot(store: &RocksDbLocalStore) {
     )
     .await
     .expect("the snapshot uploads");
-}
-
-/// Returns the sorted entry names of `directory`.
-fn entry_names(directory: &Path) -> Vec<String> {
-    let mut names: Vec<_> = fs::read_dir(directory)
-        .expect("list directory")
-        .filter_map(Result::ok)
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .collect();
-    names.sort();
-    names
 }

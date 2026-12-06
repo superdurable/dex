@@ -182,12 +182,12 @@ pub async fn create_snapshot<S: SnapshotSource>(
         ));
     }
     let lineage_prefix = format!("snapshot/{}/{lineage}", identity.node_id);
-    let temporary = SnapshotTemporaryDirectory::create(
+    let (temporary, (kind, partition_positions)) = SnapshotTemporaryDirectory::export_into_new(
         store.snapshot_store_directory(),
         store.snapshot_temporary_parent(),
+        |directory| store.export_snapshot(&directory.join("checkpoint"), snapshot_number),
     )?;
     let checkpoint_path = temporary.path.join("checkpoint");
-    let (kind, partition_positions) = store.export_snapshot(&checkpoint_path, snapshot_number)?;
     let mut files = Vec::new();
     for entry in fs::read_dir(&checkpoint_path)? {
         let entry = entry?;

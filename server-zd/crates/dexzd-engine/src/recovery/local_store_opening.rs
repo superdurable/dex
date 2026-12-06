@@ -10,7 +10,7 @@ use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use dexzd_object_store::ObjectStore;
 use dexzd_protocol::dexzd::v1::SnapshotReference;
@@ -486,6 +486,8 @@ async fn delete_leftover_snapshot_checkpoints_after(
     blocking_work: BlockingWorkPlacement,
     before_deletion: impl FnOnce() + Send + 'static,
 ) {
+    // Counting from entry includes the wait for a blocking thread.
+    let deadline = Instant::now() + LEFTOVER_SNAPSHOT_CHECKPOINT_DELETION_BUDGET;
     if !matches!(store.as_ref(), RestoredLocalStore::RocksDb(_)) {
         return;
     }
@@ -495,9 +497,7 @@ async fn delete_leftover_snapshot_checkpoints_after(
         .run(move || {
             before_deletion();
             if let RestoredLocalStore::RocksDb(rocks) = store.as_ref() {
-                rocks.delete_leftover_snapshot_checkpoints(
-                    LEFTOVER_SNAPSHOT_CHECKPOINT_DELETION_BUDGET,
-                );
+                rocks.delete_leftover_snapshot_checkpoints(deadline);
             }
         })
         .await;

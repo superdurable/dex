@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use dexzd_object_store::{
@@ -192,7 +192,7 @@ async fn a_restart_deletes_the_checkpoint_of_a_snapshot_killed_mid_upload() {
     // Forgetting the upload skips its cleanup, as a killed process would.
     std::mem::forget(upload);
     let checkpoints_directory = path.join("dexzd-snapshot-checkpoints");
-    let leftovers = checkpoint_names(&checkpoints_directory);
+    let leftovers = entry_names(&checkpoints_directory);
     assert_eq!(
         leftovers.len(),
         1,
@@ -210,8 +210,8 @@ async fn a_restart_deletes_the_checkpoint_of_a_snapshot_killed_mid_upload() {
 
     let store =
         RocksDbLocalStore::open(&path, RocksDbStoreOptions::default()).expect("RocksDB reopens");
-    store.delete_leftover_snapshot_checkpoints(Duration::from_secs(60));
-    assert!(checkpoint_names(&checkpoints_directory).is_empty());
+    store.delete_leftover_snapshot_checkpoints(Instant::now() + Duration::from_secs(60));
+    assert!(entry_names(&checkpoints_directory).is_empty());
     assert!(store.node_meta().expect("node metadata reads").is_some());
     assert_eq!(
         std::fs::read(&unrelated_file).expect("unrelated file"),
@@ -219,12 +219,15 @@ async fn a_restart_deletes_the_checkpoint_of_a_snapshot_killed_mid_upload() {
     );
 }
 
-/// Returns the sorted entry names of `checkpoints_directory`.
-pub(crate) fn checkpoint_names(checkpoints_directory: &std::path::Path) -> Vec<String> {
-    let mut names: Vec<_> = std::fs::read_dir(checkpoints_directory)
-        .expect("list directory")
-        .filter_map(Result::ok)
-        .filter_map(|entry| entry.file_name().into_string().ok())
+/// Returns the sorted entry names of `directory`; any read error fails the test.
+pub(crate) fn entry_names(directory: &std::path::Path) -> Vec<std::ffi::OsString> {
+    let mut names: Vec<_> = std::fs::read_dir(directory)
+        .unwrap_or_else(|error| panic!("list {}: {error}", directory.display()))
+        .map(|entry| {
+            entry
+                .unwrap_or_else(|error| panic!("read an entry of {}: {error}", directory.display()))
+                .file_name()
+        })
         .collect();
     names.sort();
     names

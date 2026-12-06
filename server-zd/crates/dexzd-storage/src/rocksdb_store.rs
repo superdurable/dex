@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use dexzd_keyspace::ColumnFamily;
 use rocksdb::{
@@ -139,13 +139,13 @@ impl RocksDbLocalStore {
         &self.path
     }
 
-    /// Deletes checkpoints that crashed snapshots of this store left, for at most `time_budget`.
+    /// Deletes checkpoints that crashed snapshots of this store left, stopping at `deadline`.
     ///
-    /// Call it before this handle's first snapshot. Failures only log; a later call continues.
-    pub fn delete_leftover_snapshot_checkpoints(&self, time_budget: Duration) {
+    /// Call it before this handle's first snapshot. The deadline is checked between file system
+    /// calls, so a slow call can pass it. Failures only log; a later call continues.
+    pub fn delete_leftover_snapshot_checkpoints(&self, deadline: Instant) {
         crate::snapshot_temporary_directory::delete_leftover_snapshot_checkpoints(
-            &self.path,
-            time_budget,
+            &self.path, deadline,
         );
     }
 
