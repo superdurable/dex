@@ -31,6 +31,9 @@ use crate::effects::state_reads::{RunLocation, decode_row, read_run_record, read
 use crate::effects::{EffectContext, EffectError, FlowEffectOperationError};
 use crate::flow_coordination::FlowAddress;
 
+#[cfg(not(test))]
+use queue_claims::release_unanswered_claim;
+#[cfg(test)]
 pub(crate) use queue_claims::release_unanswered_claim;
 pub(crate) use queue_claims::{run_claim_pump, spawn_claim};
 pub(crate) use queue_heads::{rebuild_heads, run_heads_resync, spawn_row_count};
