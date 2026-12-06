@@ -18,6 +18,7 @@ from collections.abc import Awaitable, Sequence
 from dex import ChannelMessageNotFoundError
 
 from dex_agents import (
+    OMITTED_OUTPUT_TOOL_RESULT,
     TOOL_CALL_CANCELLED_BY_STEERING_RESULT,
     TOOL_CALL_CANCELLED_BY_TURN_CANCELLATION_RESULT,
     TURN_CANCELLED_NOTE_HEADER,
@@ -142,7 +143,7 @@ async def test_a_steer_during_a_single_attempt_tool_lets_it_run_once_and_applies
     assert harness.invocations.count("model:turn-1:2") == 0
     tool_results = [message for message in snapshot.messages if message.role is MessageRole.TOOL]
     assert [(message.tool_name, message.tool_output) for message in tool_results] == [
-        ("slow_write", "wrote ledger entry")
+        ("slow_write", OMITTED_OUTPUT_TOOL_RESULT)
     ]
     assert snapshot.messages[-1].text == "said: after the write"
     executed = await harness.executed_step_types(session_id)
@@ -191,7 +192,7 @@ async def test_a_steer_cancels_a_waiting_approval_while_a_parallel_read_finishes
         for message in snapshot.messages
         if message.role is MessageRole.TOOL
     ] == [
-        ("lookup_order", "found order-2"),
+        ("lookup_order", OMITTED_OUTPUT_TOOL_RESULT),
         ("publish_note", TOOL_CALL_CANCELLED_BY_STEERING_RESULT),
     ]
     assert snapshot.messages[-1].text == "said: redirected"
@@ -238,8 +239,10 @@ async def test_racing_approvals_and_steers_give_every_call_one_result_and_never_
             ]
             assert len(results) == 1
             result = results[0] or ""
+            # A steer that ends the turn after the write omits its output.
             assert result in (
                 TOOL_CALL_CANCELLED_BY_STEERING_RESULT,
+                OMITTED_OUTPUT_TOOL_RESULT,
                 json.dumps({"published": f"race-{round_index}"}),
             )
             events = await harness.agent_events(session_id)
@@ -290,7 +293,7 @@ async def test_a_worker_killed_during_apply_turn_control_ends_the_turn_once(
     user_texts = [message.text for message in snapshot.messages if message.role is MessageRole.USER]
     assert user_texts == ["lookup-gated read-gate order-5", "say one", "say two"]
     assert [m.tool_output for m in snapshot.messages if m.role is MessageRole.TOOL] == [
-        "found order-5"
+        OMITTED_OUTPUT_TOOL_RESULT
     ]
     assert snapshot.messages[-1].text == "said: two"
     assert snapshot.steered_messages == []
@@ -554,7 +557,8 @@ async def test_an_adapter_without_unfinished_turn_messages_gets_a_note(
     assert steered.messages[1].text == "\n".join(
         [
             TURN_STEERED_NOTE_HEADER,
-            '- lookup {"query": "order-4", "gate": "read-gate"} -> succeeded: found order-4',
+            '- lookup {"query": "order-4", "gate": "read-gate"} -> succeeded: '
+            + OMITTED_OUTPUT_TOOL_RESULT,
             f'- publish {{"message": "x"}} -> rejected: {TOOL_CALL_CANCELLED_BY_STEERING_RESULT}',
             "Do not repeat these tool calls unless the user asks again.",
         ]
@@ -699,7 +703,8 @@ async def test_a_retried_read_that_started_before_the_steer_runs_to_the_end(
         if message.turn_id == "turn-1" and message.sequence > 1
     )
     assert note.text is not None and note.text.startswith(TURN_STEERED_NOTE_HEADER)
-    assert "-> succeeded: found q" in note.text
+    assert f"-> succeeded: {OMITTED_OUTPUT_TOOL_RESULT}" in note.text
+    assert "found q" not in note.text
     assert snapshot.messages[-1].text == "said: later"
 
 

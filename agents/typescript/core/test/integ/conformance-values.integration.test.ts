@@ -101,6 +101,7 @@ import {
   toolCallNotRunErrorPrefix,
   toolTaskAbandonedError,
   isFinalToolCallStatus,
+  omittedOutputToolResult,
   outcomeUnknownErrorMaxBytes,
   outcomeUnknownErrorTruncationMarker,
   outcomeUnknownThrownErrorToolResult,
@@ -129,7 +130,12 @@ import {
   type TurnControlKind,
 } from "../../src/agent-session-values.js";
 import { modelCallRefusedErrorPrefix } from "../../src/agent-session-spend-limit.js";
-import { buildContextSummaryPrompt, contextSummaryTranscriptHeader } from "../../src/agent-context-compaction.js";
+import {
+  buildContextSummaryPrompt,
+  contextSummaryOmittedToolOutput,
+  contextSummaryTranscriptHeader,
+  describeStoredMessageWithoutToolOutput,
+} from "../../src/agent-context-compaction.js";
 import type { AgentEventWriter } from "../../src/agent-framework-runner.js";
 import type { BuiltInTool } from "../../src/agent-built-in-tools.js";
 import {
@@ -639,6 +645,7 @@ describe("the conformance suite's text table", () => {
       turn_failure_note_header: turnFailureNoteHeader,
       turn_failure_note_footer: turnFailureNoteFooter,
       tool_call_note_truncation_marker: toolCallNoteTruncationMarker,
+      omitted_output_tool_result: omittedOutputToolResult,
       turn_steered_note_header: turnSteeredNoteHeader,
       turn_cancelled_note_header: turnCancelledNoteHeader,
       tool_call_cancelled_by_steering_result: toolCallCancelledBySteeringResult,
@@ -656,6 +663,7 @@ describe("the conformance suite's text table", () => {
       stepwise_context_summary_instructions: contextSummaryInstructions,
       stepwise_context_summary_request: contextSummaryRequest,
       adapter_context_summary_transcript_header: contextSummaryTranscriptHeader,
+      adapter_context_summary_omitted_tool_output: contextSummaryOmittedToolOutput,
     };
     assert.deepEqual(constants, texts.constants);
   });
@@ -708,6 +716,24 @@ describe("the conformance suite's text table", () => {
           ...(input["input_token_budget"] === null ? {} : { inputTokenBudget: input["input_token_budget"] as number }),
           heartbeat: async () => undefined,
         }),
+      adapter_context_summary_prompt_without_tool_output: (input) =>
+        buildContextSummaryPrompt(
+          {
+            flowId: "session-1",
+            turnId: "turn-4",
+            attempt: 1,
+            stepExecutionId: "CompactContext-1",
+            previousSummary: null,
+            messages: (input["messages"] as unknown[]).map(decodeAgentMessage),
+            throughSequence: 0,
+            // The prompt builder writes no events.
+            events: {} as AgentEventWriter,
+            cancellationSignal: new AbortController().signal,
+            deadline: undefined,
+            heartbeat: async () => undefined,
+          },
+          describeStoredMessageWithoutToolOutput,
+        ),
       stepwise_unknown_tool_error: (input) => buildUnknownToolError(input["tool_name"] as string),
       mcp_tool_output_json: (input) => serializeToolOutputJson(JSON.parse(input["value"] as string)),
       mcp_tool_result_text: (input) => renderToolResultText(input["result"] as Parameters<typeof renderToolResultText>[0]),

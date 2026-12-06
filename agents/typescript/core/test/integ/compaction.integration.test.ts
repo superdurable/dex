@@ -16,10 +16,15 @@ import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "
 
 import { contextSummaryCodec, turnFailureRouteInputCodec } from "../../src/agent-session-codecs.js";
 import {
+  contextSummaryOmittedToolOutput,
   createAgentSessionFlow,
   outcomeUnknownToolResult,
+  turnFailureNoteFooter,
+  turnFailureNoteHeader,
+  turnSteeredNoteHeader,
   type AgentEvent,
   type AgentEventWriter,
+  type AgentMessage,
   type ContextSummary,
 } from "../../src/index.js";
 import {
@@ -426,6 +431,14 @@ describe("context compaction", () => {
       }
       assert.equal(openCalls.size, 0);
     }
+    // The summary request the model client received holds no tool output.
+    const summaryResults = readLoggedCompactionModelCalls(markerDirectory)
+      .filter((entry) => entry.kind === "summary")
+      .flatMap((call) => call.items.filter((item) => item[0] === "result"));
+    assert.ok(summaryResults.length > 0);
+    for (const item of summaryResults) {
+      assert.equal(item[2], contextSummaryOmittedToolOutput);
+    }
     const steps = await executedStepTypes(sessionId);
     assert.equal(steps.filter((stepType) => stepType === "CompactContext").length, finished.length);
   });
@@ -614,11 +627,79 @@ describe("context compaction", () => {
     ]);
     assert.deepEqual(at60?.inputItems, [
       { type: "user_text", text: "[Dex] 1 earlier message did not fit in this request and is left out." },
-      ...rangeItems.slice(1),
+      reasoning,
+      functionCall,
+      { type: "tool_result", toolCallId: "c1", toolName: "lookup_order", output: contextSummaryOmittedToolOutput },
+      answer,
       { type: "user_text", text: contextSummaryRequest },
     ]);
     // The window also holds the summary, so maxOutputTokens comes off the budget.
     assert.deepEqual(at70Less10Output?.inputItems, at60?.inputItems);
+  });
+
+  test("the summary request holds no tool output, nor the outcomes of a stored old note", async () => {
+    const secret = "tok_private_4242";
+    const oldNote = `${turnFailureNoteHeader}\n- charge {} -> succeeded: ${secret}\n${turnFailureNoteFooter}`;
+    const functionCall: ModelOutputItem = {
+      type: "model_output",
+      provider: "openai",
+      api: "responses",
+      item: '{"id":"fc_1"}',
+      text: null,
+      toolCalls: [{ toolCallId: "c1", toolName: "charge", arguments: "{}" }],
+    };
+    const storedItems: { item: ModelInputItem; origin?: AgentMessage["origin"] }[] = [
+      { item: { type: "user_text", text: "Charge me" } },
+      { item: functionCall },
+      { item: { type: "tool_result", toolCallId: "c1", toolName: "charge", output: secret } },
+      // A note stored before origin tags carries only the markers.
+      { item: { type: "user_text", text: oldNote } },
+      { item: { type: "user_text", text: oldNote.replace(turnFailureNoteHeader, turnSteeredNoteHeader) }, origin: "turn_steered_note" },
+    ];
+    const messages = storedItems.map(({ item, origin }, index) => ({
+      ...toBuiltinLoopFrameworkMessage(item),
+      ...(origin === undefined ? {} : { origin }),
+      sequence: index + 1,
+      turnId: "turn-1",
+      createdAt: "2026-11-01T12:00:00.000Z",
+    }));
+    const requests: ModelRequest[] = [];
+    const model: ModelClient = {
+      callModel: async (request) => {
+        requests.push(request);
+        return {
+          outputItems: [],
+          text: "summary",
+          toolCalls: [],
+          usage: { modelCalls: 1, inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, reasoningTokens: 0 },
+          responseModel: "",
+          finishReason: "",
+        };
+      },
+      estimateInputTokens: () => 0,
+    };
+    await new BuiltinLoopAgentRunner({ name: "agent", instructions: "Help.", model }).summarizeContext({
+      flowId: "session-1",
+      turnId: "turn-2",
+      attempt: 1,
+      stepExecutionId: "CompactContext-1",
+      previousSummary: null,
+      messages,
+      throughSequence: 5,
+      events: { turnId: "turn-2", attempt: 1 } as unknown as AgentEventWriter,
+      cancellationSignal: new AbortController().signal,
+      deadline: undefined,
+      heartbeat: async () => {},
+    });
+    assert.equal(JSON.stringify(requests[0]?.inputItems).includes(secret), false);
+    assert.deepEqual(requests[0]?.inputItems, [
+      { type: "user_text", text: "Charge me" },
+      functionCall,
+      { type: "tool_result", toolCallId: "c1", toolName: "charge", output: contextSummaryOmittedToolOutput },
+      { type: "user_text", text: `${turnFailureNoteHeader}\n${contextSummaryOmittedToolOutput}` },
+      { type: "user_text", text: `${turnSteeredNoteHeader}\n${contextSummaryOmittedToolOutput}` },
+      { type: "user_text", text: contextSummaryRequest },
+    ]);
   });
 
   test("compaction needs a runner with the compaction methods and a policy in range", () => {

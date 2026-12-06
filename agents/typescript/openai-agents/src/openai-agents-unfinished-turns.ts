@@ -10,6 +10,7 @@ import type { AgentInputItem, protocol } from "@openai/agents";
 import {
   describeToolCallOutcome,
   isFinalToolCallStatus,
+  omittedOutputToolResult,
   outcomeUnknownToolResult,
   type AgentToolCall,
   type AgentTurnContext,
@@ -55,7 +56,9 @@ const rawItemTypesByRunItemType: ReadonlyMap<string, ReadonlySet<string>> = new 
  *
  * It mirrors the SDK's `getRunOutput` on the serialized generated items, without dropping pending calls. Each
  * pending call gets the `function_call_result` the resumed run would make from its final record, or the
- * unknown-outcome text when the call has no final record. It accepts only what it can mirror exactly.
+ * unknown-outcome text when the call has no final record. A pending succeeded call gets the omitted-output text
+ * instead, without images. Results the run items already hold stay as the SDK wrote them. It accepts only what it can
+ * mirror exactly.
  *
  * @param turn - The ended turn; its `frameworkRunState` is the `RunState` of the last `ToolCallsRequested`.
  * @param options - How the runner shows a recorded result and identifies a call's tool.
@@ -221,8 +224,13 @@ function buildPendingResult(
     );
   }
   const finalRecord = record !== undefined && isFinalToolCallStatus(record.status) ? record : undefined;
-  const text = finalRecord === undefined ? outcomeUnknownToolResult : describeToolCallOutcome(finalRecord);
-  const images = finalRecord?.images ?? [];
+  let text = outcomeUnknownToolResult;
+  if (finalRecord?.status === "succeeded") {
+    text = omittedOutputToolResult;
+  } else if (finalRecord !== undefined) {
+    text = describeToolCallOutcome(finalRecord);
+  }
+  const images = finalRecord?.status === "succeeded" ? [] : (finalRecord?.images ?? []);
   return {
     type: "function_call_result",
     name: functionCall.name,

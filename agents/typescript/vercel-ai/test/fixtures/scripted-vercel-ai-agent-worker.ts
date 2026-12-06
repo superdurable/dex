@@ -11,8 +11,10 @@ import { runAgentWorkerProcess } from "@superdurable/dex-agents/testing";
 
 import {
   createScriptedVercelAiAgentFlow,
+  readRenamedTools,
   scriptedAgentMarkerDirectoryVariable,
   scriptedAgentMediaDirectoryVariable,
+  scriptedAgentRenamedToolsVariable,
 } from "./scripted-vercel-ai-agent.js";
 
 const markerDirectory = process.env[scriptedAgentMarkerDirectoryVariable];
@@ -21,10 +23,10 @@ if (markerDirectory === undefined || markerDirectory === "") {
 }
 const mediaDirectory = process.env[scriptedAgentMediaDirectoryVariable];
 await runAgentWorkerProcess([
-  createScriptedVercelAiAgentFlow(
-    markerDirectory,
-    mediaDirectory === undefined || mediaDirectory === ""
+  createScriptedVercelAiAgentFlow(markerDirectory, {
+    ...(mediaDirectory === undefined || mediaDirectory === ""
       ? {}
-      : { mediaStore: new LocalDirectoryMediaStore(mediaDirectory) },
-  ),
+      : { mediaStore: new LocalDirectoryMediaStore(mediaDirectory) }),
+    renamedTools: readRenamedTools(process.env[scriptedAgentRenamedToolsVariable]),
+  }),
 ]);

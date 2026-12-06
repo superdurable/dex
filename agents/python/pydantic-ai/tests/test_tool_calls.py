@@ -15,6 +15,7 @@ import json
 from dex_agents import (
     APPROVAL_DEADLINE_PASSED,
     FRAMEWORK_RUN_STATE,
+    OMITTED_OUTPUT_TOOL_RESULT,
     OUTCOME_UNKNOWN_THROWN_ERROR_TOOL_RESULT,
     PENDING_INTERRUPTS,
     TURN_FAILURE_NOTE_FOOTER,
@@ -285,15 +286,14 @@ async def test_failed_turn_after_a_write_leaves_a_note_that_the_next_model_input
 
     assert failed.state is not None
     assert "scripted model failure" in (failed.state.last_turn_error or "")
-    charge_output = f"charged 5 for deps-{session_id} with key {session_id}/turn-1/call-1-0-0"
     note = "\n".join(
         [
             TURN_FAILURE_NOTE_HEADER,
-            f'- charge {{"amount":5}} -> succeeded: {charge_output}',
+            f'- charge {{"amount":5}} -> succeeded: {OMITTED_OUTPUT_TOOL_RESULT}',
             TURN_FAILURE_NOTE_FOOTER,
         ]
     )
-    # The runner stores the recorded result before the core's note.
+    # The runner stores the result, without the output, before the core's note.
     assert [
         (message.role, message.text, message.tool_call_id, message.tool_output)
         for message in failed.messages
@@ -301,7 +301,7 @@ async def test_failed_turn_after_a_write_leaves_a_note_that_the_next_model_input
     ] == [
         (MessageRole.USER, prompt, None, None),
         (MessageRole.ASSISTANT, None, "call-1-0-0", None),
-        (MessageRole.TOOL, None, "call-1-0-0", charge_output),
+        (MessageRole.TOOL, None, "call-1-0-0", OMITTED_OUTPUT_TOOL_RESULT),
         (MessageRole.USER, note, None, None),
     ]
     assert failed.tool_calls == []

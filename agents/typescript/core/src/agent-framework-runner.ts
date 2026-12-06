@@ -1142,7 +1142,8 @@ export interface AgentFrameworkRunner<ToolOutcome extends DeferredToolOutcome = 
    *     return lastSequenceBeforeNewestMessages(turn.messages, retainedTokenBudget);
    *   }
    *   public async summarizeContext(request: ContextSummaryRequest): Promise<ContextSummaryResult> {
-   *     const response = await model.summarize(request.previousSummary, request.messages);
+   *     const prompt = buildContextSummaryPrompt(request, describeStoredMessageWithoutToolOutput);
+   *     const response = await model.complete(contextSummaryInstructions, prompt);
    *     return { text: response.text, usage: response.usage };
    *   }
    * }

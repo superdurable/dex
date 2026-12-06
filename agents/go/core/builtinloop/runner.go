@@ -505,7 +505,12 @@ func (runner *BuiltinLoopAgentRunner) ToolCallStepOptions(toolCall dexagents.Age
 
 // BuildUnfinishedTurnMessages returns the results of the turn's tool calls that are not stored yet.
 //
+// A succeeded call's result is dexagents.OmittedOutputToolResult: the model never saw the output,
+// and a model client might have kept it from the model.
+//
 // It returns one tool_result message per unstored result.
+//
+// Changed in 0.6.20: succeeded calls get dexagents.OmittedOutputToolResult.
 func (runner *BuiltinLoopAgentRunner) BuildUnfinishedTurnMessages(
 	_ context.Context,
 	turn dexagents.AgentTurnContext,
@@ -516,6 +521,11 @@ func (runner *BuiltinLoopAgentRunner) BuildUnfinishedTurnMessages(
 	}
 	messages := make([]dexagents.FrameworkMessage, 0, len(results))
 	for _, result := range results {
+		if toolResult, isToolResult := result.(ToolResultItem); isToolResult &&
+			turn.ToolCalls[toolResult.ToolCallID].Status == dexagents.ToolCallStatusSucceeded {
+			toolResult.Output = dexagents.OmittedOutputToolResult
+			result = toolResult
+		}
 		message, err := EncodeBuiltinLoopMessage(result)
 		if err != nil {
 			return nil, err

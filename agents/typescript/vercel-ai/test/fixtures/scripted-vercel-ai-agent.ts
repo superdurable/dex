@@ -41,6 +41,30 @@ export interface ScriptedVercelAiAgentFlowOptions {
   readonly tracing?: AgentTracingOptions;
   /** Shows images to the model and adds the `take_screenshot` source tool, which uploads to this store. */
   readonly mediaStore?: MediaStore;
+  /** New names of read tools by their old names, as a deploy that renames tools changes them. */
+  readonly renamedTools?: Readonly<Record<string, string>>;
+}
+
+/** Environment variable with comma-separated `old=new` tool names for the Worker child. */
+export const scriptedAgentRenamedToolsVariable = "SCRIPTED_AGENT_RENAMED_TOOLS";
+
+/** Reads {@link scriptedAgentRenamedToolsVariable}'s `old=new,old2=new2` text. */
+export function readRenamedTools(text: string | undefined): Record<string, string> {
+  return Object.fromEntries(
+    (text ?? "")
+      .split(",")
+      .filter((pair) => pair !== "")
+      .map((pair) => pair.split("=", 2) as [string, string]),
+  );
+}
+
+function renameTools<TValue>(
+  renamedTools: Readonly<Record<string, string>>,
+  valuesByToolName: Record<string, TValue>,
+): Record<string, TValue> {
+  return Object.fromEntries(
+    Object.entries(valuesByToolName).map(([name, value]) => [renamedTools[name] ?? name, value]),
+  );
 }
 
 interface ScriptedToolInput {
@@ -87,7 +111,7 @@ export function createScriptedVercelAiAgentFlow(
     {
       model: createScriptedLanguageModel(markerDirectory),
       instructions: "You are a scripted test agent.",
-      tools: {
+      tools: renameTools(flowOptions.renamedTools ?? {}, {
         get_weather: tool({
           description: "Read the weather",
           inputSchema: z.object({ requested_by: z.string() }),
@@ -202,8 +226,8 @@ export function createScriptedVercelAiAgentFlow(
             throw new ToolExecutionError("account deletion is disabled");
           },
         }),
-      },
-      toolPolicies: {
+      }),
+      toolPolicies: renameTools(flowOptions.renamedTools ?? {}, {
         get_weather: { effect: "read" },
         read_profile: { effect: "read" },
         lookup_a: { effect: "read" },
@@ -214,7 +238,7 @@ export function createScriptedVercelAiAgentFlow(
         refund_order: { effect: "idempotent_write" },
         sync_inventory: { effect: "idempotent_write" },
         delete_account: { effect: "idempotent_write" },
-      },
+      }),
       shouldTrustMcpToolAnnotations: true,
       ...(flowOptions.stopWhen === undefined ? {} : { stopWhen: flowOptions.stopWhen }),
       ...(flowOptions.mediaStore === undefined ? {} : { toolSources: [new ScreenshotToolSource(flowOptions.mediaStore)] }),

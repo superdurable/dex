@@ -522,6 +522,9 @@ such as a reduction middleware that clears old results, changes only that
 model call's input: the stored result stays the one the tool returned. When
 a turn fails, the session stores the results that are not stored yet before
 the turn-failure note, so the conversation pairs every call with its result.
+Since 0.6.20, such a result and the note show
+`dexagents.OmittedOutputToolResult` for a succeeded call instead of its
+output, because a Handler or middleware may have hidden it from the model.
 A call without a stored result, such as one whose turn an older Worker ended,
 is answered with the unknown-outcome text in the model input only.
 

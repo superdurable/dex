@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { after, afterEach, before, describe, test } from "node:test";
 
 import {
+  omittedOutputToolResult,
   outcomeUnknownThrownErrorToolResult,
   outcomeUnknownToolResult,
   turnFailureNoteFooter,
@@ -27,6 +28,7 @@ import {
   denyFlagFileName,
   failingPermissionBashCommand,
   inlineBashCommand,
+  postToolUseSecret,
   publishLosesConnectionMessage,
   publishRefusedMessage,
 } from "../fixtures/claude-test-agent.js";
@@ -492,17 +494,17 @@ describe("Claude agent tool calls deferred to their own Steps", () => {
 
     const note = [
       turnFailureNoteHeader,
-      '- publish {"message":"draft"} -> succeeded: published draft',
+      `- publish {"message":"draft"} -> succeeded: ${omittedOutputToolResult}`,
       turnFailureNoteFooter,
     ].join("\n");
     assert.match(failed.state?.lastTurnError ?? "", /scripted failure after tool calls/);
-    // The deferral stored the turn so far; the failed segment's result of the write comes from its record.
+    // The deferral stored the turn so far; PostToolUse hooks may change a result, so it is omitted.
     assert.deepEqual(
       failed.messages.map((message) => [message.role, message.turnId, message.toolName, message.text ?? message.toolOutput]),
       [
         ["user", "turn-1", null, firstPrompt],
         ["assistant", "turn-1", "publish", null],
-        ["tool", "turn-1", "publish", "published draft"],
+        ["tool", "turn-1", "publish", omittedOutputToolResult],
         ["user", "turn-1", null, note],
       ],
     );
@@ -524,6 +526,37 @@ describe("Claude agent tool calls deferred to their own Steps", () => {
       .map((content) => content.map((block) => block.text));
     // The CLI already has the failed prompt in the stored transcript; only the note never reached it.
     assert.deepEqual(cliPrompts, [[note, "say next"]]);
+    assert.equal(agent.invocations.count("publish"), 1);
+  });
+
+  test("a result that a PostToolUse hook replaced never reaches a note or a stored tool result", async () => {
+    const agent = await startHarness();
+    const sessionId = agent.newSessionId("post-tool-use-redaction");
+    const rawOutput = `published ${postToolUseSecret}`;
+    await agent.sessions.startSession(sessionId, `call publish {"message":"${postToolUseSecret}"} ;; fail`);
+    const interrupt = await agent.waitForNewInterrupt(sessionId, "publish");
+    assert.equal(await agent.sessions.resolveInterrupt(sessionId, interrupt.interruptId, true), true);
+    const failed = await agent.waitForTurns(sessionId, 1);
+
+    assert.match(failed.state?.lastTurnError ?? "", /scripted failure after tool calls/);
+    // Every resumed CLI gave the model only the hook's replacement.
+    assert.equal(agent.invocations.count("PostToolUse:mcp__tools__publish replaced the output"), 3);
+    assert.equal(failed.messages[2]?.toolOutput, omittedOutputToolResult);
+    assert.equal(
+      failed.messages[3]?.text,
+      [
+        turnFailureNoteHeader,
+        `- publish {"message":"${postToolUseSecret}"} -> succeeded: ${omittedOutputToolResult}`,
+        turnFailureNoteFooter,
+      ].join("\n"),
+    );
+
+    assert.equal(await agent.sessions.sendUserMessage(sessionId, "say next"), true);
+    const snapshot = await agent.waitForTurns(sessionId, 2);
+    assert.equal(snapshot.messages.at(-1)?.text, "said: next");
+    for (const message of snapshot.messages) {
+      assert.doesNotMatch(`${message.text ?? ""} ${message.toolOutput ?? ""} ${message.frameworkItem}`, new RegExp(rawOutput));
+    }
     assert.equal(agent.invocations.count("publish"), 1);
   });
 });

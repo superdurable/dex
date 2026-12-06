@@ -19,6 +19,7 @@ import { createAiSdkModelClient } from "../../src/ai-sdk/index.js";
 import {
   ToolExecutionError,
   createAgentSessionFlow,
+  omittedOutputToolResult,
   outcomeUnknownThrownErrorToolResult,
   type AgentEvent,
   type AgentMessage,
@@ -522,14 +523,14 @@ describe("Stepwise agent turns with an in-process Worker", () => {
     await sessions.startSession(sessionId, `lookup ${token} then fail`);
     const state = await sessions.waitForCompletedTurns(sessionId, 1, { timeoutMs: 120_000 });
     assert.match(state.lastTurnError ?? "", /scripted model failure after the lookup/);
-    const lookupResult = `{"order_id": "${token}", "status": "shipped"}`;
     const snapshot = await sessions.getAgentSnapshot(sessionId);
+    // The model never saw the output, so the rebuilt result and the note omit it.
     assert.deepEqual(snapshot.messages.map(describeMessage), [
       `1 turn-1 user lookup ${token} then fail`,
       "2 turn-1 assistant model_output lookup_order",
-      `3 turn-1 tool tool_result lookup_order ${lookupResult}`,
+      `3 turn-1 tool tool_result lookup_order ${omittedOutputToolResult}`,
       "4 turn-1 user [Dex] The previous turn failed after these tool calls ran:\n" +
-        `- lookup_order {"order_id":"${token}"} -> succeeded: ${lookupResult}\n` +
+        `- lookup_order {"order_id":"${token}"} -> succeeded: ${omittedOutputToolResult}\n` +
         "Do not repeat these tool calls unless the user asks again.",
     ]);
     assert.equal(toolLog("lookup_order", sessionId).length, 1);

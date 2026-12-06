@@ -378,6 +378,11 @@ type AgentFrameworkRunner interface {
   policy from `turn.ResolveToolPolicy`. A runner that sets
   `ToolCallsRequested.NewMessages` implements `UnfinishedTurnMessageBuilder`;
   `RecordTurnFailure` stores what it returns before the turn-failure note.
+- Since 0.6.20, the turn-failure note and the results that
+  `UnfinishedTurnMessageBuilder` rebuilds show `OmittedOutputToolResult` for a
+  succeeded call, never its output, because application hooks may have kept
+  the output from the model. Failures, rejections, and unknown outcomes keep
+  their text, the same bytes as the Python and TypeScript cores.
 - `TurnCompleted.TurnError`, since 0.6.16, ends the turn as failed instead of
   completed, in the same commit: the session stores `NewMessages`, records
   `Usage`, sets `LastTurnError` to the text, and writes `turn_failed` instead

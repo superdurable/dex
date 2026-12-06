@@ -1703,6 +1703,19 @@ export const toolCallNoteMaxOutputBytes = 2000;
  */
 export const toolCallNoteTruncationMarker = "\u2026 [output truncated: {omitted_bytes} of {total_bytes} bytes omitted]";
 
+/**
+ * Outcome a tool call note, or a rebuilt result of an unfinished turn, shows for a `succeeded` call.
+ *
+ * The raw output may hold what the application keeps from the model, such as a field a result conversion or a
+ * model-input hook drops, so a note never copies it. The text holds no tool output. It tells the model that the call
+ * took effect, so the model does not repeat a write. The same text as the Python core's
+ * `OMITTED_OUTPUT_TOOL_RESULT`.
+ * @since 0.6.20
+ */
+export const omittedOutputToolResult =
+  "The tool call succeeded. Its output is omitted because the turn ended before the application processed it. " +
+  "Do not repeat the call.";
+
 /** Tool result text the model sees for a rejection without a message; the same text as the Python core. */
 export const defaultRejectionToolResult = "The user rejected this tool call.";
 
@@ -1766,9 +1779,16 @@ export const toolCallSkippedAfterWriteDetail = "an earlier write of this turn di
  *
  * ```text
  * [Dex] The previous turn failed after these tool calls ran:
- * - charge {"amount": 5} -> succeeded: charged 5
+ * - charge {"amount": 5} -> succeeded: The tool call succeeded. Its output is omitted ...
+ * - refund {"amount": 5} -> failed: The tool call failed: card declined
  * Do not repeat these tool calls unless the user asks again.
  * ```
+ *
+ * A `succeeded` record shows {@link omittedOutputToolResult}, never its output, because the output
+ * may hold what the application keeps from the model. Every other record shows
+ * {@link describeToolCallOutcome}: the failure, the rejection, or the unknown outcome. Unlike that
+ * function, the note treats an empty error or rejection message as missing, as the Go and Python
+ * cores do, so all three build the same bytes.
  *
  * An outcome longer than {@link toolCallNoteMaxOutputBytes} UTF-8 bytes keeps its longest prefix of
  * whole code points within that budget, followed by {@link toolCallNoteTruncationMarker}. The note
@@ -1777,10 +1797,12 @@ export const toolCallSkippedAfterWriteDetail = "an earlier write of this turn di
  *
  * Changed in 0.6.12: long outcomes are cut to {@link toolCallNoteMaxOutputBytes}.
  *
+ * Changed in 0.6.20: a `succeeded` record shows {@link omittedOutputToolResult} instead of its output.
+ *
  * @param toolCalls - Final records of the failed turn; they are listed in `deferralOrder`.
  * @returns {@link turnFailureNoteHeader}, one `- <toolName> <arguments> -> <status>: <outcome>` line
- * per record, with the outcome from {@link describeToolCallOutcome} cut as above, and
- * {@link turnFailureNoteFooter}, joined with newlines.
+ * per record, with the outcome chosen and cut as above, and {@link turnFailureNoteFooter}, joined
+ * with newlines.
  * @throws {TypeError} When a record is not final.
  */
 export function buildTurnFailureNote(toolCalls: readonly (AgentToolCall | AgentToolCallRecord)[]): string {
@@ -1792,6 +1814,15 @@ export function buildTurnFailureNote(toolCalls: readonly (AgentToolCall | AgentT
  *
  * Changed in 0.6.12: long outcomes are cut to {@link toolCallNoteMaxOutputBytes}, as in
  * {@link buildTurnFailureNote}.
+ *
+ * Changed in 0.6.20: a `succeeded` record shows {@link omittedOutputToolResult}, as in
+ * {@link buildTurnFailureNote}.
+ *
+ * @param header - First line, such as {@link turnSteeredNoteHeader}.
+ * @param toolCalls - Final records of the ending turn; they are listed in `deferralOrder`.
+ * @returns `header`, one line per record as in {@link buildTurnFailureNote}, with outcomes chosen and
+ * cut the same way, and {@link turnFailureNoteFooter}, joined with newlines.
+ * @throws {TypeError} When a record is not final.
  */
 export function buildToolCallNote(
   header: string,
@@ -1799,11 +1830,26 @@ export function buildToolCallNote(
 ): string {
   const lines = [header];
   for (const toolCall of [...toolCalls].sort((left, right) => left.deferralOrder - right.deferralOrder)) {
-    const outcome = truncateNoteOutcome(describeToolCallOutcome(toolCall));
+    const outcome = truncateNoteOutcome(describeNoteOutcome(toolCall));
     lines.push(`- ${toolCall.toolName} ${toolCall.arguments} -> ${toolCall.status}: ${outcome}`);
   }
   lines.push(turnFailureNoteFooter);
   return lines.join("\n");
+}
+
+/** The placeholder for a succeeded record, else its outcome text, alike in every core. */
+function describeNoteOutcome(toolCall: AgentToolCall | AgentToolCallRecord): string {
+  switch (toolCall.status) {
+    case "succeeded":
+      return omittedOutputToolResult;
+    // The Go and Python cores treat an empty message as missing.
+    case "failed":
+      return `The tool call failed: ${toolCall.error || "unknown error"}`;
+    case "rejected":
+      return toolCall.rejectionMessage || defaultRejectionToolResult;
+    default:
+      return describeToolCallOutcome(toolCall);
+  }
 }
 
 /** The well-formed outcome, cut to the note budget with the marker when longer. */

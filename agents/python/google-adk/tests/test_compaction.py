@@ -53,7 +53,8 @@ async def _scenario(
 
 async def test_a_session_keeps_working_past_the_context_window(tmp_path: Path) -> None:
     async with _scenario(tmp_path, ContextWindowSettings()) as scenario:
-        snapshot = await scenario.assert_outlives_the_window()
+        # Callbacks may change function responses, so the summary prompt never copies an output.
+        snapshot = await scenario.assert_outlives_the_window(are_summary_tool_outputs_omitted=True)
         model_call_count = len(scenario.requests("model"))
 
     # The callback counts every agent run; the summary carries the count, so it never restarts.

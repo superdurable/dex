@@ -22,6 +22,7 @@ from uuid import UUID, uuid4
 
 from dex_agents import (
     CONTEXT_SUMMARY_INSTRUCTIONS,
+    OMITTED_OUTPUT_TOOL_RESULT,
     OUTCOME_UNKNOWN_TOOL_RESULT,
     AgentFrameworkRunner,
     AgentImageReference,
@@ -45,6 +46,7 @@ from dex_agents import (
     TurnCompleted,
     build_context_summary_note,
     build_context_summary_prompt,
+    describe_stored_message_without_tool_output,
     describe_tool_call_outcome,
     estimate_stored_input_tokens,
     estimate_text_tokens,
@@ -611,13 +613,23 @@ class LangGraphAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         graph's message state, as a completed turn stores them. It adds a
         ``ToolMessage`` for every tool call of the last ``AIMessage`` that has
         none. That message is what the resumed graph would give the model from
-        the call's final record: its output, failure, or rejection text, such
-        as the core's steering result. A call without a final record gets
-        ``OUTCOME_UNKNOWN_TOOL_RESULT``. The next turn's model input then holds
-        every call with its result, and no note. Other state keys, such as
-        Deep Agents' ``files``, are not messages and are not kept.
+        the call's final record: its failure or rejection text, such as the
+        core's steering result. A succeeded call gets
+        ``OMITTED_OUTPUT_TOOL_RESULT`` without images, because graph nodes or
+        tool wrappers outside the deferral may change a result once before the
+        model reads it, and this method runs none of them. Results the
+        checkpoint already holds stay as the graph wrote them. A call without a
+        final record gets ``OUTCOME_UNKNOWN_TOOL_RESULT``. The next turn's
+        model input then holds every call with its result, and no note. Other
+        state keys, such as Deep Agents' ``files``, are not messages and are
+        not kept.
 
         .. versionadded:: 0.6.12
+
+        .. versionchanged:: 0.6.20
+           A succeeded call without a result gets
+           ``OMITTED_OUTPUT_TOOL_RESULT`` without images, not its recorded
+           output.
 
         Args:
             turn: The ending turn, with every record final.
@@ -721,7 +733,14 @@ class LangGraphAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
     async def summarize_context(self, request: ContextSummaryRequest) -> ContextSummaryResult:
         """Write a new summary with one call of ``summary_model``, outside the graph.
 
+        The prompt shows ``CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT`` instead of
+        each tool output, because the graph's nodes may change tool messages
+        before each model call, and the summary call runs outside the graph.
+
         .. versionadded:: 0.3.0
+
+        .. versionchanged:: 0.6.20
+           The prompt omits every tool output.
 
         Args:
             request: The previous summary and the messages to summarize.
@@ -739,7 +758,12 @@ class LangGraphAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         response = await self._summary_model.ainvoke(
             [
                 SystemMessage(content=CONTEXT_SUMMARY_INSTRUCTIONS),
-                HumanMessage(content=build_context_summary_prompt(request)),
+                # Graph nodes may change tool messages in model calls, not in this one message.
+                HumanMessage(
+                    content=build_context_summary_prompt(
+                        request, describe_message=describe_stored_message_without_tool_output
+                    )
+                ),
             ]
         )
         if not isinstance(response, AIMessage) or not response.text.strip():
@@ -1509,7 +1533,10 @@ def _pending_tool_messages(
 
 
 def _recorded_tool_message(turn: AgentTurnContext, tool_call: ToolCall) -> ToolMessage:
-    """Return the ``ToolMessage`` the resumed graph would make from the call's final record."""
+    """Return the ``ToolMessage`` the resumed graph would make from the call's final record.
+
+    A succeeded call gets ``OMITTED_OUTPUT_TOOL_RESULT`` without images.
+    """
     tool_call_id = tool_call["id"] or ""
     record = turn.recorded_tool_call(tool_call_id)
     if record is None or not record.status.is_final:
@@ -1518,6 +1545,14 @@ def _recorded_tool_message(turn: AgentTurnContext, tool_call: ToolCall) -> ToolM
             tool_name=tool_call["name"],
             status=ToolCallStatus.OUTCOME_UNKNOWN,
             output=OUTCOME_UNKNOWN_TOOL_RESULT,
+        )
+    elif record.status is ToolCallStatus.SUCCEEDED:
+        # Graph nodes or outer tool wrappers may change a result once; this runs none of them.
+        outcome = _RecordedToolCallOutcome(
+            tool_call_id=tool_call_id,
+            tool_name=record.tool_name,
+            status=record.status,
+            output=OMITTED_OUTPUT_TOOL_RESULT,
         )
     else:
         outcome = _RecordedToolCallOutcome(

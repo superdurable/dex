@@ -207,7 +207,8 @@ func TestUnfinishedTurnMessagesPairEveryStoredCall(t *testing.T) {
 	require.Len(t, messages, 1)
 	require.Equal(t, dexagents.MessageRoleTool, messages[0].Role)
 	require.Equal(t, "RunModel-1-0", *messages[0].ToolCallID)
-	require.Equal(t, "order 7 is shipped", *messages[0].ToolOutput)
+	// A Handler may have hidden the output from the model, so the rebuilt result omits it.
+	require.Equal(t, dexagents.OmittedOutputToolResult, *messages[0].ToolOutput)
 }
 
 // declaringFuncTool is a funcTool that declares its own Dex effect.

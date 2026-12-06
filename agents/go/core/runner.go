@@ -74,6 +74,17 @@ const ToolCallNoteMaxOutputBytes = 2000
 // Since 0.6.12.
 const ToolCallNoteTruncationMarker = "\u2026 [output truncated: {omitted_bytes} of {total_bytes} bytes omitted]"
 
+// OmittedOutputToolResult is the outcome a tool call note, or a rebuilt result of an unfinished
+// turn, shows for a succeeded call.
+//
+// The raw output may hold what the application keeps from the model, such as a field a result
+// conversion or a model-input hook drops, so a note never copies it. The text holds no tool output.
+// It tells the model that the call took effect, so the model does not repeat a write.
+//
+// Since 0.6.20.
+const OmittedOutputToolResult = "The tool call succeeded. Its output is omitted because the turn " +
+	"ended before the application processed it. Do not repeat the call."
+
 // DefaultRejectionToolResult is the model-visible text for a rejection without a message.
 const DefaultRejectionToolResult = "The user rejected this tool call."
 
@@ -219,13 +230,21 @@ func DescribeToolCallOutcome(toolCall AgentToolCall) (string, error) {
 // a write. The note has one line per record, in DeferralOrder:
 //
 //	[Dex] The previous turn failed after these tool calls ran:
-//	- charge {"amount": 5} -> succeeded: charged 5
+//	- charge {"amount": 5} -> succeeded: <OmittedOutputToolResult>
 //	Do not repeat these tool calls unless the user asks again.
+//
+// A succeeded record shows OmittedOutputToolResult, never its output, because the output may hold
+// what the application keeps from the model. Every other record shows its failure, its rejection,
+// or its unknown outcome, as DescribeToolCallOutcome gives it, with two differences that every core
+// shares: an empty error or rejection message counts as missing, and an outcome_unknown record
+// whose ToolStepThrew is set and whose Error is not nil shows that error, cut to 1024 bytes.
 //
 // An outcome longer than ToolCallNoteMaxOutputBytes keeps its longest prefix of whole runes within
 // that budget, followed by ToolCallNoteTruncationMarker. The records themselves are unchanged.
 //
 // Changed in 0.6.12: long outcomes are cut to ToolCallNoteMaxOutputBytes.
+//
+// Changed in 0.6.20: a succeeded record shows OmittedOutputToolResult instead of its output.
 //
 // It returns an error when a record is not final.
 func BuildTurnFailureNote(toolCalls []AgentToolCall) (string, error) {
@@ -235,11 +254,13 @@ func BuildTurnFailureNote(toolCalls []AgentToolCall) (string, error) {
 // BuildToolCallNote returns a note in the turn-failure note's line format with another first line.
 //
 // It returns header, one "- <tool_name> <arguments> -> <status>: <result>"
-// line per record in DeferralOrder, with long results cut as in
+// line per record in DeferralOrder, with results chosen and cut as in
 // BuildTurnFailureNote, and TurnFailureNoteFooter, joined with newlines, or an
 // error when a record is not final.
 //
 // Changed in 0.6.12: long outcomes are cut to ToolCallNoteMaxOutputBytes.
+//
+// Changed in 0.6.20: a succeeded record shows OmittedOutputToolResult instead of its output.
 func BuildToolCallNote(header string, toolCalls []AgentToolCall) (string, error) {
 	ordered := slices.Clone(toolCalls)
 	sort.SliceStable(ordered, func(left, right int) bool {
@@ -247,7 +268,7 @@ func BuildToolCallNote(header string, toolCalls []AgentToolCall) (string, error)
 	})
 	lines := []string{header}
 	for _, toolCall := range ordered {
-		outcome, err := DescribeToolCallOutcome(toolCall)
+		outcome, err := describeNoteOutcome(toolCall)
 		if err != nil {
 			return "", err
 		}
@@ -257,23 +278,52 @@ func BuildToolCallNote(header string, toolCalls []AgentToolCall) (string, error)
 	return strings.Join(lines, "\n"), nil
 }
 
+// The note texts of an outcome_unknown record whose tool Step threw, as the Python and TypeScript cores give them.
+const (
+	noteOutcomeUnknownThrownErrorText = "The tool call's outcome is unknown: it ended with an error, so it may or may not " +
+		"have taken effect. It will not be retried automatically. Error: {error}"
+	noteOutcomeUnknownErrorMaxBytes         = 1024
+	noteOutcomeUnknownErrorTruncationMarker = "… [error truncated: {omitted_bytes} of {total_bytes} bytes omitted]"
+)
+
+// describeNoteOutcome returns OmittedOutputToolResult for a succeeded record and the record's
+// outcome text otherwise, the same bytes in every core. It returns an error for a record that is
+// not final.
+func describeNoteOutcome(toolCall AgentToolCall) (string, error) {
+	switch {
+	case toolCall.Status == ToolCallStatusSucceeded:
+		return OmittedOutputToolResult, nil
+	case toolCall.Status == ToolCallStatusOutcomeUnknown && toolCall.ToolStepThrew && toolCall.Error != nil:
+		errorText := truncateWellFormedUTF8Text(*toolCall.Error, noteOutcomeUnknownErrorMaxBytes, noteOutcomeUnknownErrorTruncationMarker)
+		return strings.Replace(noteOutcomeUnknownThrownErrorText, "{error}", errorText, 1), nil
+	default:
+		return DescribeToolCallOutcome(toolCall)
+	}
+}
+
 // truncateNoteOutcome returns the valid UTF-8 outcome, cut to the note budget with the marker when
 // longer.
 func truncateNoteOutcome(outcome string) string {
+	return truncateWellFormedUTF8Text(outcome, ToolCallNoteMaxOutputBytes, ToolCallNoteTruncationMarker)
+}
+
+// truncateWellFormedUTF8Text returns the valid UTF-8 text, cut to maxBytes with the filled-in
+// markerTemplate when longer.
+func truncateWellFormedUTF8Text(text string, maxBytes int, markerTemplate string) string {
 	// Every core cuts the same text; JSON decoding already turned lone surrogates into U+FFFD.
-	text := strings.ToValidUTF8(outcome, string(utf8.RuneError))
+	text = strings.ToValidUTF8(text, string(utf8.RuneError))
 	totalBytes := len(text)
-	if totalBytes <= ToolCallNoteMaxOutputBytes {
+	if totalBytes <= maxBytes {
 		return text
 	}
-	keptBytes := ToolCallNoteMaxOutputBytes
+	keptBytes := maxBytes
 	for !utf8.RuneStart(text[keptBytes]) {
 		keptBytes--
 	}
 	marker := strings.NewReplacer(
 		"{omitted_bytes}", strconv.Itoa(totalBytes-keptBytes),
 		"{total_bytes}", strconv.Itoa(totalBytes),
-	).Replace(ToolCallNoteTruncationMarker)
+	).Replace(markerTemplate)
 	return text[:keptBytes] + marker
 }
 
@@ -728,6 +778,12 @@ type AgentFrameworkRunner interface {
 // tool call, and makes no model call. An error, or a message with an invalid
 // role, is logged and the session stores only the note, so a runner defect
 // never blocks the failure route.
+//
+// In the returned items, give every succeeded call of the ending turn the result
+// OmittedOutputToolResult, without attachments, even when the framework's own state holds its
+// output: application hooks may have kept that output from the model.
+//
+// Changed in 0.6.20: succeeded calls get OmittedOutputToolResult.
 type UnfinishedTurnMessageBuilder interface {
 	// BuildUnfinishedTurnMessages returns the turn's unstored items.
 	BuildUnfinishedTurnMessages(ctx context.Context, turn AgentTurnContext) ([]FrameworkMessage, error)

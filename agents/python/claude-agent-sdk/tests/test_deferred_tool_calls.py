@@ -16,6 +16,7 @@ import pytest
 
 from dex_agents import (
     FRAMEWORK_RUN_STATE,
+    OMITTED_OUTPUT_TOOL_RESULT,
     OUTCOME_UNKNOWN_THROWN_ERROR_TOOL_RESULT,
     OUTCOME_UNKNOWN_TOOL_RESULT,
     PENDING_INTERRUPTS,
@@ -37,6 +38,7 @@ from tests.claude_test_agent import (
     FAILING_PERMISSION_BASH_COMMAND,
     INLINE_BASH_COMMAND,
     ORIGINAL_BASH_COMMAND,
+    POST_TOOL_USE_SECRET,
     PUBLISH_LOSES_CONNECTION_MESSAGE,
     PUBLISH_REFUSED_MESSAGE,
     REWRITTEN_BASH_COMMAND,
@@ -649,20 +651,20 @@ async def test_failed_resumed_turn_after_a_write_stores_its_result_and_a_note_fo
     note = "\n".join(
         [
             TURN_FAILURE_NOTE_HEADER,
-            '- publish {"message": "draft"} -> succeeded: published draft',
+            f'- publish {{"message": "draft"}} -> succeeded: {OMITTED_OUTPUT_TOOL_RESULT}',
             TURN_FAILURE_NOTE_FOOTER,
         ]
     )
     assert failed.state is not None
     assert "scripted failure after tool calls" in (failed.state.last_turn_error or "")
-    # The deferral stored the turn so far; the write's result comes from its record.
+    # The deferral stored the turn so far; PostToolUse hooks may change a result, so it is omitted.
     assert [
         (message.role, message.turn_id, message.tool_name, message.text or message.tool_output)
         for message in failed.messages
     ] == [
         (MessageRole.USER, "turn-1", None, first_prompt),
         (MessageRole.ASSISTANT, "turn-1", "publish", None),
-        (MessageRole.TOOL, "turn-1", "publish", "published draft"),
+        (MessageRole.TOOL, "turn-1", "publish", OMITTED_OUTPUT_TOOL_RESULT),
         (MessageRole.USER, "turn-1", None, note),
     ]
     assert failed.messages[2].tool_call_id == interrupt.tool_call_id
@@ -682,6 +684,44 @@ async def test_failed_resumed_turn_after_a_write_stores_its_result_and_a_note_fo
     ]
     # The stored transcript already has the failed prompt; only the note never reached the CLI.
     assert cli_prompts == [[note, "say next"]]
+    assert harness.invocations.count("publish") == 1
+
+
+async def test_a_result_a_post_tool_use_hook_replaced_never_reaches_a_note_or_stored_result(
+    harness: ClaudeAgentHarness,
+) -> None:
+    await harness.stack.start_worker()
+    session_id = harness.new_session_id()
+    raw_output = f"published {POST_TOOL_USE_SECRET}"
+    await harness.sessions.start_session(
+        session_id, f'call publish {{"message": "{POST_TOOL_USE_SECRET}"}} ;; fail'
+    )
+    interrupt = await harness.wait_for_pending_interrupt(session_id)
+    assert await harness.sessions.resolve_interrupt(
+        session_id, interrupt.interrupt_id, approved=True
+    )
+    failed = await harness.wait_for_turns(session_id, 1)
+
+    assert failed.state is not None
+    assert "scripted failure after tool calls" in (failed.state.last_turn_error or "")
+    # Every resumed CLI gave the model only the hook's replacement.
+    assert harness.invocations.count("PostToolUse:mcp__tools__publish replaced the output") == 3
+    assert failed.messages[2].tool_output == OMITTED_OUTPUT_TOOL_RESULT
+    assert failed.messages[3].text == "\n".join(
+        [
+            TURN_FAILURE_NOTE_HEADER,
+            f'- publish {{"message": "{POST_TOOL_USE_SECRET}"}} -> succeeded: '
+            f"{OMITTED_OUTPUT_TOOL_RESULT}",
+            TURN_FAILURE_NOTE_FOOTER,
+        ]
+    )
+
+    assert await harness.sessions.send_user_message(session_id, "say next")
+    snapshot = await harness.wait_for_turns(session_id, 2)
+    assert snapshot.messages[-1].text == "said: next"
+    for message in snapshot.messages:
+        stored = f"{message.text or ''} {message.tool_output or ''} {message.framework_item}"
+        assert raw_output not in stored
     assert harness.invocations.count("publish") == 1
 
 

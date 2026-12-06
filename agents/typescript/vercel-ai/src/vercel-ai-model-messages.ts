@@ -25,11 +25,17 @@ import { buildImagePlaceholderPart, listDisplayImages, readImagePlaceholder } fr
 /**
  * Model-visible result of a succeeded tool call whose output a turn that ended early cannot show.
  *
- * `buildUnfinishedTurnMessages` stores it as the `text` result of a succeeded call of a tool with `toModelOutput`
- * when the turn is steered, cancelled, or failed before a model call read that result. The converted result exists
- * only inside a model call, and the raw output may hold what `toModelOutput` keeps from the model, so neither is
- * stored. The text holds no tool output. It tells the model that the call took effect, so the model does not
- * repeat a write. A call without a succeeded final record gets the core's `outcomeUnknownToolResult` instead.
+ * `buildUnfinishedTurnMessages` stores it as the `text` result of every succeeded call whose result is not stored
+ * yet when the turn is steered, cancelled, or failed, with or without `toModelOutput`. Model middleware may change a
+ * result, and `toModelOutput` may keep part of it from the model, but neither runs here, so the raw output is never
+ * stored. A resumed turn also gives it to a succeeded call of a tool the agent no longer has, such as after a deploy
+ * renamed or removed it, because that tool's `toModelOutput` no longer applies. The text holds no tool output. It
+ * tells the model that the call took effect, so the model does not repeat a write. Only a call without a final record
+ * gets the core's `outcomeUnknownToolResult` instead. A failed, rejected, or recorded unknown outcome keeps its own
+ * text.
+ *
+ * Changed in 0.6.20: it covers every succeeded call whose result is not stored yet, and calls of renamed or removed
+ * tools in a resumed turn.
  *
  * @example
  * ```ts

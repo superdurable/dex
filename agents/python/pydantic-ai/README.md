@@ -309,8 +309,13 @@ fails, while tool calls are outstanding, `build_unfinished_turn_messages`
 stores one `ModelRequest` that answers every tool call of the turn without a
 result. Each `ToolReturnPart` comes from the call's final record, as the
 table above maps it: outcome `success`, `denied` for a rejection such as the
-steering or cancellation result, or `failed`. A call without a final record
-gets `OUTCOME_UNKNOWN_TOOL_RESULT`. The method derives the request from
+steering or cancellation result, or `failed`. Since 0.6.20 a succeeded call
+gets the core's `OMITTED_OUTPUT_TOOL_RESULT` without images instead of its
+output, because history processors and capabilities may change a result once
+before the model reads it, and this method runs none of them. That includes
+Pydantic AI's own tool search: the next model call searches again when it
+needs a tool. A call without
+a final record gets `OUTCOME_UNKNOWN_TOOL_RESULT`. The method derives the request from
 committed state only, so a retried Step stores the same request. A steered or
 cancelled turn therefore stores no note, and the next turn replays the exact
 tool calls and results. A Worker of 0.6.11 or earlier ends such a turn with
@@ -321,7 +326,10 @@ replay of an earlier turn therefore answers a tool call without a result with
 A failed turn is replayed as it is stored: its messages, the results above,
 and, when it ran tools, the core's turn-failure note, which
 `build_user_message` stores as one more user prompt. The next turn's model
-therefore sees what already ran and does not repeat a write. Every model Step also includes Pydantic AI's
+therefore sees what already ran and does not repeat a write. The note shows
+`OMITTED_OUTPUT_TOOL_RESULT` for a succeeded call, never its recorded output:
+your history processors and capabilities may hide a tool return from the
+model, and they may leave a user prompt unchanged. Every model Step also includes Pydantic AI's
 `ReinjectSystemPrompt` capability. It does nothing when the replayed history
 holds the agent's system prompts, and adds them when it does not, such as
 after a failed first turn.

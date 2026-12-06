@@ -17,9 +17,12 @@ import { tool, type ModelMessage } from "ai";
 import { z } from "zod";
 
 import {
+  omittedOutputToolResult,
   outcomeUnknownToolResult,
   toolCallCancelledBySteeringResult,
   turnCancelledNoteHeader,
+  turnFailureNoteFooter,
+  turnFailureNoteHeader,
   turnSteeredNoteHeader,
   type AgentEventWriter,
   type AgentFrameworkRunner,
@@ -202,7 +205,7 @@ describe("Vercel AI SDK agent turns store their messages as they run and when th
       "2 turn-1 assistant tool-call call-1-get_weather get_weather",
       "3 turn-1 tool tool-result call-1-get_weather get_weather sunny in Paris",
       "4 turn-1 assistant tool-call call-1-charge_card charge_card",
-      "5 turn-1 tool tool-result call-1-charge_card charge_card card charged",
+      `5 turn-1 tool tool-result call-1-charge_card charge_card ${toolCallOutputOmittedResult}`,
       "6 turn-2 user use the other card",
       "7 turn-2 assistant echo: use the other card",
     ]);
@@ -223,15 +226,15 @@ describe("Vercel AI SDK agent turns store their messages as they run and when th
     assert.deepEqual(cancelled.messages.map(describeMessage), [
       "1 turn-1 user call lookup_inventory then pause",
       "2 turn-1 assistant tool-call call-1-lookup_inventory lookup_inventory",
-      '3 turn-1 tool tool-result call-1-lookup_inventory lookup_inventory {"in_stock":3}',
+      `3 turn-1 tool tool-result call-1-lookup_inventory lookup_inventory ${toolCallOutputOmittedResult}`,
     ]);
-    // The tool has no toModelOutput, so the stored result is what the resumed model call would have sent.
+    // Middleware may change a result in the model call, so the stored result omits the output.
     assert.deepEqual(readFrameworkItem(cancelled.messages[2]).content, [
       {
         type: "tool-result",
         toolCallId: "call-1-lookup_inventory",
         toolName: "lookup_inventory",
-        output: { type: "json", value: { in_stock: 3 } },
+        output: { type: "text", value: toolCallOutputOmittedResult },
       },
     ]);
     assertNoNote(cancelled.messages);
@@ -242,7 +245,7 @@ describe("Vercel AI SDK agent turns store their messages as they run and when th
     assert.equal(next.messages.at(-1)?.text, "history | user: call lookup_inventory then pause");
     assertNoMessageStoredTwice(next.messages);
     assert.deepEqual(readToolResultsOfLastPrompt(sessionId, "turn-2"), [
-      ["call-1-lookup_inventory", "json", '{"in_stock":3}'],
+      ["call-1-lookup_inventory", "text", toolCallOutputOmittedResult],
     ]);
     assert.deepEqual(toolLog("lookup_inventory", sessionId), [`${sessionId} call-1-lookup_inventory attempt 1`]);
   });
@@ -392,7 +395,7 @@ describe("Vercel AI SDK agent turns store their messages as they run and when th
     assertNoPrivateField(sessionId, cancelled.messages);
   });
 
-  test("a failed turn stores the omitted-output success for an unread toModelOutput result before the core's note", async () => {
+  test("a failed turn stores the omitted-output success for an unread toModelOutput result, and the core's note omits it too", async () => {
     const sessionId = newSessionId("model-output-failed");
     await sessions.startSession(sessionId, "call read_profile then fail");
 
@@ -403,8 +406,39 @@ describe("Vercel AI SDK agent turns store their messages as they run and when th
       ["user", "assistant", "tool", "user"],
     );
     assert.equal(failed.messages[2]?.toolOutput, toolCallOutputOmittedResult);
-    // The core's failure note after it still lists the raw output; that is tracked separately.
-    assert.equal(failed.messages[2]?.frameworkItem.includes(scriptedPrivateFieldValue), false);
+    // The core's failure note shows the omitted-output text, never the raw output.
+    assert.equal(
+      failed.messages[3]?.text,
+      [
+        turnFailureNoteHeader,
+        `- read_profile {"requested_by":"call read_profile then fail"} -> succeeded: ${omittedOutputToolResult}`,
+        turnFailureNoteFooter,
+      ].join("\n"),
+    );
+    assertNoPrivateField(sessionId, failed.messages);
+
+    assert.equal(await sessions.sendUserMessage(sessionId, "history"), true);
+    const next = await waitForTurns(sessionId, 2);
+    assertNoPrivateField(sessionId, next.messages);
+  });
+
+  test("a cancelled turn's note from a Worker without buildUnfinishedTurnMessages omits a toModelOutput result", async () => {
+    const sessionId = newSessionId("model-output-cancelled-note");
+    await sessions.startSession(sessionId, "call read_profile then pause");
+    await pollUntil(() => (toolLog("turn", sessionId).length > 0 ? true : undefined), {
+      description: `the resumed model call of ${sessionId} waiting at the turn gate`,
+    });
+
+    const cancelled = await cancelTurnWithoutUnfinishedTurnMessages(sessionId, 1);
+    assert.equal(
+      cancelled.messages.at(-1)?.text,
+      [
+        turnCancelledNoteHeader,
+        `- read_profile {"requested_by":"call read_profile then pause"} -> succeeded: ${omittedOutputToolResult}`,
+        turnFailureNoteFooter,
+      ].join("\n"),
+    );
+    assertNoPrivateField(sessionId, cancelled.messages);
   });
 
   function assertNoPrivateField(sessionId: string, messages: readonly AgentMessage[]): void {

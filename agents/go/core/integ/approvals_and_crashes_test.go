@@ -275,14 +275,14 @@ func TestTurnFailureAfterAWriteLeavesTheNote(t *testing.T) {
 	require.Empty(t, snapshot.PendingInterrupts)
 	require.Empty(t, snapshot.ToolCalls)
 
-	// The incremental runner stores the unstored tool result before the note.
+	// The incremental runner stores the unstored tool result before the note, both without the output.
 	require.Equal(t, []dexagents.MessageRole{
 		dexagents.MessageRoleUser, dexagents.MessageRoleAssistant, dexagents.MessageRoleTool, dexagents.MessageRoleUser,
 	}, messageRoles(snapshot.Messages))
-	require.Equal(t, "charged 5", *snapshot.Messages[2].ToolOutput)
+	require.Equal(t, dexagents.OmittedOutputToolResult, *snapshot.Messages[2].ToolOutput)
 	require.Equal(t, strings.Join([]string{
 		dexagents.TurnFailureNoteHeader,
-		`- charge_card {"amount": 5} -> succeeded: charged 5`,
+		`- charge_card {"amount": 5} -> succeeded: ` + dexagents.OmittedOutputToolResult,
 		dexagents.TurnFailureNoteFooter,
 	}, "\n"), *snapshot.Messages[3].Text)
 	turnFailureNote := dexagents.AgentMessageOriginTurnFailureNote

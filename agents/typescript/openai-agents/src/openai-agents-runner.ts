@@ -32,7 +32,7 @@ import {
   buildContextSummaryPrompt,
   contextSummaryInstructions,
   defaultRejectionToolResult,
-  describeStoredMessage,
+  describeStoredMessageWithoutToolOutput,
   estimateStoredInputTokens,
   estimateTextTokens,
   isFinalToolCallStatus,
@@ -189,9 +189,14 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
    * removed it, the SDK cannot restore the `RunState`. The runner then rebuilds the turn from the session's
    * records: it returns the turn's items so far, with every call's recorded result, as `newMessages`, and runs the
    * model call from that history with the agent's current tools. The rebuilt run gets the turn's remaining
-   * `maxTurns`, and the agent's input guardrails run again.
+   * `maxTurns`, and the agent's input guardrails run again. As in `buildUnfinishedTurnMessages`, a succeeded call that
+   * has no result in the `RunState` yet gets `omittedOutputToolResult`: the output guardrails of a renamed or removed
+   * tool are unknown. Results the `RunState` already pairs with their calls stay as the SDK wrote them.
    *
    * Changed in 0.6.15: a call of a renamed or removed tool rebuilds the turn instead of failing it.
+   *
+   * Changed in 0.6.20: a rebuilt succeeded call without a result in the `RunState` gets `omittedOutputToolResult`,
+   * not its recorded output.
    * @param turn - Committed session state for this model call.
    * @returns `tool_calls_requested` when the model asked for tools, else `completed` with the turn's new items.
    * @throws {Error} When a call's tool is gone and the turn's items cannot be rebuilt, or any SDK or model error.
@@ -270,6 +275,12 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
    * run would give the model from the call's final record: its output, failure, or rejection text, such as the
    * core's steering result. A call without a final record gets `outcomeUnknownToolResult`. The next turn's model
    * input then holds every call with its result, and no note.
+   *
+   * A pending succeeded call gets `omittedOutputToolResult`, without images. Output guardrails, handoff input
+   * filters, and `runConfig.callModelInputFilter` may change what the model sees, and this method runs no
+   * application code. Results the `RunState` already holds stay as the SDK wrote them.
+   *
+   * Changed in 0.6.20: a succeeded call gets `omittedOutputToolResult`, not its recorded output.
    * @param turn - The ended turn, with every record final.
    * @returns The turn's items not stored yet, in order; none when the turn has no run state.
    * @throws {Error} When the `RunState` cannot be read or holds a call that cannot be answered, such as one before
@@ -337,10 +348,15 @@ export class OpenAIAgentsRunner<TContext> implements AgentFrameworkRunner {
   /**
    * Writes a new summary with one model call of a tool-less agent, on the summary model or the agent's model,
    * without guardrails. Encrypted reasoning and compaction items are left out of the prompt.
+   *
+   * The prompt shows no tool output: it shows the core's `contextSummaryOmittedToolOutput` in its place. Tool output
+   * guardrails, input filters, and handoff input filters may change tool results in each model call, and a stored
+   * message cannot prove that the model saw its recorded output.
    * @param request - The previous summary and the messages to summarize.
    * @returns The summary text and the usage of the call.
    * @throws {Error} When the model returns no text, or any SDK or model error.
    * @since 0.3.0
+   * Changed in 0.6.20: the prompt omits every tool output.
    */
   public async summarizeContext(request: ContextSummaryRequest): Promise<ContextSummaryResult> {
     const startingAgent = this.agentGraph.startingAgent;
@@ -882,7 +898,7 @@ function describeForSummary(message: AgentMessage): string | null {
       return null;
     }
   }
-  return describeStoredMessage(message);
+  return describeStoredMessageWithoutToolOutput(message);
 }
 
 function estimateSourceToolTokens(sourceTools: ReadonlyMap<string, ListedSourceTool>): number {

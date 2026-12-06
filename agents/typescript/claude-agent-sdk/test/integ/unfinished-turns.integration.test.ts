@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { after, afterEach, before, describe, test } from "node:test";
 
 import {
+  omittedOutputToolResult,
   outcomeUnknownToolResult,
   toolCallCancelledBySteeringResult,
   type AgentMessage,
@@ -114,7 +115,7 @@ describe("Claude agent turns store their transcript while they run and when they
     assert.deepEqual(JSON.parse(steeredEvent?.payload ?? "{}"), { message_count: 4, steered_message_count: 1 });
   });
 
-  test("a turn cancelled while the resumed CLI runs stores the recorded write result", async () => {
+  test("a turn cancelled while the resumed CLI runs stores the write's result without its output", async () => {
     const agent = await startHarness();
     const sessionId = agent.newSessionId("cancelled");
     await agent.sessions.startSession(sessionId, `${lookupThenPublish} ;; pause resumed`);
@@ -125,10 +126,10 @@ describe("Claude agent turns store their transcript while they run and when they
     assert.equal(await agent.sessions.cancelTurn(sessionId), true);
     const cancelled = await agent.waitForTurns(sessionId, 1);
 
-    // The cancelled segment stored nothing; the call's result comes from its record.
+    // The cancelled segment stored nothing; PostToolUse hooks may change the recorded output, so it is omitted.
     assert.deepEqual(rolesOf(cancelled.messages), [...turnOneUntilDeferral, ["tool", "turn-1", "publish"]]);
     assert.equal(cancelled.messages[4]?.toolCallId, interrupt.toolCallId);
-    assert.equal(cancelled.messages[4]?.toolOutput, "published b");
+    assert.equal(cancelled.messages[4]?.toolOutput, omittedOutputToolResult);
     assertNoTurnNote(cancelled.messages);
 
     assert.equal(await agent.sessions.sendUserMessage(sessionId, "say next"), true);

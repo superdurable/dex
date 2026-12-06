@@ -34,6 +34,7 @@ from dex_agents import (
     AGENT_TRACE_CONTEXT,
     AGENT_USAGE,
     CONTEXT_SUMMARY,
+    CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT,
     DEFAULT_MESSAGE_CHUNK_SIZE,
     DEFAULT_RETAINED_MESSAGE_LIMIT,
     FRAMEWORK_RUN_STATE,
@@ -42,12 +43,15 @@ from dex_agents import (
     PENDING_PLAN_EXECUTION,
     SESSION_SETTINGS,
     TURN_CANCELLATION_REQUEST,
+    TURN_FAILURE_NOTE_FOOTER,
+    TURN_FAILURE_NOTE_HEADER,
     TURN_SESSION_SETTINGS,
     AgentEvent,
     AgentEventType,
     AgentMessage,
     AgentMessageChunk,
     AgentMessageIndex,
+    AgentMessageOrigin,
     AgentSessionClient,
     AgentSessionFlow,
     AgentSessionOptions,
@@ -391,6 +395,65 @@ async def _no_heartbeat() -> None:
     return None
 
 
+async def test_the_summary_request_holds_no_tool_output_nor_old_note_outcome() -> None:
+    secret = "tok_private_4242"
+    old_note = "\n".join(
+        [
+            TURN_FAILURE_NOTE_HEADER,
+            f'- lookup_order {{}} -> succeeded: {{"card": "{secret}"}}',
+            TURN_FAILURE_NOTE_FOOTER,
+        ]
+    )
+    call = ModelOutputItem(
+        provider="openai",
+        api="responses",
+        item='{"id":"fc_1"}',
+        tool_calls=(ModelToolCall(tool_call_id="c1", tool_name="lookup_order", arguments="{}"),),
+    )
+    stored: list[tuple[ModelInputItem, str | None]] = [
+        (UserTextItem(text="Look up order 1"), None),
+        (call, None),
+        (ToolResultItem(tool_call_id="c1", tool_name="lookup_order", output=secret), None),
+        # Notes stored before 0.6.20 copied outputs; the older one has no origin tag.
+        (UserTextItem(text=old_note), AgentMessageOrigin.TURN_FAILURE_NOTE),
+        (UserTextItem(text=old_note), None),
+    ]
+    messages = [
+        AgentMessage(
+            sequence=sequence,
+            turn_id="turn-1",
+            created_at="2026-11-01T12:00:00.000Z",
+            origin=origin,
+            **vars(encode_builtin_loop_message(item)),
+        )
+        for sequence, (item, origin) in enumerate(stored, start=1)
+    ]
+    model = _TenTokensPerItemModel()
+    definition = AgentDefinition(name="agent", instructions="Help.", model=model)
+
+    await BuiltinLoopAgentRunner(definition).summarize_context(
+        ContextSummaryRequest(
+            flow_id="session-1",
+            turn_id="turn-1",
+            attempt=1,
+            previous_summary=None,
+            messages=messages,
+            through_sequence=len(messages),
+            events=_UnusedEventWriter(),  # type: ignore[arg-type]
+            heartbeat=_no_heartbeat,
+        )
+    )
+
+    [request] = model.requests
+    assert secret not in repr(request.input_items)
+    note_text = f"{TURN_FAILURE_NOTE_HEADER}\n{CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT}"
+    assert request.input_items[3:] == [
+        UserTextItem(text=note_text),
+        UserTextItem(text=note_text),
+        UserTextItem(text=CONTEXT_SUMMARY_REQUEST),
+    ]
+
+
 async def test_the_summary_cap_leaves_out_whole_model_responses() -> None:
     # The OpenAI Responses API stores a reasoning item and its function call as two messages.
     reasoning = ModelOutputItem(provider="openai", api="responses", item='{"id":"rs_1"}')
@@ -451,7 +514,12 @@ async def test_the_summary_cap_leaves_out_whole_model_responses() -> None:
     ]
     assert at_60.input_items == [
         UserTextItem(text="[Dex] 1 earlier message did not fit in this request and is left out."),
-        *range_items[1:],
+        reasoning,
+        function_call,
+        ToolResultItem(
+            tool_call_id="c1", tool_name="lookup_order", output=CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT
+        ),
+        answer,
         UserTextItem(text=CONTEXT_SUMMARY_REQUEST),
     ]
     # The window also holds the summary, so max_output_tokens comes off the budget.

@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 from dex_agents import (
+    OMITTED_OUTPUT_TOOL_RESULT,
     OUTCOME_UNKNOWN_TOOL_RESULT,
     TOOL_CALL_CANCELLED_BY_STEERING_RESULT,
     TURN_STEERED_NOTE_HEADER,
@@ -26,12 +27,13 @@ from dex_agents import (
     AgentMessage,
     MessageRole,
 )
+from dex_agents.testing import InvocationLog
 from langchain_core.messages import AIMessage, ToolMessage
 
 from dex_agents_langgraph import LangGraphAgentRunner, framework_message_to_langchain_message
 from dex_agents_langgraph._checkpoints import RUN_STATE_FORMAT, TurnCheckpointSaver
 from tests.conftest import AGENT_FLOW_TYPES, ScriptedAgentHarness
-from tests.scripted_agents import build_create_agent
+from tests.scripted_agents import SCRIPTED_MODEL_INPUTS_LOG_NAME, build_create_agent
 
 LOOKUP_THEN_PUBLISH = 'call lookup {"query": "x"} then call publish {"message": "note"}'
 
@@ -90,14 +92,10 @@ async def test_steering_while_a_write_waits_stores_the_messages_with_the_steerin
 
 
 @pytest.mark.parametrize("agent_flow_type", AGENT_FLOW_TYPES)
-async def test_cancelling_a_resumed_model_call_stores_the_recorded_result(
+async def test_cancelling_a_resumed_model_call_stores_the_omitted_output_result(
     harness: ScriptedAgentHarness,
 ) -> None:
     await harness.stack.start_worker()
-    completed_session_id = harness.new_session_id()
-    await harness.sessions.start_session(completed_session_id, 'call lookup {"query": "x"}')
-    completed = await harness.wait_for_turns(completed_session_id, 1)
-
     session_id = harness.new_session_id()
     command = 'call lookup {"query": "x"} then stall model-gate'
     await harness.sessions.start_session(session_id, command)
@@ -107,19 +105,30 @@ async def test_cancelling_a_resumed_model_call_stores_the_recorded_result(
 
     assert snapshot.state is not None
     assert snapshot.state.last_turn_error is None
+    # A graph node may change the result once, so the stored result never copies the output.
     assert [_describe(message) for message in snapshot.messages] == [
         f"turn-1 user {command}",
         "turn-1 assistant call lookup",
-        "turn-1 tool found x",
+        f"turn-1 tool {OMITTED_OUTPUT_TOOL_RESULT}",
     ]
-    # The result matches that of the same call in a completed turn.
-    assert snapshot.messages[2].framework_item == completed.messages[2].framework_item
+    stored_result = framework_message_to_langchain_message(snapshot.messages[2])
+    assert isinstance(stored_result, ToolMessage)
+    assert stored_result.status == "success"
     assert all(message.origin is None for message in snapshot.messages)
 
     assert await harness.sessions.send_user_message(session_id, "recall")
     following = await harness.wait_for_turns(session_id, 2)
     assert following.messages[-1].text == f"history: {command}"
     _assert_every_call_answered_once(following.messages)
+    # The next turn's model call reads the omitted-output result, not the output.
+    last_model_input = json.loads(
+        InvocationLog(harness.state_dir / SCRIPTED_MODEL_INPUTS_LOG_NAME).names()[-1]
+    )
+    assert last_model_input == [
+        {"kind": "human", "content": [command]},
+        {"kind": "tool", "content": [OMITTED_OUTPUT_TOOL_RESULT]},
+        {"kind": "human", "content": ["recall"]},
+    ]
 
 
 async def test_steering_a_deep_agent_during_a_tool_stores_its_messages(
@@ -147,7 +156,7 @@ async def test_steering_a_deep_agent_during_a_tool_stores_its_messages(
         "turn-1 assistant call write_file",
         "turn-1 tool Updated file /notes.md",
         "turn-1 assistant call wait_at_gate",
-        "turn-1 tool passed files",
+        f"turn-1 tool {OMITTED_OUTPUT_TOOL_RESULT}",
         "turn-2 user say instead",
         "turn-2 assistant said: instead",
     ]

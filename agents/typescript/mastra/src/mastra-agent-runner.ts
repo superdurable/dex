@@ -18,12 +18,14 @@ import {
   buildContextSummaryNote,
   buildContextSummaryPrompt,
   contextSummaryInstructions,
+  describeStoredMessageWithoutToolOutput,
   describeToolCallOutcome,
   emptyAgentUsage,
   estimateStoredInputTokens,
   estimateTextTokens,
   isFinalToolCallStatus,
   loadImages,
+  omittedOutputToolResult,
   outcomeUnknownToolResult,
   selectTurnBoundaryCutoff,
   type AgentEventWriter,
@@ -451,8 +453,10 @@ export class MastraAgentRunner implements AgentFrameworkRunner {
    * The session calls it when the user steers or cancels a turn, and when a turn fails. The turn's messages so far
    * live in the run state until the turn ends, so this method returns them, with a result for every tool invocation
    * that waits for one. The result comes from the call's final record, as the next model call would have received
-   * it: the output, the failure, or the rejection, such as the steering or cancellation result, and the record's
-   * images when the runner has a media store. A call without a final record gets {@link outcomeUnknownToolResult}.
+   * it: the failure or the rejection, such as the steering or cancellation result. A succeeded call gets
+   * {@link omittedOutputToolResult} without images, because input processors may change a result once before the
+   * model reads it, and this method runs none of them. A call without a final record gets
+   * {@link outcomeUnknownToolResult}.
    * Each invocation then has state `result`, as Mastra stores a call after its result, so the next turn replays a
    * complete conversation and the session stores no note.
    *
@@ -464,13 +468,14 @@ export class MastraAgentRunner implements AgentFrameworkRunner {
    * ```ts
    * const runner = new MastraAgentRunner(supportAgent, { toolPolicies });
    * const messages = runner.buildUnfinishedTurnMessages(endedTurn);
-   * assert.equal(messages.at(-1)?.toolOutput, endedTurn.toolCalls.at(-1)?.output);
+   * assert.equal(messages.at(-1)?.toolOutput, omittedOutputToolResult);
    * ```
    * @param turn - The ended turn, with its run state and its final records.
    * @returns Every Mastra message of the turn after its user message; none when the turn made no model call that
    * requested tools.
    * @throws {TypeError} When the run state is malformed. The session then stores its note instead.
    * @since 0.6.12
+   * Changed in 0.6.20: a succeeded call gets {@link omittedOutputToolResult} without images, not its recorded output.
    */
   public buildUnfinishedTurnMessages(turn: AgentTurnContext): FrameworkMessage[] {
     if (turn.frameworkRunState === null) {
@@ -483,6 +488,10 @@ export class MastraAgentRunner implements AgentFrameworkRunner {
           const record = turn.recordedToolCall(toolCall.toolCallId);
           if (record === undefined || !isFinalToolCallStatus(record.status)) {
             return { outputText: outcomeUnknownToolResult, images: [] };
+          }
+          // Input processors may change a result once; this runs none of them.
+          if (record.status === "succeeded") {
+            return { outputText: omittedOutputToolResult, images: [] };
           }
           return { outputText: describeToolCallOutcome(record), images: shouldShowImages ? (record.images ?? []) : [] };
         }),
@@ -528,11 +537,13 @@ export class MastraAgentRunner implements AgentFrameworkRunner {
   /**
    * Writes a new summary with one model call of a tool-less Mastra agent, on
    * {@link MastraAgentRunnerOptions.summaryModel} or the agent's model. The agent's processors and Memory do not
-   * apply to it.
+   * apply to it. Since they may change tool results in the agent's model calls, the prompt shows no tool output: it
+   * shows the core's `contextSummaryOmittedToolOutput` in its place.
    * @param request - The previous summary and the messages to summarize.
    * @returns The summary text and the usage of the call.
    * @throws {Error} When the model returns no text, or any model error.
    * @since 0.3.0
+   * Changed in 0.6.20: the prompt omits every tool output.
    */
   public async summarizeContext(request: ContextSummaryRequest): Promise<ContextSummaryResult> {
     const requestContext = this.createTurnRequestContext({ flowId: request.flowId, turnId: request.turnId });
@@ -542,7 +553,9 @@ export class MastraAgentRunner implements AgentFrameworkRunner {
       instructions: contextSummaryInstructions,
       model: this.summaryModel ?? (({ requestContext: context }) => this.agent.getModel({ requestContext: context })),
     });
-    const output = await summaryAgent.generate(buildContextSummaryPrompt(request), {
+    // The agent's processors may change tool results in model calls, not in this one user message.
+    const prompt = buildContextSummaryPrompt(request, describeStoredMessageWithoutToolOutput);
+    const output = await summaryAgent.generate(prompt, {
       requestContext,
       abortSignal: request.cancellationSignal,
     });

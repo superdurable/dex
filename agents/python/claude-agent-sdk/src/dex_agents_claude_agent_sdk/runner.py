@@ -37,6 +37,7 @@ from claude_agent_sdk import (
 from claude_agent_sdk.types import HookEvent
 
 from dex_agents import (
+    OMITTED_OUTPUT_TOOL_RESULT,
     OUTCOME_UNKNOWN_TOOL_RESULT,
     AgentFrameworkRunner,
     AgentImageReference,
@@ -595,10 +596,12 @@ class ClaudeAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         turn fails. Each ``RunModel`` that defers a call stores the turn's
         transcript so far, so most of the turn is already stored. This method
         adds a tool result for every tool use of the turn that has none, which
-        is usually the last deferred call. The result is the call's final
-        record, as the resumed CLI would have received it: the output of a
-        custom or source tool, its failure, or its rejection, such as the
-        steering or cancellation result. A tool that runs inside the CLI, such
+        is usually the last deferred call. The result comes from the call's
+        final record: its failure, or its rejection, such as the steering or
+        cancellation result. A succeeded custom or source tool gets
+        ``OMITTED_OUTPUT_TOOL_RESULT`` without images, because the CLI's
+        PostToolUse hooks, which may replace the output, run only when the
+        resumed CLI receives it. A tool that runs inside the CLI, such
         as ``Bash``, gets ``OUTCOME_UNKNOWN_TOOL_RESULT``, because a failed
         ``RunModel`` attempt may have run it. A tool use without a final record
         gets the same text. Each result is a Claude Code tool result entry, so
@@ -614,10 +617,14 @@ class ClaudeAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
 
         .. versionadded:: 0.6.12
 
+        .. versionchanged:: 0.6.20
+           A succeeded custom or source tool gets
+           ``OMITTED_OUTPUT_TOOL_RESULT`` instead of its output.
+
         Example:
             >>> runner = ClaudeAgentRunner(build_options, [publish])
             >>> messages = runner.build_unfinished_turn_messages(ended_turn)
-            >>> messages[-1].tool_output == ended_turn.tool_calls[call_id].output
+            >>> messages[-1].tool_output == OMITTED_OUTPUT_TOOL_RESULT
             True
 
         Args:
@@ -709,9 +716,8 @@ class ClaudeAgentRunner(AgentFrameworkRunner[DeferredToolOutcome]):
         # An approved CLI tool runs only in the resumed CLI, which may have run it before failing.
         if is_cli_tool_call:
             return UnfinishedToolResult(OUTCOME_UNKNOWN_TOOL_RESULT, is_error=True)
-        return UnfinishedToolResult(
-            describe_tool_call_outcome(record), is_error=False, images=record.images
-        )
+        # PostToolUse hooks may replace the output, and they run only when the CLI receives it.
+        return UnfinishedToolResult(OMITTED_OUTPUT_TOOL_RESULT, is_error=False)
 
     async def execute_deferred_tool_call(self, call: DeferredToolExecution) -> DeferredToolOutcome:
         """Run one deferred call outside the CLI, in its own tool Step.

@@ -14,7 +14,16 @@ import type {
   ModelCallMetadata,
 } from "./agent-framework-runner.js";
 import { buildSenderNamedText } from "./agent-sender-names.js";
-import type { AgentMessage, AgentUsage, ContextSummary, SessionSettings } from "./agent-session-values.js";
+import {
+  turnCancelledNoteHeader,
+  turnFailureNoteFooter,
+  turnFailureNoteHeader,
+  turnSteeredNoteHeader,
+  type AgentMessage,
+  type AgentUsage,
+  type ContextSummary,
+  type SessionSettings,
+} from "./agent-session-values.js";
 
 /**
  * When a session summarizes its earlier messages so the model input stays under the context window, passed
@@ -247,6 +256,78 @@ export function describeStoredMessage(message: AgentMessage): string {
 }
 
 /**
+ * Text a summary prompt shows in place of a tool output it may not copy. Use it with
+ * {@link describeStoredMessageWithoutToolOutput}.
+ * @since 0.6.20
+ */
+export const contextSummaryOmittedToolOutput = "[tool output omitted]";
+
+/**
+ * Returns a stored message as summary prompt text that holds no tool output.
+ *
+ * Pass it as the `describeMessage` of {@link buildContextSummaryPrompt}. Middleware, hooks, processors, or filters
+ * may change a tool result in every model call, but the summary call sends one user message that they never see.
+ * Unlike {@link describeStoredMessage}, it never shows `frameworkItem`, which may hold several tool results.
+ *
+ * A tool call note the session stored, whose `origin` is `turn_failure_note`, `turn_steered_note`, or
+ * `turn_cancelled_note`, shows only its first line and {@link contextSummaryOmittedToolOutput}, because a note
+ * stored before 0.6.20 may hold tool outputs. A `user` message without `origin` that starts with one of these notes'
+ * first lines and ends with {@link turnFailureNoteFooter} counts as such a note.
+ *
+ * @example
+ * ```ts
+ * const prompt = buildContextSummaryPrompt(request, describeStoredMessageWithoutToolOutput);
+ * ```
+ * @param message - The stored message.
+ * @returns Its role and text, and its tool name and arguments, as {@link describeStoredMessage} shows them. A tool
+ * output shows as {@link contextSummaryOmittedToolOutput}. A message with none of them, such as a model response with
+ * several tool calls or a message with several tool results, shows its role and
+ * {@link contextSummaryOmittedToolOutput}. A tool call note shows as above.
+ * @since 0.6.20
+ */
+export function describeStoredMessageWithoutToolOutput(message: AgentMessage): string {
+  const note = omitToolCallNoteOutcomes(message);
+  if (note !== null) {
+    return `${message.role}: ${note}`;
+  }
+  const lines: string[] = [];
+  if (message.text) {
+    lines.push(`${message.role}: ${buildSenderNamedText(message.senderName, message.text)}`);
+  }
+  if (message.toolArguments !== null) {
+    lines.push(`tool call ${message.toolName ?? ""}: ${message.toolArguments}`);
+  }
+  if (message.toolOutput !== null) {
+    lines.push(`tool result ${message.toolName ?? ""}: ${contextSummaryOmittedToolOutput}`);
+  }
+  return lines.length > 0 ? lines.join("\n") : `${message.role}: ${contextSummaryOmittedToolOutput}`;
+}
+
+const toolCallNoteOrigins: ReadonlySet<string> = new Set(["turn_failure_note", "turn_steered_note", "turn_cancelled_note"]);
+const toolCallNoteHeaders = [turnFailureNoteHeader, turnSteeredNoteHeader, turnCancelledNoteHeader];
+
+/**
+ * A stored tool call note's known first line and {@link contextSummaryOmittedToolOutput}, or `null` for any other
+ * message. Not exported from the package.
+ * @internal
+ */
+export function omitToolCallNoteOutcomes(message: AgentMessage): string | null {
+  if (message.role !== "user") {
+    return null;
+  }
+  const text = message.text ?? "";
+  const header = toolCallNoteHeaders.find((candidate) => text.startsWith(candidate));
+  const origin = message.origin ?? null;
+  const isTaggedNote = origin !== null && toolCallNoteOrigins.has(origin);
+  // Records from before origin tags, or archived by an older Worker, carry only the markers.
+  const isUntaggedNote = origin === null && header !== undefined && text.endsWith(turnFailureNoteFooter);
+  if (!isTaggedNote && !isUntaggedNote) {
+    return null;
+  }
+  return [...(header === undefined ? [] : [header]), contextSummaryOmittedToolOutput].join("\n");
+}
+
+/**
  * Builds the one user prompt of a summary call for a framework adapter.
  *
  * Call it from `summarizeContext` and send the result with {@link contextSummaryInstructions} and no tools. The
@@ -264,14 +345,18 @@ export function describeStoredMessage(message: AgentMessage): string {
  *   const result = await generateText({
  *     model,
  *     system: contextSummaryInstructions,
- *     prompt: buildContextSummaryPrompt(request),
+ *     prompt: buildContextSummaryPrompt(request, describeStoredMessageWithoutToolOutput),
  *   });
  *   return { text: result.text, usage: toAgentUsage(result.usage) };
  * }
  * ```
  * @param request - The previous summary and the messages to summarize.
  * @param describeMessage - Returns a message's text for the prompt, or `null` to leave it out, such as an
- * encrypted reasoning item. Defaults to {@link describeStoredMessage}.
+ * encrypted reasoning item. Pass {@link describeStoredMessageWithoutToolOutput} when hooks, middleware,
+ * processors, or filters may change tool results before the model sees them: the summary call runs none of them,
+ * so it should see no tool output. Defaults to {@link describeStoredMessage}, which copies each tool output, each
+ * stored tool call note's outcomes, and the `frameworkItem` of a message with no text, arguments, or output. The
+ * default fits a runner whose model sees every tool output as recorded.
  * @returns The prompt text.
  * @since 0.3.0
  */

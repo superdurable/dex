@@ -16,6 +16,7 @@ import time
 from collections.abc import Sequence
 
 from dex_agents import (
+    OMITTED_OUTPUT_TOOL_RESULT,
     TOOL_CALL_CANCELLED_BY_TURN_CANCELLATION_RESULT,
     AgentEvent,
     AgentEventType,
@@ -137,7 +138,7 @@ async def test_a_model_call_that_commits_while_cancel_turn_decides_ends_the_turn
         for message in snapshot.messages
         if message.role is MessageRole.TOOL
     ] == [
-        ("lookup_order", "found order-3"),
+        ("lookup_order", OMITTED_OUTPUT_TOOL_RESULT),
         ("publish_note", TOOL_CALL_CANCELLED_BY_TURN_CANCELLATION_RESULT),
     ]
     assert snapshot.pending_interrupts == []
@@ -267,7 +268,7 @@ async def test_cancel_turn_lets_a_started_tool_finish_first(
     assert harness.invocations.count("cancelled at write-gate") == 0
     assert [
         message.tool_output for message in snapshot.messages if message.role is MessageRole.TOOL
-    ] == ["wrote the memo"]
+    ] == [OMITTED_OUTPUT_TOOL_RESULT]
     # The model is not called after the tool: the cancelled turn ends with its result.
     assert snapshot.messages[-1].role is MessageRole.TOOL
     events = await harness.agent_events(session_id)

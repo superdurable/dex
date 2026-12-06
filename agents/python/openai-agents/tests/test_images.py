@@ -19,6 +19,7 @@ import pytest_asyncio
 
 from dex_agents import (
     FRAMEWORK_RUN_STATE,
+    OMITTED_OUTPUT_TOOL_RESULT,
     AgentImageReference,
     InMemoryMediaStore,
     MessageRole,
@@ -174,7 +175,7 @@ async def test_a_worker_killed_in_a_resumed_model_call_rebuilds_the_same_model_i
     assert image_harness.invocations.count("take_screenshot") == 1
 
 
-async def test_a_cancelled_turn_stores_a_tool_result_with_its_images(
+async def test_a_turn_cancelled_before_the_model_read_a_tool_result_stores_no_output_or_images(
     image_harness: ImageAgentHarness,
 ) -> None:
     await image_harness.stack.start_worker()
@@ -188,19 +189,16 @@ async def test_a_cancelled_turn_stores_a_tool_result_with_its_images(
     assert await image_harness.sessions.cancel_turn(session_id)
     snapshot = await image_harness.wait_for_turns(session_id, 1)
 
-    screenshot = await build_media_store(image_harness.state_dir).put_image(SCREENSHOT_JPEG)
     assert [message.role for message in snapshot.messages] == [
         MessageRole.USER,
         MessageRole.ASSISTANT,
         MessageRole.TOOL,
     ]
+    # The RunState of the last model step holds no result yet, so Dex writes it.
     tool_message = snapshot.messages[2]
-    assert tool_message.tool_output == "took a screenshot"
-    assert tool_message.images == [screenshot]
-    assert json.loads(tool_message.framework_item)["output"] == [
-        {"type": "input_text", "text": "took a screenshot"},
-        {"type": "input_image", "image_url": screenshot.uri, "detail": "auto"},
-    ]
+    assert tool_message.tool_output == OMITTED_OUTPUT_TOOL_RESULT
+    assert not tool_message.images
+    assert json.loads(tool_message.framework_item)["output"] == OMITTED_OUTPUT_TOOL_RESULT
 
 
 async def test_a_runner_without_a_media_store_refuses_images(

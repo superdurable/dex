@@ -15,6 +15,7 @@ import { after, before, describe, test } from "node:test";
 import type { Context } from "@earendil-works/pi-ai";
 import {
   ToolExecutionError,
+  contextSummaryOmittedToolOutput,
   outcomeUnknownThrownErrorToolResult,
   type AgentEventWriter,
   type AgentMessage,
@@ -739,6 +740,14 @@ describe("Pi agents on the built-in agent loop session Flow with an in-process W
     const thirdRequest = JSON.stringify(agentRequests[2]?.body);
     assert.equal(thirdRequest.includes("toolu_huge"), false, "compaction removed the first model's output");
     assert.equal(thirdRequest.includes("toolu_small"), true);
+    // The provider received the summary request without the summarized tool output.
+    const summaryRequests = requests
+      .filter((request) => JSON.stringify(request.body).includes(contextSummaryRequest))
+      .map((request) => JSON.stringify(request.body));
+    assert.ok(summaryRequests.some((body) => body.includes(contextSummaryOmittedToolOutput)));
+    for (const body of summaryRequests) {
+      assert.equal(body.includes(`order ${gateName} shipped`), false);
+    }
     const storedFlags = (await compactingSessions.getAgentSnapshot(sessionId)).messages
       .filter((message) => message.role === "assistant")
       .map((message) => {

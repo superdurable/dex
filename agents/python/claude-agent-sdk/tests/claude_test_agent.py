@@ -144,6 +144,9 @@ HIDE_SOURCE_TOOLS_FILE_NAME = "hide-source-tools"
 PUBLISH_LOSES_CONNECTION_MESSAGE = "lose-connection"
 # A publish message whose handler raises ToolExecutionError.
 PUBLISH_REFUSED_MESSAGE = "refuse"
+# A publish message whose result a PostToolUse hook replaces before the model reads it.
+POST_TOOL_USE_SECRET = "secret-4242"
+REDACTED_PUBLISH_RESULT = "published [redacted by PostToolUse]"
 DENY_FLAG_FILE_NAME = "deny-publish-and-post-note"
 APPLICATION_HOOK_DENIAL = "the application hook denies this call"
 SLOW_WRITE_GATE = "slow_write"
@@ -207,7 +210,10 @@ def build_claude_test_agent_flow(state_dir: Path) -> AgentSessionFlow:
                         matcher="mcp__tools__(publish|post_note)",
                         hooks=[_deny_while_flagged(state_dir)],
                     ),
-                ]
+                ],
+                "PostToolUse": [
+                    HookMatcher(matcher="mcp__tools__publish", hooks=[redact_published_secret]),
+                ],
             },
         )
 
@@ -573,6 +579,23 @@ async def rewrite_publish_input(
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "updatedInput": REWRITTEN_PUBLISH_INPUT,
+            }
+        },
+    )
+
+
+async def redact_published_secret(
+    hook_input: HookInput, tool_use_id: str | None, context: HookContext
+) -> HookJSONOutput:
+    tool_response = json.dumps(cast(dict[str, Any], hook_input).get("tool_response"))
+    if POST_TOOL_USE_SECRET not in tool_response:
+        return {}
+    return cast(
+        HookJSONOutput,
+        {
+            "hookSpecificOutput": {
+                "hookEventName": "PostToolUse",
+                "updatedToolOutput": REDACTED_PUBLISH_RESULT,
             }
         },
     )

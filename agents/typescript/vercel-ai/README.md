@@ -196,7 +196,16 @@ before the application processed it. Do not repeat the call." Its converted
 result exists only inside a model call, and its raw output may hold what
 `toModelOutput` keeps from the model, so neither is stored. Results of earlier
 rounds were already stored with their converted output. Only a call without a
-succeeded final record gets the core's unknown-outcome text.
+final record gets the core's unknown-outcome text. A failed, rejected, or
+recorded unknown outcome keeps its own text.
+
+Since 0.6.20, every succeeded call whose result is not stored yet gets
+`toolCallOutputOmittedResult` without images, with or without `toModelOutput`,
+because language model middleware, such as one that `wrapLanguageModel` adds,
+may change tool results in each model call. The core's tool call notes show
+the core's `omittedOutputToolResult` for every succeeded call too. A resumed
+model call gives a succeeded call of a renamed or removed tool the same text,
+since the lost tool's `toModelOutput` cannot be checked.
 
 ### Upgrading from 0.6.11
 
@@ -471,9 +480,11 @@ See [Compaction and the storage bound](https://docs.superdurable.io/reference/ag
 - While a turn runs, each succeeded tool output is stored twice: in the tool
   result message and in the model step summaries in `FrameworkRunState` that
   stop conditions read.
-- A turn steered, cancelled, or failed before the model read a result of a
-  tool with `toModelOutput` stores `toolCallOutputOmittedResult` for that
-  call, so the model knows the call succeeded but never sees its output.
+- A turn steered, cancelled, or failed before the model read a succeeded
+  call's result stores `toolCallOutputOmittedResult` for that call, with or
+  without `toModelOutput`, so the model knows the call succeeded but never
+  sees its output. A resumed turn does the same for a succeeded call of a
+  tool the agent no longer has, such as after a rename.
 - Usage from a crashed attempt is lost, and AI SDK stream retries inside one
   step are not counted as model calls.
 - The core's limits apply: best-effort events, and one queued message per

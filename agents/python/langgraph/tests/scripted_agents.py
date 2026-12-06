@@ -64,6 +64,8 @@ SHADOWED_TOOL_STATE_GRAPH_FLOW_TYPE = "ShadowedToolLangGraphAgent"
 STATE_DIR_ENVIRONMENT_VARIABLE = "SCRIPTED_AGENT_STATE_DIR"
 CHECKPOINT_CLOCK_SKEW_ENVIRONMENT_VARIABLE = "SCRIPTED_AGENT_CHECKPOINT_CLOCK_SKEW_SECONDS"
 INVOCATION_LOG_NAME = "invocations.log"
+# One JSON line per model call of the user and tool messages it received.
+SCRIPTED_MODEL_INPUTS_LOG_NAME = "scripted-model-inputs.log"
 SLOW_WRITE_GATE = "slow_write"
 TOOL_POLICIES = {
     "lookup": ToolPolicy(ToolEffect.READ),
@@ -305,6 +307,7 @@ def _scripted_model(state_dir: Path, fresh_tool_call_ids: bool = False) -> Scrip
     return ScriptedChatModel(
         invocation_log_path=str(state_dir / INVOCATION_LOG_NAME),
         fresh_tool_call_ids=fresh_tool_call_ids,
+        model_input_log_path=str(state_dir / SCRIPTED_MODEL_INPUTS_LOG_NAME),
     )
 
 

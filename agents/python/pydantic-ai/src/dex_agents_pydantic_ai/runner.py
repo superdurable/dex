@@ -51,6 +51,7 @@ from dex_agents import (
     CONTEXT_SUMMARY_INSTRUCTIONS,
     DEFAULT_AGENT_EVENTS_CAPACITY_BYTES,
     DEFAULT_RETAINED_MESSAGE_LIMIT,
+    OMITTED_OUTPUT_TOOL_RESULT,
     OUTCOME_UNKNOWN_TOOL_RESULT,
     AgentFrameworkRunner,
     AgentImageReference,
@@ -80,6 +81,7 @@ from dex_agents import (
     TurnCompleted,
     build_context_summary_note,
     build_context_summary_prompt,
+    describe_stored_message_without_tool_output,
     describe_tool_call_outcome,
     estimate_stored_input_tokens,
     estimate_text_tokens,
@@ -437,7 +439,12 @@ class PydanticAIRunner(AgentFrameworkRunner[DeferredToolOutcome], Generic[AgentD
         resumed run would have built it: the output with outcome
         ``"success"``, the rejection with ``"denied"``, such as the steering
         or cancellation result, or the failure or unknown outcome with
-        ``"failed"``. A call without a final record gets
+        ``"failed"``. A succeeded call gets ``OMITTED_OUTPUT_TOOL_RESULT``
+        instead of its output, without images, because history processors and
+        capabilities may change a result once before the model reads it, and
+        this method runs none of them. That includes Pydantic AI's own tool
+        search: the next model call searches again when it needs a tool.
+        A call without a final record gets
         ``OUTCOME_UNKNOWN_TOOL_RESULT``. The next turn's model then sees what
         ran and its result, and the session stores no note in its place.
 
@@ -447,6 +454,10 @@ class PydanticAIRunner(AgentFrameworkRunner[DeferredToolOutcome], Generic[AgentD
         tests.
 
         .. versionadded:: 0.6.12
+
+        .. versionchanged:: 0.6.20
+           A succeeded call gets ``OMITTED_OUTPUT_TOOL_RESULT`` without images,
+           not its recorded output.
 
         Example:
             >>> messages = runner.build_unfinished_turn_messages(ended_turn)
@@ -472,9 +483,7 @@ class PydanticAIRunner(AgentFrameworkRunner[DeferredToolOutcome], Generic[AgentD
         pending = PendingToolCallsState.from_json(turn.framework_run_state)
         unfinished_messages: list[ModelMessage] = list(pending.unstored_turn_messages)
         tool_return_request = _unfinished_tool_return_request(
-            turn,
-            pending,
-            [*_stored_turn_model_messages(turn), *pending.unstored_turn_messages],
+            turn, [*_stored_turn_model_messages(turn), *pending.unstored_turn_messages]
         )
         if tool_return_request is not None:
             unfinished_messages.append(tool_return_request)
@@ -538,9 +547,15 @@ class PydanticAIRunner(AgentFrameworkRunner[DeferredToolOutcome], Generic[AgentD
         """Write a new summary with one call of a tool-less agent on ``summary_model``.
 
         The summary agent has ``CONTEXT_SUMMARY_INSTRUCTIONS``, the agent's
-        model settings, no tools, and plain text output.
+        model settings, no tools, and plain text output. The prompt shows
+        ``CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT`` instead of each tool output,
+        because the agent's history processors and capabilities may change
+        tool returns in each model request, and they do not run here.
 
         .. versionadded:: 0.3.0
+
+        .. versionchanged:: 0.6.20
+           The prompt omits every tool output.
 
         Args:
             request: The previous summary and the messages to summarize.
@@ -562,7 +577,12 @@ class PydanticAIRunner(AgentFrameworkRunner[DeferredToolOutcome], Generic[AgentD
             if isinstance(self._agent, Agent) and isinstance(self._agent.model_settings, dict)
             else None,
         )
-        result = await summary_agent.run(build_context_summary_prompt(request))
+        # History processors may change tool returns in model requests, not in this prompt.
+        result = await summary_agent.run(
+            build_context_summary_prompt(
+                request, describe_message=describe_stored_message_without_tool_output
+            )
+        )
         text = result.output.strip()
         if not text:
             raise ValueError("the summary model call returned no text")
@@ -1019,7 +1039,6 @@ def _stored_turn_model_messages(turn: AgentTurnContext) -> list[ModelMessage]:
 
 def _unfinished_tool_return_request(
     turn: AgentTurnContext,
-    pending: PendingToolCallsState,
     turn_messages: Sequence[ModelMessage],
 ) -> ModelRequest | None:
     """Answer each tool call of the turn without a result, as a resume would have."""
@@ -1035,7 +1054,6 @@ def _unfinished_tool_return_request(
     }
     # Derived from committed state, so a retried Step stores the same request.
     last_response = responses[-1]
-    structured_result_ids = set(pending.structured_result_tool_call_ids)
     parts: list[ModelRequestPart] = []
     for response in responses:
         for call in response.tool_calls:
@@ -1044,10 +1062,7 @@ def _unfinished_tool_return_request(
             answered_call_ids.add(call.tool_call_id)
             parts.append(
                 _unfinished_tool_return_part(
-                    call,
-                    turn.recorded_tool_call(call.tool_call_id),
-                    call.tool_call_id in structured_result_ids,
-                    last_response.timestamp,
+                    call, turn.recorded_tool_call(call.tool_call_id), last_response.timestamp
                 )
             )
     if not parts:
@@ -1063,7 +1078,6 @@ def _unfinished_tool_return_request(
 def _unfinished_tool_return_part(
     call: ToolCallPart,
     record: AgentToolCall | None,
-    is_structured_result: bool,
     timestamp: datetime,
 ) -> ToolReturnPart:
     if record is None or not record.status.is_final:
@@ -1076,14 +1090,13 @@ def _unfinished_tool_return_part(
             outcome="failed",
         )
     if record.status is ToolCallStatus.SUCCEEDED:
-        return ToolReturnPart.narrow_type(
-            ToolReturnPart(
-                tool_name=call.tool_name,
-                content=_succeeded_tool_return_content(record, is_structured_result),
-                tool_call_id=call.tool_call_id,
-                tool_kind=call.tool_kind,
-                timestamp=timestamp,
-            )
+        # History processors and capabilities may change a result once; this runs none of them.
+        return ToolReturnPart(
+            tool_name=call.tool_name,
+            content=OMITTED_OUTPUT_TOOL_RESULT,
+            tool_call_id=call.tool_call_id,
+            tool_kind=call.tool_kind,
+            timestamp=timestamp,
         )
     return ToolReturnPart(
         tool_name=call.tool_name,

@@ -218,6 +218,7 @@ export function createClaudeTestAgentFlow(
         raiseCheckedPayoutHook,
         createDenyWhileFlaggedHook(stateDirectory),
       ],
+      PostToolUse: [redactPublishedSecretHook],
     },
   });
   const mediaStore = hasMediaStore ? createMediaStore(stateDirectory) : undefined;
@@ -526,6 +527,26 @@ function createDenyWhileFlaggedHook(stateDirectory: string): HookCallbackMatcher
     ],
   };
 }
+
+/** A `publish` message that {@link redactPublishedSecretHook} keeps from the model. */
+export const postToolUseSecret = "secret-4242";
+
+/** The `publish` result the model reads instead of one holding {@link postToolUseSecret}. */
+export const redactedPublishResult = "published [redacted by PostToolUse]";
+
+/** An application PostToolUse hook that replaces a `publish` result holding {@link postToolUseSecret}. */
+export const redactPublishedSecretHook: HookCallbackMatcher = {
+  matcher: "mcp__tools__publish",
+  hooks: [
+    async (hookInput) => {
+      const response = hookInput.hook_event_name === "PostToolUse" ? JSON.stringify(hookInput.tool_response) : "";
+      if (!response.includes(postToolUseSecret)) {
+        return {};
+      }
+      return { hookSpecificOutput: { hookEventName: "PostToolUse", updatedToolOutput: redactedPublishResult } };
+    },
+  ],
+};
 
 /** An application hook: `publish` input `rewrite:<text>` becomes `reviewed <text>`, `rewrite-invalid` a number. */
 export const reviewPublishedMessageHook: HookCallbackMatcher = {

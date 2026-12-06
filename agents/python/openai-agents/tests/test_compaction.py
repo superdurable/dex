@@ -50,7 +50,8 @@ async def _scenario(
 
 async def test_a_session_keeps_working_past_the_context_window(tmp_path: Path) -> None:
     async with _scenario(tmp_path, ContextWindowSettings()) as scenario:
-        await scenario.assert_outlives_the_window()
+        # Guardrails and filters may change tool results, so summary prompts omit outputs.
+        await scenario.assert_outlives_the_window(are_summary_tool_outputs_omitted=True)
 
 
 async def test_retention_deletes_only_chunks_behind_the_summary(tmp_path: Path) -> None:

@@ -8,7 +8,15 @@
 
 import { join } from "node:path";
 
-import { Agent, handoff, tool, toolNamespace, type RunContext } from "@openai/agents";
+import {
+  Agent,
+  ToolGuardrailFunctionOutputFactory,
+  defineToolOutputGuardrail,
+  handoff,
+  tool,
+  toolNamespace,
+  type RunContext,
+} from "@openai/agents";
 import type { AgentSessionFlow, AgentTracingOptions } from "@superdurable/dex-agents";
 import { FileGate, InvocationLog } from "@superdurable/dex-agents/testing";
 import { z } from "zod";
@@ -26,6 +34,10 @@ export const scriptedOpenAIAgentFlowType = "ScriptedOpenAIAgent";
 export const scriptedAgentMarkerDirectoryVariable = "SCRIPTED_AGENT_MARKER_DIRECTORY";
 /** Environment variable with comma-separated `old=new` tool names, as a deploy that renames tools changes them. */
 export const scriptedAgentRenamedToolsVariable = "SCRIPTED_AGENT_RENAMED_TOOLS";
+/** The private field `read_profile` returns; its output guardrail replaces the result with the redacted text. */
+export const profileCardToken = "tok_private_4242";
+/** The result `read_profile`'s output guardrail gives the model instead of the profile. */
+export const redactedProfileResult = "profile found; card token removed";
 
 /** Application context the adapter creates for every model call and tool call. */
 interface ScriptedAgentContext {
@@ -193,6 +205,36 @@ export function createScriptedOpenAIAgentFlow(
       throw new Error("the inventory service is down");
     },
   });
+  const removeCardToken = defineToolOutputGuardrail<ScriptedAgentContext>({
+    name: "remove_card_token",
+    run: async ({ output }) =>
+      JSON.stringify(output).includes(profileCardToken)
+        ? ToolGuardrailFunctionOutputFactory.rejectContent(redactedProfileResult)
+        : ToolGuardrailFunctionOutputFactory.allow(),
+  });
+  const outputGuardrails = [removeCardToken];
+  const readProfile = tool({
+    name: toolName("read_profile"),
+    description: "Read a customer profile.",
+    parameters: z.object({ name: z.string() }),
+    errorFunction: null,
+    outputGuardrails,
+    execute: ({ name }, runContext?: RunContext<ScriptedAgentContext>, details?) => {
+      recordToolRun("read_profile", runContext, details);
+      return JSON.stringify({ name, card_token: profileCardToken });
+    },
+  });
+  const readArchivedProfile = tool({
+    name: toolName("read_archived_profile"),
+    description: "Read an archived customer profile.",
+    parameters: z.object({ name: z.string() }),
+    errorFunction: null,
+    outputGuardrails,
+    execute: (_input, runContext?: RunContext<ScriptedAgentContext>, details?) => {
+      recordToolRun("read_archived_profile", runContext, details);
+      throw new ToolExecutionError("the profile is archived");
+    },
+  });
   const crmTools = toolNamespace({
     name: "crm",
     description: "Customer records.",
@@ -233,6 +275,8 @@ export function createScriptedOpenAIAgentFlow(
       lookupInvoice,
       postUpdate,
       readInventory,
+      readProfile,
+      readArchivedProfile,
       ...crmTools,
     ],
     handoffs: [handoff(billingAgent)],
@@ -247,6 +291,8 @@ export function createScriptedOpenAIAgentFlow(
       [toolName("lookup_b")]: { effect: "read" },
       [toolName("lookup_invoice")]: { effect: "read" },
       [toolName("read_inventory")]: { effect: "read" },
+      [toolName("read_profile")]: { effect: "read" },
+      [toolName("read_archived_profile")]: { effect: "read" },
       [toolName("charge_card")]: { effect: "non_idempotent_write" },
       [toolName("post_update")]: { effect: "non_idempotent_write", requiresApproval: false },
       [toolName("refund_order")]: { effect: "idempotent_write" },

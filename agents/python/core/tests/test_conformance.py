@@ -135,11 +135,14 @@ def test_the_text_table_matches_the_python_core() -> None:
 
 
 def test_a_tool_call_note_combines_a_native_surrogate_pair_before_cutting() -> None:
-    def note(output: str) -> str:
-        record = generate.final_record(ToolCallStatus.SUCCEEDED, 0, output=output)
+    failure_prefix = "The tool call failed: "
+
+    def note(error: str) -> str:
+        # A succeeded output never reaches the note, so a failure's error carries the text.
+        record = generate.final_record(ToolCallStatus.FAILED, 0, error=error)
         return build_turn_failure_note([record])
 
-    prefix = "a" * (TOOL_CALL_NOTE_MAX_OUTPUT_BYTES - 3)
+    prefix = "a" * (TOOL_CALL_NOTE_MAX_OUTPUT_BYTES - 3 - len(failure_prefix))
     # Python keeps "\ud83d\ude00" as two code points; the note treats it as one 4-byte emoji.
     assert note(prefix + "\ud83d\ude00x") == note(prefix + "\U0001f600x")
     assert "\ud83d" not in note(prefix + "\ud83d\ude00x")

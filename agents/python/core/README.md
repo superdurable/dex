@@ -684,7 +684,13 @@ only between turns, never inside the running turn, and returns `None` while
 `turn.framework_run_state` is set, because a resumed call continues from that
 state. `build_context_summary_prompt(request)` writes the range as one plain
 text prompt, starting with `CONTEXT_SUMMARY_TRANSCRIPT_HEADER`, that fits
-`input_token_budget`. `CompactionPolicy.reserved_input_tokens` adds what an
+`input_token_budget`. Since 0.6.20, pass
+`describe_message=describe_stored_message_without_tool_output`: hooks,
+processors, or filters may change tool results in model calls, but the summary
+call sends one user message they never see, so the prompt shows
+`CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT` instead of each tool output and of each
+stored tool call note's lines.
+`CompactionPolicy.reserved_input_tokens` adds what an
 adapter's estimate cannot see, such as a framework's system prompt. The
 adapters of this repository use them; see each adapter's README.
 `dex_agents.testing.ContextWindowSessionScenario` runs the same session past a
@@ -1124,15 +1130,24 @@ renders it, one line per record in `deferral_order`:
 
 ```text
 [Dex] The previous turn failed after these tool calls ran:
-- <tool_name> <arguments> -> <status>: <describe_tool_call_outcome(record)>
+- <tool_name> <arguments> -> <status>: <outcome>
 Do not repeat these tool calls unless the user asks again.
 ```
+
+Every later turn sends the note to the model. A `SUCCEEDED` call shows
+`OMITTED_OUTPUT_TOOL_RESULT`, never its output, because the output may hold
+what the application keeps from the model, such as a field that an ADK
+callback removes. Every other call shows `describe_tool_call_outcome(record)`:
+the failure, the rejection, or the unknown outcome. Since 0.6.20; earlier
+versions copied the output. `build_unfinished_turn_messages` gives succeeded
+calls the same text, and `describe_stored_message_without_tool_output` shows
+stored notes in a summary prompt without their outcomes.
 
 An outcome longer than `TOOL_CALL_NOTE_MAX_OUTPUT_BYTES` (2,000 UTF-8 bytes)
 keeps its longest prefix of whole characters within that budget, followed by
 `TOOL_CALL_NOTE_TRUNCATION_MARKER`, such as
 `… [output truncated: 23456 of 25456 bytes omitted]`. The record keeps the
-full output; only the note is cut, because every later turn resends it. The
+full error; only the note is cut, because every later turn resends it. The
 steered and stopped turn notes below cut outcomes the same way.
 
 ### `execute_deferred_tool_call(call)`

@@ -68,6 +68,7 @@ from dex_agents import (
     TurnCompleted,
     build_context_summary_prompt,
     collect_turn_images,
+    describe_stored_message_without_tool_output,
     estimate_stored_input_tokens,
     select_turn_boundary_cutoff,
 )
@@ -640,8 +641,14 @@ class AdkAgentRunner:
         starts with ``SUMMARY_STATE_MARKER`` and holds the ADK session state
         that the summarized events set, and the agent that replied last. The
         runner restores both, and keeps that line out of the model input.
+        The prompt shows ``CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT`` instead of
+        each tool output, because callbacks and plugins may change function
+        responses in each model call, and they do not run here.
 
         .. versionadded:: 0.3.0
+
+        .. versionchanged:: 0.6.20
+           The prompt omits every tool output.
 
         Args:
             request: The previous summary and the events to summarize.
@@ -654,7 +661,11 @@ class AdkAgentRunner:
             Exception: Any error of the model fails the attempt.
         """
         llm = resolve_summary_llm(self._summary_model, self._root_agent)
-        prompt = build_context_summary_prompt(without_carried_state(request))
+        # Callbacks and plugins may change function responses in model calls, not in this prompt.
+        prompt = build_context_summary_prompt(
+            without_carried_state(request),
+            describe_message=describe_stored_message_without_tool_output,
+        )
         llm_request = LlmRequest(
             model=llm.model,
             contents=[types.Content(role="user", parts=[types.Part(text=prompt)])],

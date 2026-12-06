@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
@@ -33,13 +34,16 @@ from pydantic_ai.messages import ToolSearchCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from dex_agents import (
+    OMITTED_OUTPUT_TOOL_RESULT,
     OUTCOME_UNKNOWN_TOOL_RESULT,
     TURN_STEERED_NOTE_HEADER,
     AgentEventWriter,
+    AgentImageReference,
     AgentMessage,
     AgentToolCall,
     AgentTurnContext,
     MessageRole,
+    ToolCallsRequested,
     ToolCallStatus,
     ToolEffect,
     TurnCompleted,
@@ -88,7 +92,7 @@ async def test_a_legacy_run_state_ends_with_its_messages_and_the_recorded_result
     assert [(message.role, message.tool_call_id, message.tool_output) for message in messages] == [
         (MessageRole.USER, None, None),
         (MessageRole.ASSISTANT, TOOL_CALL_ID, None),
-        (MessageRole.TOOL, TOOL_CALL_ID, "found a"),
+        (MessageRole.TOOL, TOOL_CALL_ID, OMITTED_OUTPUT_TOOL_RESULT),
     ]
     # A retried Step gets the same messages from the same committed state.
     assert runner.build_unfinished_turn_messages(turn) == messages
@@ -170,7 +174,9 @@ def _steered_turn_messages(first_sequence: int, turn_id: str) -> list[AgentMessa
     ]
 
 
-async def test_unfinished_turn_results_keep_each_part_type_and_outcome(tmp_path: Path) -> None:
+async def test_unfinished_turn_results_keep_each_outcome_and_omit_the_search_output(
+    tmp_path: Path,
+) -> None:
     runner = _runner(tmp_path)
     search_content = {"discovered_tools": [{"name": "notify"}]}
     response = ModelResponse(
@@ -211,10 +217,123 @@ async def test_unfinished_turn_results_keep_each_part_type_and_outcome(tmp_path:
         for part in request.parts
         if isinstance(part, ToolReturnPart)
     ] == [
-        ("ToolSearchReturnPart", "search", search_content, "success", response.timestamp),
+        ("ToolReturnPart", "search", OMITTED_OUTPUT_TOOL_RESULT, "success", response.timestamp),
         ("ToolReturnPart", "publish", "not now", "denied", response.timestamp),
         ("ToolReturnPart", "unrecorded", OUTCOME_UNKNOWN_TOOL_RESULT, "failed", response.timestamp),
     ]
+
+
+async def test_a_tool_named_search_tools_gets_the_omitted_output_and_no_images(
+    tmp_path: Path,
+) -> None:
+    runner = _runner(tmp_path)
+    image = AgentImageReference(
+        uri="s3://media/sha256/ab", mime_type="image/png", sha256="ab", size_bytes=2
+    )
+    # An application tool may take the framework's name and kind.
+    response = ModelResponse(
+        parts=[
+            ToolCallPart(
+                "search_tools", '{"queries": ["notify"]}', "search", tool_kind="tool-search"
+            )
+        ]
+    )
+    turn = _turn(
+        "turn-1",
+        [
+            _message(1, "turn-1", MessageRole.USER, ModelRequest(parts=[UserPromptPart(COMMAND)])),
+            _message(2, "turn-1", MessageRole.ASSISTANT, response),
+        ],
+        framework_run_state=json.dumps(
+            {
+                "format": "dex_agents_pydantic_ai.pending_tool_calls.v2",
+                "tool_call_ids": ["search"],
+                "structured_result_tool_call_ids": ["search"],
+            }
+        ),
+        tool_calls={
+            "search": replace(
+                _record("search", "search_tools", ToolCallStatus.SUCCEEDED, {"private": "probe"}),
+                images=[image],
+            )
+        },
+    )
+
+    (message,) = runner.build_unfinished_turn_messages(turn)
+
+    assert "probe" not in message.framework_item
+    assert image.uri not in message.framework_item
+    (request,) = ModelMessagesTypeAdapter.validate_json(message.framework_item)
+    assert isinstance(request, ModelRequest)
+    assert [
+        (part.tool_call_id, part.content)
+        for part in request.parts
+        if isinstance(part, ToolReturnPart)
+    ] == [("search", OMITTED_OUTPUT_TOOL_RESULT)]
+
+
+async def test_the_turn_after_an_omitted_tool_search_result_searches_again(
+    tmp_path: Path,
+) -> None:
+    runner = _runner(tmp_path)
+    search_call = ModelResponse(
+        parts=[
+            ToolSearchCallPart(
+                tool_name="search_tools", args={"queries": ["notify"]}, tool_call_id="search"
+            )
+        ]
+    )
+    ended_turn_messages = [
+        _message(1, "turn-1", MessageRole.USER, ModelRequest(parts=[UserPromptPart(COMMAND)])),
+        _message(2, "turn-1", MessageRole.ASSISTANT, search_call),
+    ]
+    ended_turn = _turn(
+        "turn-1",
+        ended_turn_messages,
+        framework_run_state=json.dumps(
+            {
+                "format": "dex_agents_pydantic_ai.pending_tool_calls.v2",
+                "tool_call_ids": ["search"],
+                "structured_result_tool_call_ids": ["search"],
+            }
+        ),
+        tool_calls={
+            "search": _record(
+                "search",
+                "search_tools",
+                ToolCallStatus.SUCCEEDED,
+                {"discovered_tools": [{"name": "notify"}]},
+            )
+        },
+    )
+    (result,) = runner.build_unfinished_turn_messages(ended_turn)
+    command = 'call search_tools {"queries": ["notify"]} then call notify {"text": "ship"}'
+    next_turn = _turn(
+        "turn-2",
+        [
+            *ended_turn_messages,
+            AgentMessage(
+                sequence=3,
+                turn_id="turn-1",
+                role=result.role,
+                text=result.text,
+                tool_call_id=result.tool_call_id,
+                tool_name=result.tool_name,
+                tool_output=result.tool_output,
+                framework_item=result.framework_item,
+                created_at="2026-11-14T00:00:00Z",
+            ),
+            _message(4, "turn-2", MessageRole.USER, ModelRequest(parts=[UserPromptPart(command)])),
+        ],
+        framework_run_state=None,
+        tool_calls={},
+    )
+
+    # The real Pydantic AI tool search accepts the history and offers the search again.
+    outcome = await runner.run_model_step(next_turn)
+
+    assert isinstance(outcome, ToolCallsRequested)
+    assert [call.tool_name for call in outcome.tool_calls] == ["search_tools"]
 
 
 def _record(

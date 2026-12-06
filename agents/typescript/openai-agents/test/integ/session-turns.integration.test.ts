@@ -22,6 +22,7 @@ import {
 import {
   InMemoryMediaStore,
   messageSequenceKey,
+  omittedOutputToolResult,
   outcomeUnknownThrownErrorToolResult,
   type AgentEvent,
   type AgentMessage,
@@ -481,13 +482,14 @@ describe("OpenAI Agents SDK sessions in Step mode with an in-process Worker", ()
     assert.deepEqual(snapshot.toolCalls, []);
     const noteText =
       "[Dex] The previous turn failed after these tool calls ran:\n" +
-      `- send_email {"to":"ana@example.com"} -> succeeded: email sent for ${sessionId}/turn-1/call_1_send_email\n` +
+      `- send_email {"to":"ana@example.com"} -> succeeded: ${omittedOutputToolResult}\n` +
       "Do not repeat these tool calls unless the user asks again.";
     // The turn's items come first, so the next model sees the call with its result, then the note.
+    // Guardrails or filters may change a result, so neither copies the recorded output.
     assert.deepEqual(snapshot.messages.map(describeMessage), [
       "1 turn-1 user call send_email then fail",
       "2 turn-1 assistant function_call send_email",
-      `3 turn-1 tool function_call_result send_email email sent for ${sessionId}/turn-1/call_1_send_email`,
+      `3 turn-1 tool function_call_result send_email ${omittedOutputToolResult}`,
       `4 turn-1 user ${noteText}`,
     ]);
     assert.deepEqual(JSON.parse(snapshot.messages[3]?.frameworkItem ?? "null"), {

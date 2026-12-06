@@ -11,7 +11,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { outcomeUnknownToolResult, type AgentToolCall, type AgentTurnContext } from "@superdurable/dex-agents";
+import {
+  omittedOutputToolResult,
+  outcomeUnknownToolResult,
+  type AgentToolCall,
+  type AgentTurnContext,
+} from "@superdurable/dex-agents";
 
 import {
   readUnfinishedTurnItems,
@@ -36,6 +41,19 @@ describe("readUnfinishedTurnItems", () => {
       status: "completed",
       output: { type: "text", text: outcomeUnknownToolResult },
     });
+  });
+
+  test("omits a pending succeeded call's output and keeps an answered result as the SDK wrote it", () => {
+    const runState = serializeRunState([functionCall("call_a"), functionResult("call_a"), functionCall("call_b")]);
+    const turn = createTurn(runState, [record("call_a", "lookup"), record("call_b", "lookup")]);
+    const results = readUnfinishedTurnItems(turn, options).filter((item) => item.type === "function_call_result");
+    assert.deepEqual(
+      results.map((item) => [item.callId, item.output]),
+      [
+        ["call_a", "found"],
+        ["call_b", { type: "text", text: omittedOutputToolResult }],
+      ],
+    );
   });
 
   test("throws for a run state that is not a serialized RunState of a known schema", () => {

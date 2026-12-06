@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 from dex_agents import (
+    OMITTED_OUTPUT_TOOL_RESULT,
     TOOL_CALL_CANCELLED_BY_STEERING_RESULT,
     TOOL_CALL_CANCELLED_BY_TURN_CANCELLATION_RESULT,
     TURN_CANCELLED_NOTE_HEADER,
@@ -86,8 +87,8 @@ async def test_cancel_turn_stops_a_running_model_call(harness: ScriptedAgentHarn
     assert _model_calls(harness) == ["model:1:1", "model:1:2"]
     assert snapshot.messages[0].text == "stall model-gate"
     assert not any("stalled at" in (message.text or "") for message in snapshot.messages)
-    # The cancelled model call never stored the lookup result, so the runner stores it.
-    assert _tool_results(snapshot) == [("lookup", "found stall")]
+    # The cancelled model call never stored the result, so the runner stores it without the output.
+    assert _tool_results(snapshot) == [("lookup", OMITTED_OUTPUT_TOOL_RESULT)]
     assert _tool_call_messages(snapshot) == [
         ("turn-1", MessageRole.ASSISTANT, "stall-lookup"),
         ("turn-1", MessageRole.TOOL, "stall-lookup"),
@@ -124,7 +125,7 @@ async def test_cancel_turn_lets_a_started_tool_finish(harness: ScriptedAgentHarn
         AgentEventType.TURN_STARTED,
         AgentEventType.TURN_CANCELLED,
     ]
-    assert _tool_results(snapshot) == [("slow_write", "wrote note")]
+    assert _tool_results(snapshot) == [("slow_write", OMITTED_OUTPUT_TOOL_RESULT)]
     assert not _has_core_note(snapshot)
     assert snapshot.state is not None
     assert snapshot.state.last_turn_error is None
@@ -182,7 +183,7 @@ async def test_steering_during_a_tool_ends_the_turn_and_starts_a_new_one(
         ("turn-1", MessageRole.ASSISTANT, "call-1-0-0"),
         ("turn-1", MessageRole.TOOL, "call-1-0-0"),
     ]
-    assert _tool_results(snapshot) == [("slow_write", "wrote note")]
+    assert _tool_results(snapshot) == [("slow_write", OMITTED_OUTPUT_TOOL_RESULT)]
     assert not _has_core_note(snapshot)
     assert snapshot.messages[-1].text == f"history: {SLOW_WRITE_COMMAND}; system: {SYSTEM_PROMPT}"
     assert snapshot.state is not None

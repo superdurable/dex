@@ -60,7 +60,7 @@ func TestSecondModelCallEndsTheTurnAsFailedWithOneModelCallBilled(t *testing.T) 
 }
 
 // A turn at the agent's MaxIterations ends as failed without a model call or a retry, and stores the
-// tool result, so the stored call keeps its result.
+// tool result, so the stored call keeps a result without its output.
 func TestMaxIterationsEndsTheTurnAsFailedAndStoresTheToolResult(t *testing.T) {
 	t.Parallel()
 	stack := newAgentTestStack(t)
@@ -76,7 +76,9 @@ func TestMaxIterationsEndsTheTurnAsFailedAndStoresTheToolResult(t *testing.T) {
 	require.Equal(t, []int{1, 1}, stack.runModelAttempts("limit"), "no RunModel attempt is retried")
 	require.Equal(t, []dexagents.MessageRole{dexagents.MessageRoleUser, dexagents.MessageRoleAssistant, dexagents.MessageRoleTool},
 		messageRoles(snapshot.Messages))
-	require.Equal(t, "order 5 is shipped", *snapshot.Messages[2].ToolOutput)
+	// No Handler or middleware processed the result, so it never copies the output.
+	require.Equal(t, dexagents.OmittedOutputToolResult, *snapshot.Messages[2].ToolOutput)
+	require.NotContains(t, snapshot.Messages[2].FrameworkItem, "order 5 is shipped")
 	require.Equal(t, int64(1), snapshot.Usage.ModelCalls)
 	require.Equal(t, 1, stack.callCount("model"))
 	require.Equal(t, 1, stack.callCount("lookup_order"))

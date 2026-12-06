@@ -35,6 +35,7 @@ from opentelemetry.trace import SpanKind
 
 from dex_agents import (
     FRAMEWORK_RUN_STATE,
+    OMITTED_OUTPUT_TOOL_RESULT,
     TURN_FAILURE_NOTE_FOOTER,
     TURN_FAILURE_NOTE_HEADER,
     AgentEventType,
@@ -170,10 +171,11 @@ async def test_failed_resumed_turn_after_a_write_stores_a_note_the_next_turn_rep
     )
     failed = await harness.wait_for_turns(session_id, 1)
 
+    # A resumed invocation passes the output through application code, so the note omits it.
     note = "\n".join(
         [
             TURN_FAILURE_NOTE_HEADER,
-            '- publish {"message": "launch"} -> succeeded: published launch',
+            f'- publish {{"message": "launch"}} -> succeeded: {OMITTED_OUTPUT_TOOL_RESULT}',
             TURN_FAILURE_NOTE_FOOTER,
         ]
     )

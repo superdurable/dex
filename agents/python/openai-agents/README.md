@@ -162,12 +162,21 @@ before the body. A `reject_content` result records `failed` with the
 guardrail's message, and a tripwire records `failed` with the guardrail's
 name; in both cases the body does not run. The resumed `RunModel` does not run
 input guardrails again. Output guardrails run when the resumed `RunModel`
-receives the recorded result.
+receives the recorded result. They may replace it, so since 0.6.20 tool call
+notes and the items of an unfinished or rebuilt turn show the core's
+`OMITTED_OUTPUT_TOOL_RESULT` for every succeeded call without a result, and
+summary prompts show `CONTEXT_SUMMARY_OMITTED_TOOL_OUTPUT`, never a recorded
+output.
 
 A tool with an output type (`function_tool(output_type=...)`) records the JSON
 its type adapter dumps, and the resumed run validates it again. A failed,
 rejected, or unknown result reaches the model as the SDK's tool error output,
-which skips the output schema.
+which skips the output schema. Since 0.6.20, a tool output that fails its
+output type fails the call with "<tool> returned an output that does not
+match its declared output type", without the output or the validation
+details, which may quote it. Retries and the possibly-written state work as
+for any other exception; a `ToolExecutionError` your tool raises keeps its
+own message.
 
 When a turn fails after tool calls finished, the session stores a turn-failure
 note through `build_user_message`. The runner stores it as a user input item,
