@@ -744,7 +744,7 @@ A call that fails without a Worker error keeps its status code, such as
 **DEADLINE_EXCEEDED** or **UNAVAILABLE**. When a Worker may have run the
 handler, the error detail says that the outcome is unknown. Retry such a call
 with the same request ID, as [RPC request IDs](#rpc-request-ids) describes.
-Without that detail, no handler ran. Changed in 0.1.40: before, the server had
+When such a call fails without that detail, no handler ran. Changed in 0.1.40: before, the server had
 no caller bound on the Worker wait. An RPC could reach a Worker after its
 caller had given up, so a retry with a new request ID could run it twice.
 
