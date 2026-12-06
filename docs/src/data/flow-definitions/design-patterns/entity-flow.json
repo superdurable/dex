@@ -250,6 +250,24 @@
       "id": "edge:0004",
       "kind": "resource_read",
       "from": "resource:attribute:CustomerAccountFlow.retired",
+      "to": "rpc:adjust_credit_balance",
+      "label": "get",
+      "span": {
+        "startLine": 126,
+        "startColumn": 12,
+        "endLine": 126,
+        "endColumn": 37
+      },
+      "metadata": {
+        "function": "CustomerAccountFlow.require_open_account",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0005",
+      "kind": "resource_read",
+      "from": "resource:attribute:CustomerAccountFlow.retired",
       "to": "rpc:retire_account",
       "label": "get",
       "span": {
@@ -263,7 +281,25 @@
       }
     },
     {
-      "id": "edge:0005",
+      "id": "edge:0006",
+      "kind": "resource_read",
+      "from": "resource:attribute:CustomerAccountFlow.retired",
+      "to": "rpc:update_contact_details",
+      "label": "get",
+      "span": {
+        "startLine": 126,
+        "startColumn": 12,
+        "endLine": 126,
+        "endColumn": 37
+      },
+      "metadata": {
+        "function": "CustomerAccountFlow.require_open_account",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0007",
       "kind": "resource_lock",
       "from": "rpc:adjust_credit_balance",
       "to": "resource:attribute:CustomerAccountFlow.credit_balance",
@@ -280,7 +316,7 @@
       }
     },
     {
-      "id": "edge:0006",
+      "id": "edge:0008",
       "kind": "resource_write",
       "from": "rpc:adjust_credit_balance",
       "to": "resource:attribute:CustomerAccountFlow.credit_balance",
@@ -296,7 +332,7 @@
       }
     },
     {
-      "id": "edge:0007",
+      "id": "edge:0009",
       "kind": "resource_lock",
       "from": "rpc:retire_account",
       "to": "resource:attribute:CustomerAccountFlow.credit_balance",
@@ -313,7 +349,7 @@
       }
     },
     {
-      "id": "edge:0008",
+      "id": "edge:0010",
       "kind": "resource_write",
       "from": "rpc:retire_account",
       "to": "resource:attribute:CustomerAccountFlow.retired",
@@ -329,7 +365,7 @@
       }
     },
     {
-      "id": "edge:0009",
+      "id": "edge:0011",
       "kind": "resource_lock",
       "from": "rpc:update_contact_details",
       "to": "resource:attribute:CustomerAccountFlow.credit_balance",
@@ -346,7 +382,7 @@
       }
     },
     {
-      "id": "edge:0010",
+      "id": "edge:0012",
       "kind": "resource_write",
       "from": "rpc:update_contact_details",
       "to": "resource:attribute:CustomerAccountFlow.display_name",
@@ -362,7 +398,7 @@
       }
     },
     {
-      "id": "edge:0011",
+      "id": "edge:0013",
       "kind": "resource_write",
       "from": "rpc:update_contact_details",
       "to": "resource:attribute:CustomerAccountFlow.email",

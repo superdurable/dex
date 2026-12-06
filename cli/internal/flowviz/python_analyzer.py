@@ -29,7 +29,26 @@ class ResourceFactoryArgumentSubstitution(ast.NodeTransformer):
         return self.arguments.get(node.id, node)
 
 
-class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, ExternalCallAnalyzer):
+class PythonResourceAccess:
+    # One resource method call, or a Stream writer's write reference, reached directly or through a helper.
+    def __init__(self, node, method_name, resource_id, helper_name, is_writer_reference):
+        self.node = node
+        self.method_name = method_name
+        self.resource_id = resource_id
+        self.helper_name = helper_name
+        self.is_writer_reference = is_writer_reference
+
+
+class PythonResourceScope:
+    # The handler or helper whose receivers are being resolved, and its bound resources.
+    def __init__(self, owner_id, function, parameter_resources, local_resources):
+        self.owner_id = owner_id
+        self.function = function
+        self.parameter_resources = parameter_resources
+        self.local_resources = local_resources
+
+
+class Analyzer(ConnectorAnalyzer,StepBindingAnalyzer, V2MetadataAnalyzer, ExternalCallAnalyzer):
     def __init__(self, path, source, flow_type):
         self.path = path
         self.source = source
@@ -2245,24 +2264,22 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
             self.add_edge("failure_transition", owner_id, target_id, label="Execute failure", span=self.span(call), metadata=metadata)
 
     def analyze_resources(self, owner_id, method, phase):
+        accesses = []
+        self.collect_resource_accesses(owner_id, method, None, None, [method], accesses)
         seen = set()
-        local_resources = self.local_resource_aliases(owner_id, method)
-        for call in [node for node in ast.walk(method) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)]:
-            resource_id = None
-            if isinstance(call.func.value, ast.Name):
-                resource_id = local_resources.get(call.func.value.id)
-            resource_id = resource_id or self.resource_for(call.func.value, owner_id)
-            if not resource_id:
-                continue
-            edge_kind = self.resource_edge_kind(call.func.attr, phase)
+        # Direct accesses come first, so an edge found both ways keeps its direct span.
+        for access in sorted(accesses, key=lambda access: access.helper_name is not None):
+            edge_kind = "resource_write" if access.is_writer_reference else self.resource_edge_kind(access.method_name, phase)
             if not edge_kind or edge_kind == "wait_condition":
                 continue
-            key = (edge_kind, resource_id, call.func.attr)
+            key = (edge_kind, access.resource_id, access.method_name)
             if key in seen:
                 continue
             seen.add(key)
             metadata = {"phase": phase}
-            if resource_id.startswith("resource:stream:") and call.func.attr == "write":
+            if access.helper_name is not None:
+                metadata.update({"via": "helper", "function": access.helper_name})
+            if access.resource_id.startswith("resource:stream:") and access.method_name == "write":
                 metadata.update({
                     "bestEffort": True,
                     "repeatable": True,
@@ -2272,39 +2289,69 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
                     self.error(
                         "step_progress_outside_step",
                         "Stream.write is only available in wait_for and execute",
-                        self.span(call),
+                        self.span(access.node),
                     )
-            source = resource_id if edge_kind == "resource_read" else owner_id
-            target = owner_id if edge_kind == "resource_read" else resource_id
-            self.add_edge(edge_kind, source, target, label=call.func.attr, span=self.span(call), metadata=metadata)
-        for reference in [node for node in ast.walk(method) if isinstance(node, ast.Attribute)]:
+            source = access.resource_id if edge_kind == "resource_read" else owner_id
+            target = owner_id if edge_kind == "resource_read" else access.resource_id
+            self.add_edge(edge_kind, source, target, label=access.method_name, span=self.span(access.node), metadata=metadata)
+
+    # parameter_resources is None for a handler; a helper maps each parameter to its argument's resource.
+    def collect_resource_accesses(self, owner_id, function, helper_name, parameter_resources, call_chain, accesses):
+        scope = PythonResourceScope(owner_id, function, parameter_resources, self.local_resource_aliases(owner_id, function))
+        for call in [node for node in ast.walk(function) if isinstance(node, ast.Call)]:
+            if isinstance(call.func, ast.Attribute):
+                resource_id = self.accessed_resource(call.func.value, scope)
+                if resource_id:
+                    accesses.append(PythonResourceAccess(call, call.func.attr, resource_id, helper_name, False))
+                    continue
+            helper = self.resource_helper(call)
+            if helper is None or helper[0] in call_chain or len(call_chain) > PYTHON_MAXIMUM_HELPER_DEPTH:
+                continue
+            helper_function, name, binds_self = helper
+            bound_resources = self.helper_parameter_resources(helper_function, call, binds_self, scope)
+            self.collect_resource_accesses(owner_id, helper_function, name, bound_resources, [*call_chain, helper_function], accesses)
+        for reference in [node for node in ast.walk(function) if isinstance(node, ast.Attribute)]:
             if reference.attr != "write" or not isinstance(reference.value, ast.Name):
                 continue
-            resource_id = local_resources.get(reference.value.id)
-            key = ("resource_write", resource_id, reference.attr)
-            if not resource_id or not resource_id.startswith("resource:stream:") or key in seen:
-                continue
-            seen.add(key)
-            metadata = {
-                "phase": phase,
-                "bestEffort": True,
-                "repeatable": True,
-                "role": "progress",
-            }
-            if phase in {"rpc", "timeout"}:
-                self.error(
-                    "step_progress_outside_step",
-                    "Stream.write is only available in wait_for and execute",
-                    self.span(reference),
-                )
-            self.add_edge(
-                "resource_write",
-                owner_id,
-                resource_id,
-                label=reference.attr,
-                span=self.span(reference),
-                metadata=metadata,
-            )
+            resource_id = scope.local_resources.get(reference.value.id)
+            if resource_id and resource_id.startswith("resource:stream:"):
+                accesses.append(PythonResourceAccess(reference, reference.attr, resource_id, helper_name, True))
+
+    # A helper parameter resolves only to its bound argument, never to a module resource of the same name.
+    def accessed_resource(self, receiver, scope):
+        if isinstance(receiver, ast.Name):
+            if receiver.id in scope.local_resources:
+                return scope.local_resources[receiver.id]
+            if scope.parameter_resources is not None and self.binding_scope(receiver) is scope.function:
+                bindings = self.scope_bindings.get(scope.function, {}).get(receiver.id, [])
+                if any(isinstance(binding, ast.arg) for binding in bindings):
+                    return scope.parameter_resources.get(receiver.id) if len(bindings) == 1 else None
+        return self.resource_for(receiver, scope.owner_id)
+
+    # Returns (function, name, binds_self) for a call of an undecorated module function or self method, else None.
+    def resource_helper(self, call):
+        if isinstance(call.func, ast.Name) and self.binding_scope(call.func) is self.tree:
+            function = self.static_binding(self.tree, call.func.id)
+            if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) and not function.decorator_list:
+                return function, function.name, False
+        elif isinstance(call.func, ast.Attribute):
+            declaration = self.self_reference_class(call.func.value)
+            function = self.method(declaration, call.func.attr) if declaration is not None else None
+            if function is not None and not function.decorator_list:
+                return function, f"{declaration.name}.{function.name}", True
+        return None
+
+    # Maps each helper parameter to the resource its argument or default names; unpacked arguments bind nothing.
+    def helper_parameter_resources(self, helper, call, binds_self, caller_scope):
+        if any(isinstance(argument, ast.Starred) for argument in call.args) or any(keyword.arg is None for keyword in call.keywords):
+            return {}
+        parameters = [*helper.args.posonlyargs, *helper.args.args]
+        arguments = dict(zip([parameter.arg for parameter in parameters[len(parameters) - len(helper.args.defaults):]], helper.args.defaults))
+        arguments.update((parameter.arg, default) for parameter, default in zip(helper.args.kwonlyargs, helper.args.kw_defaults) if default is not None)
+        positional = parameters[1:] if binds_self else parameters
+        arguments.update((parameter.arg, argument) for parameter, argument in zip(positional, call.args))
+        arguments.update((keyword.arg, keyword.value) for keyword in call.keywords)
+        return {name: self.accessed_resource(expression, caller_scope) for name, expression in arguments.items()}
 
     def local_resource_aliases(self, owner_id, method):
         aliases = {}

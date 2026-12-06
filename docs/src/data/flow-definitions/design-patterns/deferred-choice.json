@@ -507,6 +507,42 @@
     {
       "id": "edge:0007",
       "kind": "resource_read",
+      "from": "resource:attribute:OFFER_RESPONSE_WINDOW",
+      "to": "rpc:accept_customer_offer",
+      "label": "get",
+      "span": {
+        "startLine": 65,
+        "startColumn": 12,
+        "endLine": 65,
+        "endColumn": 46
+      },
+      "metadata": {
+        "function": "read_response_window",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0008",
+      "kind": "resource_read",
+      "from": "resource:attribute:OFFER_RESPONSE_WINDOW",
+      "to": "rpc:reject_customer_offer",
+      "label": "get",
+      "span": {
+        "startLine": 65,
+        "startColumn": 12,
+        "endLine": 65,
+        "endColumn": 46
+      },
+      "metadata": {
+        "function": "read_response_window",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0009",
+      "kind": "resource_read",
       "from": "resource:channel:OFFER_ACCEPTED",
       "to": "step:AwaitOfferResponse",
       "label": "results",
@@ -521,7 +557,7 @@
       }
     },
     {
-      "id": "edge:0008",
+      "id": "edge:0010",
       "kind": "resource_read",
       "from": "resource:channel:OFFER_ACCEPTED",
       "to": "step:AwaitOfferResponse",
@@ -537,7 +573,7 @@
       }
     },
     {
-      "id": "edge:0009",
+      "id": "edge:0011",
       "kind": "resource_read",
       "from": "resource:channel:OFFER_ACCEPTED",
       "to": "step:RouteResponseBeforeExpiry",
@@ -553,7 +589,7 @@
       }
     },
     {
-      "id": "edge:0010",
+      "id": "edge:0012",
       "kind": "wait_condition",
       "from": "resource:channel:OFFER_ACCEPTED",
       "to": "wait:AwaitOfferResponse:96:16:0",
@@ -566,7 +602,7 @@
       }
     },
     {
-      "id": "edge:0011",
+      "id": "edge:0013",
       "kind": "wait_condition",
       "from": "resource:channel:OFFER_ACCEPTED",
       "to": "wait:RouteResponseBeforeExpiry:119:16:0",
@@ -579,7 +615,7 @@
       }
     },
     {
-      "id": "edge:0012",
+      "id": "edge:0014",
       "kind": "resource_read",
       "from": "resource:channel:OFFER_REJECTED",
       "to": "step:AwaitOfferResponse",
@@ -595,7 +631,7 @@
       }
     },
     {
-      "id": "edge:0013",
+      "id": "edge:0015",
       "kind": "wait_condition",
       "from": "resource:channel:OFFER_REJECTED",
       "to": "wait:AwaitOfferResponse:96:16:0",
@@ -608,7 +644,7 @@
       }
     },
     {
-      "id": "edge:0014",
+      "id": "edge:0016",
       "kind": "wait_condition",
       "from": "resource:channel:OFFER_REJECTED",
       "to": "wait:RouteResponseBeforeExpiry:119:16:0",
@@ -621,7 +657,7 @@
       }
     },
     {
-      "id": "edge:0015",
+      "id": "edge:0017",
       "kind": "resource_lock",
       "from": "rpc:accept_customer_offer",
       "to": "resource:attribute:OFFER_RESPONSE_WINDOW",
@@ -638,7 +674,43 @@
       }
     },
     {
-      "id": "edge:0016",
+      "id": "edge:0018",
+      "kind": "resource_write",
+      "from": "rpc:accept_customer_offer",
+      "to": "resource:attribute:OFFER_RESPONSE_WINDOW",
+      "label": "set",
+      "span": {
+        "startLine": 79,
+        "startColumn": 5,
+        "endLine": 79,
+        "endColumn": 63
+      },
+      "metadata": {
+        "function": "publish_while_window_open",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0019",
+      "kind": "resource_publish",
+      "from": "rpc:accept_customer_offer",
+      "to": "resource:channel:OFFER_ACCEPTED",
+      "label": "publish",
+      "span": {
+        "startLine": 77,
+        "startColumn": 5,
+        "endLine": 77,
+        "endColumn": 36
+      },
+      "metadata": {
+        "function": "publish_while_window_open",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0020",
       "kind": "resource_lock",
       "from": "rpc:reject_customer_offer",
       "to": "resource:attribute:OFFER_RESPONSE_WINDOW",
@@ -655,7 +727,43 @@
       }
     },
     {
-      "id": "edge:0017",
+      "id": "edge:0021",
+      "kind": "resource_write",
+      "from": "rpc:reject_customer_offer",
+      "to": "resource:attribute:OFFER_RESPONSE_WINDOW",
+      "label": "set",
+      "span": {
+        "startLine": 79,
+        "startColumn": 5,
+        "endLine": 79,
+        "endColumn": 63
+      },
+      "metadata": {
+        "function": "publish_while_window_open",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0022",
+      "kind": "resource_publish",
+      "from": "rpc:reject_customer_offer",
+      "to": "resource:channel:OFFER_REJECTED",
+      "label": "publish",
+      "span": {
+        "startLine": 77,
+        "startColumn": 5,
+        "endLine": 77,
+        "endColumn": 36
+      },
+      "metadata": {
+        "function": "publish_while_window_open",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0023",
       "kind": "resource_lock",
       "from": "step:AwaitOfferResponse",
       "to": "resource:attribute:OFFER_RESPONSE_WINDOW",
@@ -671,7 +779,7 @@
       }
     },
     {
-      "id": "edge:0018",
+      "id": "edge:0024",
       "kind": "resource_write",
       "from": "step:AwaitOfferResponse",
       "to": "resource:attribute:OFFER_RESPONSE_WINDOW",

@@ -403,6 +403,60 @@
     {
       "id": "edge:0005",
       "kind": "resource_read",
+      "from": "resource:attribute:JobPostingFlow.job_description",
+      "to": "rpc:get",
+      "label": "get",
+      "span": {
+        "startLine": 176,
+        "startColumn": 13,
+        "endLine": 176,
+        "endColumn": 46
+      },
+      "metadata": {
+        "function": "JobPostingFlow.read_job_info",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0006",
+      "kind": "resource_read",
+      "from": "resource:attribute:JobPostingFlow.notes",
+      "to": "rpc:get",
+      "label": "get",
+      "span": {
+        "startLine": 177,
+        "startColumn": 13,
+        "endLine": 177,
+        "endColumn": 36
+      },
+      "metadata": {
+        "function": "JobPostingFlow.read_job_info",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0007",
+      "kind": "resource_read",
+      "from": "resource:attribute:JobPostingFlow.title",
+      "to": "rpc:get",
+      "label": "get",
+      "span": {
+        "startLine": 175,
+        "startColumn": 13,
+        "endLine": 175,
+        "endColumn": 36
+      },
+      "metadata": {
+        "function": "JobPostingFlow.read_job_info",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0008",
+      "kind": "resource_read",
       "from": "resource:attribute:UPDATE_VERSION",
       "to": "rpc:update",
       "label": "get",
@@ -417,7 +471,7 @@
       }
     },
     {
-      "id": "edge:0006",
+      "id": "edge:0009",
       "kind": "resource_read",
       "from": "resource:channel:INDEED_POSTING_UPDATES",
       "to": "step:UpdateIndeedPosting",
@@ -433,7 +487,7 @@
       }
     },
     {
-      "id": "edge:0007",
+      "id": "edge:0010",
       "kind": "wait_condition",
       "from": "resource:channel:INDEED_POSTING_UPDATES",
       "to": "wait:UpdateIndeedPosting:96:16:0",
@@ -446,7 +500,7 @@
       }
     },
     {
-      "id": "edge:0008",
+      "id": "edge:0011",
       "kind": "resource_read",
       "from": "resource:channel:LINKEDIN_POSTING_UPDATES",
       "to": "step:UpdateLinkedInPosting",
@@ -462,7 +516,7 @@
       }
     },
     {
-      "id": "edge:0009",
+      "id": "edge:0012",
       "kind": "wait_condition",
       "from": "resource:channel:LINKEDIN_POSTING_UPDATES",
       "to": "wait:UpdateLinkedInPosting:75:16:0",
@@ -475,7 +529,7 @@
       }
     },
     {
-      "id": "edge:0010",
+      "id": "edge:0013",
       "kind": "resource_write",
       "from": "rpc:update",
       "to": "resource:attribute:JobPostingFlow.job_description",
@@ -491,7 +545,7 @@
       }
     },
     {
-      "id": "edge:0011",
+      "id": "edge:0014",
       "kind": "resource_write",
       "from": "rpc:update",
       "to": "resource:attribute:JobPostingFlow.last_update_time_millis",
@@ -507,7 +561,7 @@
       }
     },
     {
-      "id": "edge:0012",
+      "id": "edge:0015",
       "kind": "resource_write",
       "from": "rpc:update",
       "to": "resource:attribute:JobPostingFlow.notes",
@@ -523,7 +577,7 @@
       }
     },
     {
-      "id": "edge:0013",
+      "id": "edge:0016",
       "kind": "resource_write",
       "from": "rpc:update",
       "to": "resource:attribute:JobPostingFlow.title",
@@ -539,7 +593,7 @@
       }
     },
     {
-      "id": "edge:0014",
+      "id": "edge:0017",
       "kind": "resource_lock",
       "from": "rpc:update",
       "to": "resource:attribute:UPDATE_POSTING_LOCK",
@@ -556,7 +610,7 @@
       }
     },
     {
-      "id": "edge:0015",
+      "id": "edge:0018",
       "kind": "resource_write",
       "from": "rpc:update",
       "to": "resource:attribute:UPDATE_VERSION",
@@ -572,7 +626,7 @@
       }
     },
     {
-      "id": "edge:0016",
+      "id": "edge:0019",
       "kind": "resource_publish",
       "from": "rpc:update",
       "to": "resource:channel:INDEED_POSTING_UPDATES",
@@ -588,7 +642,7 @@
       }
     },
     {
-      "id": "edge:0017",
+      "id": "edge:0020",
       "kind": "resource_publish",
       "from": "rpc:update",
       "to": "resource:channel:LINKEDIN_POSTING_UPDATES",

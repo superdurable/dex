@@ -619,6 +619,24 @@
       "id": "edge:0008",
       "kind": "resource_read",
       "from": "resource:attribute:EngagementFlow.employer_id",
+      "to": "rpc:describe",
+      "label": "get",
+      "span": {
+        "startLine": 239,
+        "startColumn": 13,
+        "endLine": 239,
+        "endColumn": 42
+      },
+      "metadata": {
+        "function": "EngagementFlow.describe_engagement",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0009",
+      "kind": "resource_read",
+      "from": "resource:attribute:EngagementFlow.employer_id",
       "to": "step:NotifyExternalSystem",
       "label": "get",
       "span": {
@@ -632,7 +650,7 @@
       }
     },
     {
-      "id": "edge:0009",
+      "id": "edge:0010",
       "kind": "resource_read",
       "from": "resource:attribute:EngagementFlow.engagement_status",
       "to": "rpc:accept",
@@ -648,7 +666,7 @@
       }
     },
     {
-      "id": "edge:0010",
+      "id": "edge:0011",
       "kind": "resource_read",
       "from": "resource:attribute:EngagementFlow.engagement_status",
       "to": "rpc:decline",
@@ -664,7 +682,25 @@
       }
     },
     {
-      "id": "edge:0011",
+      "id": "edge:0012",
+      "kind": "resource_read",
+      "from": "resource:attribute:EngagementFlow.engagement_status",
+      "to": "rpc:describe",
+      "label": "get",
+      "span": {
+        "startLine": 242,
+        "startColumn": 13,
+        "endLine": 242,
+        "endColumn": 48
+      },
+      "metadata": {
+        "function": "EngagementFlow.describe_engagement",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0013",
       "kind": "resource_read",
       "from": "resource:attribute:EngagementFlow.engagement_status",
       "to": "step:RecordReminderOptOut",
@@ -680,7 +716,7 @@
       }
     },
     {
-      "id": "edge:0012",
+      "id": "edge:0014",
       "kind": "resource_read",
       "from": "resource:attribute:EngagementFlow.engagement_status",
       "to": "step:Reminder",
@@ -696,7 +732,25 @@
       }
     },
     {
-      "id": "edge:0013",
+      "id": "edge:0015",
+      "kind": "resource_read",
+      "from": "resource:attribute:EngagementFlow.job_seeker_id",
+      "to": "rpc:describe",
+      "label": "get",
+      "span": {
+        "startLine": 240,
+        "startColumn": 13,
+        "endLine": 240,
+        "endColumn": 44
+      },
+      "metadata": {
+        "function": "EngagementFlow.describe_engagement",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0016",
       "kind": "resource_read",
       "from": "resource:attribute:EngagementFlow.job_seeker_id",
       "to": "step:NotifyExternalSystem",
@@ -712,7 +766,7 @@
       }
     },
     {
-      "id": "edge:0014",
+      "id": "edge:0017",
       "kind": "resource_read",
       "from": "resource:attribute:EngagementFlow.job_seeker_id",
       "to": "step:Reminder",
@@ -728,7 +782,61 @@
       }
     },
     {
-      "id": "edge:0015",
+      "id": "edge:0018",
+      "kind": "resource_read",
+      "from": "resource:attribute:EngagementFlow.notes",
+      "to": "rpc:accept",
+      "label": "get",
+      "span": {
+        "startLine": 248,
+        "startColumn": 25,
+        "endLine": 248,
+        "endColumn": 48
+      },
+      "metadata": {
+        "function": "EngagementFlow.update_status",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0019",
+      "kind": "resource_read",
+      "from": "resource:attribute:EngagementFlow.notes",
+      "to": "rpc:decline",
+      "label": "get",
+      "span": {
+        "startLine": 248,
+        "startColumn": 25,
+        "endLine": 248,
+        "endColumn": 48
+      },
+      "metadata": {
+        "function": "EngagementFlow.update_status",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0020",
+      "kind": "resource_read",
+      "from": "resource:attribute:EngagementFlow.notes",
+      "to": "rpc:describe",
+      "label": "get",
+      "span": {
+        "startLine": 241,
+        "startColumn": 13,
+        "endLine": 241,
+        "endColumn": 36
+      },
+      "metadata": {
+        "function": "EngagementFlow.describe_engagement",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0021",
       "kind": "wait_condition",
       "from": "resource:channel:EngagementFlow.complete_process",
       "to": "wait:ProcessTimeout:118:16:0",
@@ -741,7 +849,7 @@
       }
     },
     {
-      "id": "edge:0016",
+      "id": "edge:0022",
       "kind": "resource_read",
       "from": "resource:channel:EngagementFlow.opt_out_reminder",
       "to": "step:Reminder",
@@ -757,7 +865,7 @@
       }
     },
     {
-      "id": "edge:0017",
+      "id": "edge:0023",
       "kind": "wait_condition",
       "from": "resource:channel:EngagementFlow.opt_out_reminder",
       "to": "wait:Reminder:75:16:0",
@@ -770,7 +878,7 @@
       }
     },
     {
-      "id": "edge:0018",
+      "id": "edge:0024",
       "kind": "resource_lock",
       "from": "rpc:accept",
       "to": "resource:attribute:EngagementFlow.engagement_status",
@@ -787,7 +895,61 @@
       }
     },
     {
-      "id": "edge:0019",
+      "id": "edge:0025",
+      "kind": "resource_write",
+      "from": "rpc:accept",
+      "to": "resource:attribute:EngagementFlow.engagement_status",
+      "label": "set",
+      "span": {
+        "startLine": 246,
+        "startColumn": 9,
+        "endLine": 246,
+        "endColumn": 52
+      },
+      "metadata": {
+        "function": "EngagementFlow.update_status",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0026",
+      "kind": "resource_write",
+      "from": "rpc:accept",
+      "to": "resource:attribute:EngagementFlow.last_update_timestamp",
+      "label": "set",
+      "span": {
+        "startLine": 247,
+        "startColumn": 9,
+        "endLine": 247,
+        "endColumn": 71
+      },
+      "metadata": {
+        "function": "EngagementFlow.update_status",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0027",
+      "kind": "resource_write",
+      "from": "rpc:accept",
+      "to": "resource:attribute:EngagementFlow.notes",
+      "label": "set",
+      "span": {
+        "startLine": 251,
+        "startColumn": 9,
+        "endLine": 251,
+        "endColumn": 47
+      },
+      "metadata": {
+        "function": "EngagementFlow.update_status",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0028",
       "kind": "resource_publish",
       "from": "rpc:accept",
       "to": "resource:channel:EngagementFlow.complete_process",
@@ -803,7 +965,7 @@
       }
     },
     {
-      "id": "edge:0020",
+      "id": "edge:0029",
       "kind": "resource_lock",
       "from": "rpc:decline",
       "to": "resource:attribute:EngagementFlow.engagement_status",
@@ -820,7 +982,61 @@
       }
     },
     {
-      "id": "edge:0021",
+      "id": "edge:0030",
+      "kind": "resource_write",
+      "from": "rpc:decline",
+      "to": "resource:attribute:EngagementFlow.engagement_status",
+      "label": "set",
+      "span": {
+        "startLine": 246,
+        "startColumn": 9,
+        "endLine": 246,
+        "endColumn": 52
+      },
+      "metadata": {
+        "function": "EngagementFlow.update_status",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0031",
+      "kind": "resource_write",
+      "from": "rpc:decline",
+      "to": "resource:attribute:EngagementFlow.last_update_timestamp",
+      "label": "set",
+      "span": {
+        "startLine": 247,
+        "startColumn": 9,
+        "endLine": 247,
+        "endColumn": 71
+      },
+      "metadata": {
+        "function": "EngagementFlow.update_status",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0032",
+      "kind": "resource_write",
+      "from": "rpc:decline",
+      "to": "resource:attribute:EngagementFlow.notes",
+      "label": "set",
+      "span": {
+        "startLine": 251,
+        "startColumn": 9,
+        "endLine": 251,
+        "endColumn": 47
+      },
+      "metadata": {
+        "function": "EngagementFlow.update_status",
+        "phase": "rpc",
+        "via": "helper"
+      }
+    },
+    {
+      "id": "edge:0033",
       "kind": "resource_publish",
       "from": "rpc:opt_out",
       "to": "resource:channel:EngagementFlow.opt_out_reminder",
@@ -836,7 +1052,7 @@
       }
     },
     {
-      "id": "edge:0022",
+      "id": "edge:0034",
       "kind": "resource_write",
       "from": "step:Initialize",
       "to": "resource:attribute:EngagementFlow.employer_id",
@@ -852,7 +1068,7 @@
       }
     },
     {
-      "id": "edge:0023",
+      "id": "edge:0035",
       "kind": "resource_write",
       "from": "step:Initialize",
       "to": "resource:attribute:EngagementFlow.engagement_status",
@@ -868,7 +1084,7 @@
       }
     },
     {
-      "id": "edge:0024",
+      "id": "edge:0036",
       "kind": "resource_write",
       "from": "step:Initialize",
       "to": "resource:attribute:EngagementFlow.job_seeker_id",
@@ -884,7 +1100,7 @@
       }
     },
     {
-      "id": "edge:0025",
+      "id": "edge:0037",
       "kind": "resource_write",
       "from": "step:Initialize",
       "to": "resource:attribute:EngagementFlow.last_update_timestamp",
@@ -900,7 +1116,7 @@
       }
     },
     {
-      "id": "edge:0026",
+      "id": "edge:0038",
       "kind": "resource_write",
       "from": "step:Initialize",
       "to": "resource:attribute:EngagementFlow.notes",
@@ -916,7 +1132,7 @@
       }
     },
     {
-      "id": "edge:0027",
+      "id": "edge:0039",
       "kind": "resource_lock",
       "from": "step:RecordReminderOptOut",
       "to": "resource:attribute:EngagementFlow.engagement_status",
