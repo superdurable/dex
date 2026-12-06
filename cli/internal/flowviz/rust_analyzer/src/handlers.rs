@@ -450,30 +450,22 @@ impl<'source> RustFlowSource<'source> {
                     .map(|root| (outcome, root))
             })
             .collect();
-        if decisions.is_empty() && handler.phase != "rpc" && !returns_only_error(&outcomes) {
-            let location = handler.block.span();
-            let unknown = located_id(&format!("unknown:{}", handler.id), location);
-            graph.node(
-                unknown.clone(),
-                "unknown",
-                "Dynamic Dex decision",
-                location,
-                json!({}),
-            );
-            graph.edge(
-                "transition",
-                handler.id,
-                &unknown,
-                "dynamic",
-                location,
-                json!({}),
-            );
-            graph.diagnostic(
-                "error",
-                "hidden_dex_decision",
-                "Handler hides its Dex decision in a helper".to_owned(),
-                Some(location),
-            );
+        if handler.phase != "rpc" {
+            let hidden: Vec<_> = outcomes
+                .iter()
+                .filter(|outcome| {
+                    !is_error_or_diverging(outcome.expression)
+                        && self.decision_root(outcome.expression, handler).is_none()
+                })
+                .collect();
+            for outcome in &hidden {
+                add_hidden_decision(handler, Some(outcome.expression), graph);
+            }
+            if decisions.is_empty() && hidden.is_empty() && !returns_only_error(&outcomes) {
+                add_hidden_decision(handler, None, graph);
+            }
+        }
+        if decisions.is_empty() {
             return;
         }
         if decisions.len() > 1 && handler.phase != "rpc" {
@@ -939,6 +931,57 @@ impl<'source> RustFlowSource<'source> {
                 condition: condition.to_owned(),
             }),
         }
+    }
+}
+
+/// Reports one returned expression, or the whole handler when `returned` is `None`.
+fn add_hidden_decision(
+    handler: &HandlerExpressions<'_>,
+    returned: Option<&Expr>,
+    graph: &mut RustFlowGraph,
+) {
+    let location = returned.map_or_else(|| handler.block.span(), Spanned::span);
+    let unknown = located_id(&format!("unknown:{}", handler.id), location);
+    graph.node(
+        unknown.clone(),
+        "unknown",
+        "Dynamic Dex decision",
+        location,
+        json!({}),
+    );
+    graph.edge(
+        "transition",
+        handler.id,
+        &unknown,
+        "dynamic",
+        location,
+        json!({}),
+    );
+    let message = if handler.phase == "timeout" {
+        let mut message = "handle_timeout must directly return a Dex decision such as StepDecision::go_to or StepDecision::force_fail".to_owned();
+        if let Some(returned) = returned {
+            message.push_str(&format!(" ({})", source_text(returned)));
+        }
+        message
+    } else {
+        "execute must directly return a Dex decision such as StepDecision::go_to or StepDecision::graceful_complete".to_owned()
+    };
+    graph.diagnostic("error", "hidden_dex_decision", message, Some(location));
+}
+
+/// An `Err` result, a panicking macro, or a `loop` tail ends the handler without a decision.
+/// A `loop` tail reports its decisions through the `return` expressions inside it.
+fn is_error_or_diverging(expression: &Expr) -> bool {
+    match expression {
+        Expr::Call(call) => expression_path(&call.func).as_deref() == Some("Err"),
+        Expr::Loop(_) => true,
+        Expr::Macro(invocation) => invocation.mac.path.segments.last().is_some_and(|segment| {
+            matches!(
+                segment.ident.to_string().as_str(),
+                "panic" | "unreachable" | "todo" | "unimplemented" | "bail"
+            )
+        }),
+        _ => false,
     }
 }
 

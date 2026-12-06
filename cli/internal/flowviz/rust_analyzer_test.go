@@ -125,6 +125,56 @@ func TestRustAnalyzerDoesNotFollowCrossFileBranchBuilder(t *testing.T) {
 	require.Equal(t, []string{"dynamic_step_target"}, diagnosticCodes(graph))
 }
 
+func TestRustAnalyzerEveryHiddenDecisionIsBlocking(t *testing.T) {
+	requireRustAnalyzerCargo(t)
+	source := filepath.Join("testdata", "rust", "shapes", "hidden_handlers.rs")
+	contents, err := os.ReadFile(source)
+	require.NoError(t, err)
+	const recognized = "StepDecision::force_complete(())"
+	cases := map[string]struct {
+		execute       string
+		hiddenCount   int
+		hasRecognized bool
+	}{
+		"helper in one branch":  {"if ready {\n            return Ok(" + recognized + ");\n        }\n        Ok(complete())", 1, true},
+		"helper result":         {"if ready {\n            return Ok(" + recognized + ");\n        }\n        complete_result()", 1, true},
+		"variable":              {"let decision = complete();\n        if ready {\n            return Ok(" + recognized + ");\n        }\n        Ok(decision)", 1, true},
+		"if expression arm":     {"Ok(if ready { " + recognized + " } else { complete() })", 1, true},
+		"match expression arm":  {"match ready {\n            true => Ok(" + recognized + "),\n            false => Ok(complete()),\n        }", 1, true},
+		"error return":          {"if !ready {\n            return Err(HandlerError::new(\"not ready\"));\n        }\n        Ok(" + recognized + ")", 0, true},
+		"every return hidden":   {"if ready {\n            return Ok(complete());\n        }\n        complete_result()", 2, false},
+		"recognized local kept": {"let decision = " + recognized + ";\n        Ok(decision)", 0, true},
+		"loop tail":             {"loop {\n            if ready {\n                return Ok(" + recognized + ");\n            }\n        }", 0, true},
+	}
+	for name, testCase := range cases {
+		t.Run(name, func(t *testing.T) {
+			modified := strings.Replace(string(contents),
+				"fn execute(&self, _context: &mut Context, _input: ()) -> HandlerResult<StepDecision> {\n        Ok(complete())",
+				"fn execute(&self, _context: &mut Context, ready: bool) -> HandlerResult<StepDecision> {\n        "+testCase.execute, 1)
+			require.NotEqual(t, string(contents), modified)
+			modified += "\nfn complete_result() -> HandlerResult<StepDecision> {\n    Ok(StepDecision::graceful_complete(()))\n}\n"
+			graph, err := analyzeRust(t.Context(), source, []byte(modified), "", "")
+			require.NoError(t, err)
+			hiddenCount := 0
+			for _, diagnostic := range graph.Diagnostics {
+				if diagnostic.Code == "hidden_dex_decision" {
+					require.Equal(t, "error", diagnostic.Severity)
+					require.Equal(t, "execute must directly return a Dex decision such as StepDecision::go_to or StepDecision::graceful_complete", diagnostic.Message)
+					hiddenCount++
+				}
+			}
+			require.Equal(t, testCase.hiddenCount, hiddenCount, "%+v", graph.Diagnostics)
+			hasRecognized := false
+			for _, node := range graph.Nodes {
+				if node.Kind == "decision" && node.ParentID == "step:Start" && node.Decision.Type == "forceComplete" {
+					hasRecognized = true
+				}
+			}
+			require.Equal(t, testCase.hasRecognized, hasRecognized)
+		})
+	}
+}
+
 func rustGraphHasEdge(graph *Graph, kind, source, target string) bool {
 	for _, edge := range graph.Edges {
 		if edge.Kind == kind && edge.From == source && edge.To == target {
