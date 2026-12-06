@@ -14,6 +14,7 @@ package io.superdurable.dex.integ;
 
 import io.superdurable.dex.Attribute;
 import io.superdurable.dex.AttributeIndex;
+import io.superdurable.dex.AttributeMap;
 import io.superdurable.dex.Context;
 import io.superdurable.dex.Flow;
 import io.superdurable.dex.PersistenceSchema;
@@ -23,11 +24,16 @@ import io.superdurable.dex.StepList;
 
 final class SearchFlowsWorkflow implements Flow<String> {
     static final String KEYWORD_KEY = "CustomKeywordField";
+    static final String MAP_KEYWORD_KEY = "InitialMapKeyword";
 
     final Attribute<String> keyword = Attribute.define(
             KEYWORD_KEY,
             String.class,
             new AttributeIndex(AttributeIndex.Type.KEYWORD));
+    final AttributeMap<String> keywords = AttributeMap.define(
+            "keywords",
+            String.class,
+            new AttributeIndex(AttributeIndex.Type.KEYWORD, MAP_KEYWORD_KEY));
     private final IndexStep start = new IndexStep();
 
     @Override
@@ -37,7 +43,7 @@ final class SearchFlowsWorkflow implements Flow<String> {
 
     @Override
     public PersistenceSchema getPersistenceSchema() {
-        return PersistenceSchema.of(keyword);
+        return PersistenceSchema.of(keyword, keywords);
     }
 
     final class IndexStep implements Step<String> {

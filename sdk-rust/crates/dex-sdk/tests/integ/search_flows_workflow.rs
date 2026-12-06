@@ -11,12 +11,16 @@
 use std::sync::LazyLock;
 
 use dex_sdk::{
-    Attribute, AttributeIndex, Context, Flow, HandlerResult, PersistenceSchema, Step, StepDecision,
-    StepList,
+    Attribute, AttributeIndex, AttributeMap, Context, Flow, HandlerResult, PersistenceSchema, Step,
+    StepDecision, StepList,
 };
 
-static KEYWORD: LazyLock<Attribute<String>> = LazyLock::new(|| {
+pub(crate) static KEYWORD: LazyLock<Attribute<String>> = LazyLock::new(|| {
     Attribute::new(SearchFlowsWorkflow::KEYWORD_KEY).indexed(AttributeIndex::keyword())
+});
+pub(crate) static KEYWORDS: LazyLock<AttributeMap<String>> = LazyLock::new(|| {
+    AttributeMap::new("keywords")
+        .indexed(AttributeIndex::keyword().with_key(SearchFlowsWorkflow::MAP_KEYWORD_KEY))
 });
 
 pub(crate) struct SearchFlowsWorkflow {
@@ -26,6 +30,7 @@ pub(crate) struct SearchFlowsWorkflow {
 
 impl SearchFlowsWorkflow {
     pub(crate) const KEYWORD_KEY: &str = "CustomKeywordField";
+    pub(crate) const MAP_KEYWORD_KEY: &str = "InitialMapKeyword";
 
     pub(crate) fn new() -> Self {
         Self {
@@ -43,7 +48,9 @@ impl Flow for SearchFlowsWorkflow {
     }
 
     fn persistence(&self) -> PersistenceSchema {
-        PersistenceSchema::new().attribute(&KEYWORD)
+        PersistenceSchema::new()
+            .attribute(&KEYWORD)
+            .attribute_map(&KEYWORDS)
     }
 }
 

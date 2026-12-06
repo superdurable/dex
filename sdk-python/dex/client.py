@@ -1904,6 +1904,9 @@ class Client:
                     initialization.value,
                     self._values.codec(definition.value_type),
                 ),
+                index_config=self._values.index_config(
+                    definition.index, isinstance(definition, AttributeMap)
+                ),
             )
             _apply_attribute_store_sync(write, definition)
             _apply_hard_delete_on_null(write, definition)

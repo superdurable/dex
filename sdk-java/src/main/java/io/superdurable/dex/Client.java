@@ -44,6 +44,7 @@ import io.superdurable.gen.GetAttributesRequest;
 import io.superdurable.gen.GetAttributesResponse;
 import io.superdurable.gen.GetFlowSummaryRequest;
 import io.superdurable.gen.GetFlowSummaryResponse;
+import io.superdurable.gen.IndexConfig;
 import io.superdurable.gen.InvokeRPCRequest;
 import io.superdurable.gen.KV;
 import io.superdurable.gen.ReadStreamRequest;
@@ -2262,6 +2263,14 @@ public final class Client implements AutoCloseable {
             final AttributeWrite.Builder write = AttributeWrite.newBuilder()
                     .setKey(key)
                     .setValue(values.encode(initialization.getValue()));
+            final AttributeIndex attributeIndex = definition instanceof Attribute
+                    ? ((Attribute<?>) definition).getIndex()
+                    : ((AttributeMap<?>) definition).getIndex();
+            final IndexConfig indexConfig = values.indexConfig(
+                    attributeIndex, definition instanceof AttributeMap);
+            if (indexConfig != null) {
+                write.setIndexConfig(indexConfig);
+            }
             applyAttributeSync(write, definition);
             HardDeleteAttributes.applyHardDeleteOnNull(write, definition);
             writes.add(write.build());

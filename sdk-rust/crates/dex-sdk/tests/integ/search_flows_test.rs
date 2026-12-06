@@ -10,10 +10,13 @@
 
 use std::time::{Duration, Instant};
 
-use dex_sdk::{FlowConfig, FlowStatus, IdReusePolicy, Registry, SdkError, StartFlowOptions};
+use dex_sdk::{
+    Client, FlowConfig, FlowStatus, IdReusePolicy, Registry, SdkError, SearchFlowEntry,
+    StartFlowOptions, StopFlowOptions,
+};
 use serde_json::Value as JsonValue;
 
-use crate::search_flows_workflow::SearchFlowsWorkflow;
+use crate::search_flows_workflow::{KEYWORD, KEYWORDS, SearchFlowsWorkflow};
 use crate::support::{DexDevTestEnvironment, flow_id};
 
 #[test]
@@ -44,27 +47,7 @@ fn test_search_flows_finds_indexed_flow() {
             .expect("complete indexed Flow")
     );
     let query = format!("{} = '{}'", SearchFlowsWorkflow::KEYWORD_KEY, keyword_value);
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let mut last_error = None;
-    let entry = loop {
-        match environment.client.search_flows_page(&query, 100, "") {
-            Ok(page) => {
-                if let Some(entry) = page
-                    .flows
-                    .into_iter()
-                    .find(|entry| entry.flow_id == flow_id)
-                {
-                    break entry;
-                }
-            }
-            Err(error) => last_error = Some(error.to_string()),
-        }
-        assert!(
-            Instant::now() < deadline,
-            "Flow {flow_id} not found via SearchFlows: {last_error:?}"
-        );
-        std::thread::yield_now();
-    };
+    let entry = poll_for_flow(&environment.client, &query, &flow_id);
     let chain_query = format!("WorkflowId = '{flow_id}'");
     let current = environment
         .client
@@ -86,6 +69,52 @@ fn test_search_flows_finds_indexed_flow() {
 
 #[test]
 #[ignore = "requires dexcli dev"]
+fn test_search_flows_finds_initial_attributes_before_any_step() {
+    let environment =
+        DexDevTestEnvironment::start(Registry::new().register(SearchFlowsWorkflow::new()));
+    let workflow = SearchFlowsWorkflow::new();
+    let flow_id = flow_id("initial-indexes");
+    let map_value = format!("{flow_id}-map");
+    let run_id = environment
+        .client
+        .start_flow_with_options(
+            &workflow,
+            &flow_id,
+            "step-input".to_owned(),
+            StartFlowOptions::new()
+                .task_queue(&flow_id)
+                .initial_attribute(&KEYWORD, flow_id.clone())
+                .initial_attribute_map(&KEYWORDS, "instance", map_value.clone()),
+        )
+        .expect("start Flow with indexed initial Attributes");
+    let query = format!(
+        "{} = '{flow_id}' AND {} = '{map_value}'",
+        SearchFlowsWorkflow::KEYWORD_KEY,
+        SearchFlowsWorkflow::MAP_KEYWORD_KEY,
+    );
+    let entry = poll_for_flow(&environment.client, &query, &flow_id);
+    environment
+        .client
+        .stop_flow(&flow_id, StopFlowOptions::cancel())
+        .expect("cancel Flow after verifying the initial search indexes");
+    assert_eq!(entry.run_id, run_id);
+    assert_eq!(entry.status, FlowStatus::Running);
+    assert_eq!(
+        entry
+            .indexed_attributes
+            .get(SearchFlowsWorkflow::KEYWORD_KEY),
+        Some(&JsonValue::String(flow_id)),
+    );
+    assert_eq!(
+        entry
+            .indexed_attributes
+            .get(SearchFlowsWorkflow::MAP_KEYWORD_KEY),
+        Some(&JsonValue::String(map_value)),
+    );
+}
+
+#[test]
+#[ignore = "requires dexcli dev"]
 fn test_search_flows_rejects_negative_page_size() {
     let environment =
         DexDevTestEnvironment::start(Registry::new().register(SearchFlowsWorkflow::new()));
@@ -96,4 +125,28 @@ fn test_search_flows_rejects_negative_page_size() {
             .expect_err("negative search page size must fail"),
         SdkError::InvalidArgument { .. }
     ));
+}
+
+fn poll_for_flow(client: &Client, query: &str, flow_id: &str) -> SearchFlowEntry {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut last_error = None;
+    loop {
+        match client.search_flows_page(query, 100, "") {
+            Ok(page) => {
+                if let Some(entry) = page
+                    .flows
+                    .into_iter()
+                    .find(|entry| entry.flow_id == flow_id)
+                {
+                    return entry;
+                }
+            }
+            Err(error) => last_error = Some(error.to_string()),
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Flow {flow_id} not found via SearchFlows: {last_error:?}"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
