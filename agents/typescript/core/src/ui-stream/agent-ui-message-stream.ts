@@ -12,6 +12,7 @@ import type { AgentFrameworkRunner, DeferredToolOutcome } from "../agent-framewo
 import type { AgentSessionFlow } from "../agent-session-flow.js";
 import {
   describeToolCallOutcome,
+  isFinalToolCallStatus,
   outcomeUnknownToolResult,
   type AgentEvent,
 } from "../agent-session-values.js";
@@ -695,7 +696,7 @@ class AgentUIMessageChunkTranslator {
     const details = await this.records.readToolCallDetails(
       this.requireTurnId(),
       toolCallId,
-      (toolCall) => toolCall.status === status,
+      (toolCall) => isFinalToolCallStatus(toolCall.status),
     );
     const record = details.record?.status === status ? details.record : undefined;
     if (status === "succeeded") {

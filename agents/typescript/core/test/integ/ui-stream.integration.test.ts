@@ -25,7 +25,13 @@ import {
   type UIMessageChunk,
 } from "ai";
 
-import type { AgentFrameworkRunner, AgentSnapshot, DeferredToolOutcome } from "../../src/index.js";
+import type {
+  AgentFrameworkRunner,
+  AgentSnapshot,
+  AgentTurnContext,
+  AgentTurnOutcome,
+  DeferredToolOutcome,
+} from "../../src/index.js";
 import { outcomeUnknownThrownErrorToolResult } from "../../src/index.js";
 import type { AgentSessionFlow } from "../../src/index.js";
 import {
@@ -62,8 +68,10 @@ import {
   type ResponseCut,
 } from "../fixtures/agent-ui-stream-http.js";
 import {
+  ScriptedAgentRunner,
   createScriptedAgentFlow,
   scriptedAgentMarkerDirectoryVariable,
+  scriptedToolCallId,
 } from "../fixtures/scripted-agent-runner.js";
 import { createStepwiseTestAgentFlow } from "../fixtures/stepwise-test-agent.js";
 
@@ -80,6 +88,18 @@ interface ScriptedAgentUIStack {
   readonly markerDirectory: string;
   readonly sessions: AgentSessionTestClient;
   readonly server: AgentUIStreamTestServer;
+}
+
+const frameworkWriteToolName = "approve_framework_write";
+
+class FailedFrameworkWriteRunner extends ScriptedAgentRunner {
+  public override runModelStep(turn: AgentTurnContext): Promise<AgentTurnOutcome> {
+    if (turn.isResuming) {
+      const toolCallId = scriptedToolCallId(turn.turnId, 0, frameworkWriteToolName);
+      turn.events.writeToolCallFinished(toolCallId, frameworkWriteToolName, "failed");
+    }
+    return super.runModelStep(turn);
+  }
 }
 
 describe("agent UI streams with an in-process Worker", () => {
@@ -103,12 +123,14 @@ describe("agent UI streams with an in-process Worker", () => {
       "Question",
       "Task",
       "ThrownWrite",
+      "FailedFrameworkWrite",
     ]) {
       const markerDirectory = mkdtempSync(join(engine.stateDirectory, `markers-${name}-`));
       flowsByName.set(name, {
         flow: createScriptedAgentFlow(markerDirectory, {
           flowType: `UIStream${name}Agent`,
           ...(name === "Question" ? { builtInTools: ["ask_user"] as const } : {}),
+          ...(name === "FailedFrameworkWrite" ? { runner: new FailedFrameworkWriteRunner(markerDirectory) } : {}),
         }),
         markerDirectory,
       });
@@ -211,6 +233,43 @@ describe("agent UI streams with an in-process Worker", () => {
     );
     const stored = await fetchStoredMessages(server, sessionId);
     assert.ok(toolPart(stored.messages[1])?.endsWith(` ${thrownOutcome}`), toolPart(stored.messages[1]));
+  });
+
+  test("a runner-reported failure streams promptly when the tool call record already succeeded", async () => {
+    const { flow, markerDirectory, sessions } = stack("FailedFrameworkWrite");
+    const sessionId = newSessionId("failed-framework-write");
+    const turnGate = new FileGate(markerDirectory, "turn");
+    await sessions.startSession(sessionId, `call ${frameworkWriteToolName} then pause`);
+    const interrupt = await sessions.waitForPendingInterrupt(sessionId, frameworkWriteToolName);
+    assert.equal(await sessions.resolveInterrupt(sessionId, interrupt.interruptId, true), true);
+
+    try {
+      await turnGate.waitUntilReached();
+      assert.equal((await sessions.readToolCall(sessionId, interrupt.toolCallId))?.status, "succeeded");
+      const startedAt = performance.now();
+      const chunks = streamAgentUIMessageChunks({
+        client: environment.client,
+        flow,
+        flowId: sessionId,
+        pollTimeoutMs: 1_000,
+      });
+      for await (const chunk of chunks) {
+        if (chunk.type === "tool-output-error") {
+          assert.deepEqual(chunk, {
+            type: "tool-output-error",
+            toolCallId: interrupt.toolCallId,
+            errorText: "The tool call failed.",
+            dynamic: true,
+          });
+          const elapsedMs = performance.now() - startedAt;
+          assert.ok(elapsedMs < 2_500, `The tool error took ${elapsedMs.toFixed(0)} ms to stream`);
+          return;
+        }
+      }
+      assert.fail("The UI stream did not emit a tool error");
+    } finally {
+      turnGate.release();
+    }
   });
 
   test("a dropped connection resumed with the last resume token continues exactly, with no repeated or missing part", async () => {
