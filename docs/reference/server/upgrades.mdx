@@ -218,6 +218,15 @@ newer Flow run. Upgrade the active process and the standby together, as for
 0.1.21, and do not roll back after Flow runs start on 0.1.38. See
 [Step and Channel message limits](/reference/server/configuration#step-and-channel-limits).
 
+Changed in 0.1.40: a WaitFor result that starts a SubFlow with invalid
+parameters fails the Flow as **FLOW_ERROR_TYPE_INVALID_USER_FLOW_CODE**
+instead of **FLOW_ERROR_TYPE_INTERNAL**. An older server applies the same
+failure as **FLOW_ERROR_TYPE_INTERNAL**. Upgrade the active process and every
+standby together: stop all of them, upgrade the binaries, then start the active
+process first and the standbys after it. After 0.1.40 has recorded such
+failures, a rollback to an older server reports them as
+**FLOW_ERROR_TYPE_INTERNAL** when it replays them.
+
 A later release that raises the minimum protocol version needs the same care.
 Stop old Workers and their traffic before that server upgrade. Alternatively,
 use isolated blue and green environments, so deployments with ranges that do not

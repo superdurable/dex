@@ -41,10 +41,8 @@ pub struct ValidationError {
     pub category: ValidationCategory,
     /// Dex error sub-status attached by ingress handlers.
     pub sub_status: dex::ErrorSubStatus,
-    /// Whether a Worker's SubFlow condition asked to start a child Flow with invalid parameters.
-    ///
-    /// False for every other rejection, including inherited FlowConfig values that the server's
-    /// current limits or Attribute Stores no longer accept.
+    /// Whether a Worker's SubFlow start parameters caused the rejection.
+    /// Inherited FlowConfig errors stay unmarked.
     pub is_invalid_sub_flow_start: bool,
 }
 

@@ -6,9 +6,9 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-//! Issue #1009: a WaitFor result that asks for an invalid SubFlow start fails the Flow as the
-//! application's error, while inherited configuration that newer limits reject stays INTERNAL.
+//! Tests SubFlow start rejection for invalid Worker parameters and inherited FlowConfig.
 
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use dexzd_protocol::dex::{
@@ -36,8 +36,14 @@ async fn an_empty_sub_flow_target_fails_the_flow_as_invalid_user_flow_code() {
         worker_target: Some(WorkerTarget::default()),
         ..FlowConfig::default()
     };
-    let (failure, close) =
-        fail_with_sub_flow_wait(&harness, "empty-target", "ChargeStep", Some(empty_target)).await;
+    let (failure, close) = fail_with_sub_flow_wait(
+        &harness,
+        "empty-target",
+        "ChargeStep",
+        Some(empty_target),
+        1,
+    )
+    .await;
     assert_eq!(failure.kind, StepAttemptFailureKind::InvalidResponse as i32);
     assert_eq!(
         failure.invalid_response_reason,
@@ -57,7 +63,14 @@ async fn an_empty_sub_flow_target_fails_the_flow_as_invalid_user_flow_code() {
 #[tokio::test(start_paused = true)]
 async fn a_dash_step_type_that_starts_sub_flows_fails_before_the_result_is_recorded() {
     let harness = EffectHarness::new();
-    let (failure, close) = fail_with_sub_flow_wait(&harness, "dash", "Charge-Step", None).await;
+    // A second allowed attempt shows that the rejection itself, not the policy, ends the WaitFor.
+    let (failure, close) = fail_with_sub_flow_wait(&harness, "dash", "Charge-Step", None, 2).await;
+    assert_eq!(failure.attempt, 1);
+    assert_eq!(
+        harness.dispatcher.dispatch_count.load(Ordering::SeqCst),
+        1,
+        "no second WaitFor attempt is dispatched"
+    );
     assert_eq!(failure.kind, StepAttemptFailureKind::InvalidResponse as i32);
     assert_eq!(
         failure.invalid_response_reason,
@@ -118,11 +131,12 @@ async fn fail_with_sub_flow_wait(
     flow_id: &str,
     step_type: &str,
     override_config: Option<FlowConfig>,
+    wait_for_maximum_attempts: i32,
 ) -> (StepAttemptFailedCommand, (i32, String)) {
     harness.rebuild_all_partitions().await;
     let mut request = start_request(flow_id);
     request.start_step_type = step_type.to_owned();
-    request.step_options = Some(single_attempt_wait_for());
+    request.step_options = Some(wait_for_with_maximum_attempts(wait_for_maximum_attempts));
     let run_id = harness.start_flow(request, settings());
     complete_with_sub_flow_wait(harness, flow_id, run_id, override_config).await
 }
@@ -135,7 +149,7 @@ async fn fail_with_window(
 ) -> (StepAttemptFailedCommand, (i32, String)) {
     harness.rebuild_all_partitions().await;
     let mut request = start_request(flow_id);
-    request.step_options = Some(single_attempt_wait_for());
+    request.step_options = Some(wait_for_with_maximum_attempts(1));
     request.flow_start_options = Some(FlowStartOptions {
         flow_config_override: Some(FlowConfig {
             history_window_events: parent_window,
@@ -185,10 +199,10 @@ async fn complete_with_sub_flow_wait(
     (failure.clone(), (close.error_type, close.error_message))
 }
 
-fn single_attempt_wait_for() -> StepOptions {
+fn wait_for_with_maximum_attempts(maximum_attempts: i32) -> StepOptions {
     StepOptions {
         wait_for_retry_policy: Some(RetryPolicy {
-            maximum_attempts: 1,
+            maximum_attempts,
             ..RetryPolicy::default()
         }),
         ..StepOptions::default()
