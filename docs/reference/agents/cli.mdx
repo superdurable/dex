@@ -18,6 +18,12 @@ file gives the same agent in Python or TypeScript.
 [Build AI Agents](/build-ai-agents) explains how a session runs its turns
 and tool calls.
 
+Changed in 0.6.20. The CLI session Worker uses at least two task slots, even
+on a single CPU.
+One slot is reserved for RPCs, so the terminal lease can renew while a Step
+runs a long model call. The Dex Server must allow at least two task slots
+per Worker.
+
 This page lists the commands and how to install them. The other CLI pages:
 
 - [First run](/reference/agents/cli-first-run): the first-run questions, the local Dex server, and a remote Dex server.

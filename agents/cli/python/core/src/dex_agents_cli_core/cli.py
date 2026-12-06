@@ -1505,6 +1505,16 @@ async def _end_cancelled_chat(chatting: asyncio.Task[bool]) -> None:
         _LOGGER.warning("the stopped chat's last Dex call failed", exc_info=error)
 
 
+def _session_worker_pull_options(app_worker_id: str, task_queue: str) -> PullWorkerOptions:
+    return PullWorkerOptions(
+        max_concurrent_tasks=2 if (os.cpu_count() or 1) < 2 else 0,
+        reserved_rpc_tasks=1,
+        stop_drain_timeout=_WORKER_STOP_DRAIN,
+        app_worker_id=app_worker_id,
+        task_queue=task_queue,
+    )
+
+
 @dataclass(frozen=True)
 class _SessionWorkerReports:
     """Where the Worker half of a run reports to the user.
@@ -1665,15 +1675,12 @@ class _SessionWorker:
         def create_worker(
             session_flow: AgentSessionFlow, app_worker_id: str, task_queue: str = ""
         ) -> AsyncWorker:
-            pull = PullWorkerOptions(
-                stop_drain_timeout=_WORKER_STOP_DRAIN,
-                app_worker_id=app_worker_id,
-                task_queue=task_queue,
-            )
             return AsyncWorker(
                 Registry([session_flow], allow_async_handlers=True),
                 blob_cache,
-                connection.worker_options(endpoint.address, pull),
+                connection.worker_options(
+                    endpoint.address, _session_worker_pull_options(app_worker_id, task_queue)
+                ),
             )
 
         def describe_start_failure(failure: BaseException) -> str:

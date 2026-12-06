@@ -11,21 +11,26 @@
 from __future__ import annotations
 
 import io
+import os
 import signal
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
 from dex import AsyncClient, BlobCacheConfig, ClientOptions, Registry, open_blob_cache
 
 from dex_agents import SESSION_TERMINAL_LEASE, SessionTerminalLease
 from dex_agents.session_flow import SESSION_TERMINAL_LEASE_MAXIMUM_TTL_SECONDS
-from dex_agents.testing import wait_until
+from dex_agents.testing import PrivateDexEngine, wait_until
+from dex_agents_cli_core.cli import _session_worker_pull_options
 from dex_agents_cli_core.config import CONFIG_SCHEMA
 from dex_agents_cli_core.environment import DEFAULT_SESSION_LEASE_TTL_SECONDS
 from tests.conftest import CliHome, config_yaml, expect, wait_for_exit
 from tests.fake_terminal_ui import FakeTerminalUi, chat_transcript
+from tests.scripted_cli import SESSION_START_GATE_ENVIRONMENT_VARIABLE
 from tests.scripted_harness import SCRIPTED_FLOW_TYPE, build_session_flow_without_tools
+from tests.test_cli_chat import wait_for_marker
 from tests.test_session_lease import (
     NO_CONNECTORS,
     PROMPT,
@@ -77,6 +82,17 @@ def test_the_config_range_stays_within_what_the_session_accepts() -> None:
     assert lease_ttl["default"] == DEFAULT_SESSION_LEASE_TTL_SECONDS == 600
     assert 1 <= lease_ttl["minimum"] <= lease_ttl["maximum"]
     assert lease_ttl["maximum"] == SESSION_TERMINAL_LEASE_MAXIMUM_TTL_SECONDS
+
+
+@pytest.mark.parametrize(("cpu_count", "task_limit"), [(None, 2), (1, 2), (4, 0)])
+def test_session_worker_reserves_an_rpc_slot(
+    monkeypatch: pytest.MonkeyPatch, cpu_count: int | None, task_limit: int
+) -> None:
+    monkeypatch.setattr(os, "cpu_count", lambda: cpu_count)
+    for task_queue in ("", "session-queue"):
+        options = _session_worker_pull_options("session-worker", task_queue)
+        assert options.reserved_rpc_tasks == 1
+        assert options.max_concurrent_tasks == task_limit
 
 
 async def test_a_session_lease_lasts_600_seconds_by_default(
@@ -169,6 +185,35 @@ async def test_the_plain_chat_renews_a_short_configured_lease_and_keeps_running(
     await expect(first, "echo: still here")
     first.sendeof()
     assert await wait_for_exit(first) == 0
+
+
+async def test_lease_renews_while_the_only_step_slot_is_busy(tmp_path: Path) -> None:
+    server_config = tmp_path / "server.yaml"
+    server_config.write_text(
+        "dev: {durabilityMode: processCrashSafe}\nmatching: {maxConcurrentTasksCap: 2}\n"
+    )
+    gate = tmp_path / "start-gate"
+    gate.mkdir()
+    async with PrivateDexEngine(tmp_path / "engine", server_zd_config=server_config) as engine:
+        home = CliHome(
+            home=tmp_path / "home",
+            dex_port=engine.dex_port,
+            web_port=engine.web_port,
+            opened_urls=tmp_path / "opened-urls.txt",
+        )
+        home.write_config(config_yaml(with_lease_ttl(SHORT_TTL_SECONDS)))
+        home.extra_environment[SESSION_START_GATE_ENVIRONMENT_VARIABLE] = str(gate)
+        try:
+            chat, session_id = await open_first_chat(home)
+            await wait_for_marker(gate / "start.reached")
+            await wait_for_renewals_past_the_ttl(home, tmp_path, session_id, SHORT_TTL_SECONDS)
+            (gate / "start.go").touch()
+            chat.sendline("still here")
+            await expect(chat, "echo: still here")
+            chat.sendeof()
+            assert await wait_for_exit(chat) == 0
+        finally:
+            home.close()
 
 
 async def test_the_terminal_ui_worker_host_renews_a_short_configured_lease(
