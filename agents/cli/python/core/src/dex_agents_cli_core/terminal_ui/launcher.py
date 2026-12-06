@@ -55,6 +55,7 @@ from dex_agents_cli_core.terminal_ui.contract import (
     build_terminal_ui_environment,
     choose_contract,
     cut_notice_text,
+    encode_message,
     is_open_url_allowed,
     parse_describe_output,
 )
@@ -71,6 +72,7 @@ from dex_agents_cli_core.terminal_ui.worker_host import (
     SESSION_UNAVAILABLE,
     WORKER_HOST_COMMAND,
     WorkerHostStart,
+    WorkerHostStartupError,
 )
 
 #: How long the Worker host may take to stop after ``shutdown``, before SIGTERM.
@@ -83,6 +85,7 @@ CHANNEL_END_EXIT_SECONDS = 1.0
 SIGINT_EXIT_SECONDS = 1.0
 #: How long the browser opener may take; one still running then counts as opened.
 OPENER_WAIT_SECONDS = 4.0
+_MAX_LAUNCH_NOTICE_BYTES = 64 * 1024
 # Leave the alternate screen, turn bracketed paste off, and show the cursor.
 _TERMINAL_RESET = "\x1b[?1049l\x1b[?2004l\x1b[?25h"
 _TERMINAL_UI_EXIT_CODES = frozenset({0, 1, 130, 143})
@@ -334,7 +337,7 @@ async def run_terminal_ui_chat(
     """
     worker_host = await WorkerHostProcess.spawn(launch)
     try:
-        ready = await worker_host.start(launch.start)
+        ready = await worker_host.start(launch.start, report)
         if isinstance(ready, int):
             return ready
         if ready is None:
@@ -454,7 +457,10 @@ class WorkerHostProcess:
         self._channel = channel
         self._launch = launch
         loop = asyncio.get_running_loop()
-        self._ready: asyncio.Future[WorkerReady | int | None] = loop.create_future()
+        self._ready: asyncio.Future[WorkerReady | WorkerHostStartupError | None] = (
+            loop.create_future()
+        )
+        self._startup_notices: list[dict[str, str]] = []
         self._calls: dict[int, asyncio.Future[RequestOutcome]] = {}
         self._next_call_id = 1
         self._on_event: Callable[[Mapping[str, Any]], None] = lambda _: None
@@ -504,7 +510,9 @@ class WorkerHostProcess:
         """Receive its notices and state changes as terminal UI messages."""
         self._on_event = on_event
 
-    async def start(self, start: WorkerHostStart) -> WorkerReady | int | None:
+    async def start(
+        self, start: WorkerHostStart, report: Callable[[str], None]
+    ) -> WorkerReady | int | None:
         """Send ``start`` and wait until the session is open.
 
         Returns:
@@ -513,7 +521,14 @@ class WorkerHostProcess:
             control channel ended first.
         """
         await self._channel.send(start.to_message())
-        return await self._ready
+        ready = await self._ready
+        if not isinstance(ready, WorkerReady):
+            for notice in self._startup_notices:
+                report(notice["text"])
+        if isinstance(ready, WorkerHostStartupError):
+            print(f"{self._launch.command_name}: {ready.message}", file=sys.stderr)
+            return ready.exit_code
+        return ready
 
     async def call(
         self, method: str, params: Mapping[str, Any], idempotency_key: str
@@ -639,12 +654,21 @@ class WorkerHostProcess:
     def _end_channel(self) -> None:
         """Stop a Worker host that can no longer answer, unless it is stopping anyway."""
         self._is_channel_ended = True
-        is_startup_failed = self._ready.done() and isinstance(self._ready.result(), int)
+        if not self._ready.done():
+            if self._exit_code is None:
+                self._ready.set_result(None)
+            else:
+                self._ready.set_result(
+                    WorkerHostStartupError(
+                        1,
+                        f"the Worker host exited with code {self._exit_code} before the session "
+                        f"opened; see {self._launch.log_path}",
+                    )
+                )
+        is_startup_failed = isinstance(self._ready.result(), WorkerHostStartupError)
         if self._is_stopping or self.is_stopped or is_startup_failed:
             return
         _LOGGER.error("the Worker host closed its control channel; stopping it")
-        if not self._ready.done():
-            self._ready.set_result(None)
         self._process.signal_group(signal.SIGTERM)
         asyncio.get_running_loop().call_later(
             TERMINATE_GRACE_SECONDS, self._process.signal_group, signal.SIGKILL
@@ -659,29 +683,28 @@ class WorkerHostProcess:
                             session_id=str(message["session_id"]),
                             flow_type=str(message["flow_type"]),
                             capabilities=dict(message["capabilities"]),
-                            notices=[
-                                {"level": str(notice["level"]), "text": str(notice["text"])}
-                                for notice in message["notices"]
-                            ],
+                            notices=tuple(self._startup_notices),
                             connectors_page_url=message.get("connectors_page_url"),
                         )
                     )
             case "startup_failed":
-                print(f"{self._launch.command_name}: {message['message']}", file=sys.stderr)
                 if not self._ready.done():
-                    self._ready.set_result(int(message["exit_code"]))
+                    self._ready.set_result(
+                        WorkerHostStartupError(int(message["exit_code"]), str(message["message"]))
+                    )
             case "response":
                 future = self._calls.get(int(message["id"]))
                 if future is not None and not future.done():
                     future.set_result(_relayed_outcome(message))
             case "notice":
-                self._on_event(
-                    {
-                        "type": "notice",
-                        "level": message["level"],
-                        "text": cut_notice_text(str(message["text"])),
-                    }
-                )
+                notice = {
+                    "level": str(message["level"]),
+                    "text": cut_notice_text(str(message["text"])),
+                }
+                if self._ready.done():
+                    self._on_event({"type": "notice", **notice})
+                else:
+                    self._startup_notices.append(notice)
             case "worker":
                 self._on_event({"type": "worker", "state": message["state"]})
             case "session_lease_lost":
@@ -698,13 +721,6 @@ class WorkerHostProcess:
         returncode = await self._process.wait()
         self._exit_code = _exit_status(returncode)
         _LOGGER.info("the Worker host exited: exit=%d", self._exit_code)
-        if not self._ready.done():
-            print(
-                f"{self._launch.command_name}: the Worker host exited with code "
-                f"{self._exit_code} before the session opened; see {self._launch.log_path}",
-                file=sys.stderr,
-            )
-            self._ready.set_result(1)
         self._on_event({"type": "worker", "state": "stopped", "exit_code": self._exit_code})
         for future in self._calls.values():
             if not future.done():
@@ -796,11 +812,11 @@ class _Handoff:
         return exit_code
 
     async def _hand_off(self, terminal_output: tuple[int, int]) -> int | str:
-        """Return dexcli's exit status after ``ready``, or a fallback kind before it."""
-        channel_socket, terminal_ui_socket = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
-        child_fd = terminal_ui_socket.fileno()
+        """Return dexcli's exit status or the reason to fall back to plain chat."""
         auth = DexConnectionSettings.from_json(self._launch.start.dex_connection).launch_auth()
         environment = build_terminal_ui_environment(self._launch.terminal_variables, auth)
+        channel_socket, terminal_ui_socket = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        child_fd = terminal_ui_socket.fileno()
         standard_output, standard_error = terminal_output
         try:
             self._process = ChildProcess.spawn(
@@ -818,28 +834,32 @@ class _Handoff:
             terminal_ui_socket.close()
         loop = asyncio.get_running_loop()
         ready_deadline = loop.time() + READY_TIMEOUT_SECONDS
-        channel = await MessageChannel.open(channel_socket)
-        self._channel = channel
         exit_task = asyncio.ensure_future(self._process.wait())
         try:
-            await channel.send(self._launch_document())
-            fallback = await self._wait_for_ready(channel, exit_task, ready_deadline)
-            if fallback is not None:
-                exit_grace = 0.0 if fallback == "timeout" else CHANNEL_END_EXIT_SECONDS
-                await self._stop_terminal_ui(exit_task, exit_grace)
-                return fallback
-            self._is_terminal_ui_ready = True
-            for message in self._outbox:
-                await channel.send(message)
-            self._outbox.clear()
-            await self._relay(channel, exit_task)
-            if await self._stop_terminal_ui(exit_task, CHANNEL_END_EXIT_SECONDS):
-                self._is_stopped_after_channel_end = True
-            return await exit_task
-        finally:
-            await channel.close()
-            if not exit_task.done():
-                await self._stop_terminal_ui(exit_task, 0.0)
+            async with contextlib.AsyncExitStack() as cleanup:
+                cleanup.push_async_callback(self._stop_terminal_ui, exit_task, 0.0)
+                cleanup.callback(channel_socket.close)
+                channel = await MessageChannel.open(channel_socket)
+                cleanup.push_async_callback(channel.close)
+                self._channel = channel
+                await channel.send(self._launch_document())
+                fallback = await self._wait_for_ready(channel, exit_task, ready_deadline)
+                if fallback is not None:
+                    exit_grace = 0.0 if fallback == "timeout" else CHANNEL_END_EXIT_SECONDS
+                    await self._stop_terminal_ui(exit_task, exit_grace)
+                    return fallback
+                self._is_terminal_ui_ready = True
+                for message in self._outbox:
+                    await channel.send(message)
+                self._outbox.clear()
+                await self._relay(channel, exit_task)
+                if await self._stop_terminal_ui(exit_task, CHANNEL_END_EXIT_SECONDS):
+                    self._is_stopped_after_channel_end = True
+                return await exit_task
+        except Exception as error:
+            _LOGGER.exception("the terminal UI handoff failed")
+            self._plain_reason = f"the terminal UI handoff failed: {error}"
+            return "failed"
 
     async def _wait_for_ready(
         self,
@@ -989,7 +1009,7 @@ class _Handoff:
             "display": dict(launch.display),
             "methods": list(CHAT_METHODS),
             "capabilities": {**self._ready.capabilities, _LAUNCHER_SESSION_SWITCH: True},
-            "notices": [dict(notice) for notice in self._notices],
+            "notices": _launch_notices(self._notices, launch.log_path_shown),
             "log_path": launch.log_path_shown,
         }
 
@@ -1176,6 +1196,31 @@ def _output_to_log(log_path: Path) -> Iterator[tuple[int, int]]:
         os.dup2(terminal_output[1], 2)
         for fd in (*terminal_output, log_fd):
             os.close(fd)
+
+
+def _launch_notices(
+    notices: Sequence[Mapping[str, str]], log_path_shown: str
+) -> list[Mapping[str, str]]:
+    kept: list[Mapping[str, str]] = []
+    byte_count = 1
+    for notice in notices:
+        # Reuse the JSON line's newline byte for the comma or closing bracket.
+        notice_bytes = len(encode_message(notice))
+        if byte_count + notice_bytes > _MAX_LAUNCH_NOTICE_BYTES:
+            break
+        kept.append(notice)
+        byte_count += notice_bytes
+    while len(kept) < len(notices):
+        remaining = len(notices) - len(kept)
+        summary = {
+            "level": "warning",
+            "text": cut_notice_text(f"… {remaining} more lines in {log_path_shown}"),
+        }
+        if byte_count + len(encode_message(summary)) <= _MAX_LAUNCH_NOTICE_BYTES:
+            kept.append(summary)
+            break
+        byte_count -= len(encode_message(kept.pop()))
+    return kept
 
 
 def _relayed_outcome(message: Mapping[str, Any]) -> RequestOutcome:

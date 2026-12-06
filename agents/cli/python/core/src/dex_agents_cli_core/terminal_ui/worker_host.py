@@ -14,7 +14,7 @@ write reaches the terminal. It talks to the launcher over the control
 channel, an internal protocol of one CLI core version:
 
 - launcher to host: ``start``, ``request``, and ``shutdown``;
-- host to launcher: ``worker_ready`` or ``startup_failed``, then
+- host to launcher: startup ``notice`` messages, ``worker_ready`` or ``startup_failed``, then
   ``response``, ``notice``, ``worker`` (``stopping``),
   ``session_lease_lost``, and ``session_lease_unconfirmed``.
 
@@ -37,7 +37,7 @@ import signal
 import socket
 import sys
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
 
@@ -147,20 +147,17 @@ class WorkerHostStartupError(Exception):
 
 @dataclass
 class WorkerHostReports:
-    """User-facing lines from the Worker: kept for the launcher until ready, then sent."""
+    """User-facing lines from the Worker, sent to the launcher as they occur."""
 
     channel: MessageChannel
-    startup_notices: list[dict[str, str]] = field(default_factory=list)
     connectors_page_url: str | None = None
     is_ready: bool = False
 
     def report(self, text: str) -> None:
         """Report one line, as a warning notice."""
-        notice = {"level": "warning", "text": cut_notice_text(text)}
-        if self.is_ready:
-            self.channel.post({"type": "notice", **notice})
-        else:
-            self.startup_notices.append(notice)
+        if not self.is_ready:
+            _LOGGER.warning("%s", text)
+        self.channel.post({"type": "notice", "level": "warning", "text": cut_notice_text(text)})
 
     def open_connectors_page(self, url: str) -> None:
         """Ask the launcher to open the Connectors page before the handoff."""
@@ -319,7 +316,6 @@ class _WorkerHost:
                 "session_id": hosted.session_id,
                 "flow_type": hosted.flow_type,
                 "capabilities": dict(hosted.capabilities),
-                "notices": reports.startup_notices,
                 "connectors_page_url": reports.connectors_page_url,
             }
         )
