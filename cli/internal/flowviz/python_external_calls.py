@@ -777,17 +777,15 @@ class ExternalCallAnalyzer:
         return UncertainCallee(callee)
 
     # Returns whether an opaque receiver comes from an import that may be pure, rather than from self or a parameter.
-    # is_wrapped means an attribute, call, or subscript applies to the value, so a data operand may still yield I/O.
-    def is_uncertain_receiver(self, receiver, scope, depth, is_wrapped=False):
+    def is_uncertain_receiver(self, receiver, scope, depth):
         root = receiver
         while isinstance(root, (ast.Attribute, ast.Call, ast.Subscript, ast.Await)):
-            is_wrapped = is_wrapped or not isinstance(root, ast.Await)
             root = root.func if isinstance(root, ast.Call) else root.value
         if depth > PYTHON_MAXIMUM_HELPER_DEPTH:
             return False
         if isinstance(root, (ast.BoolOp, ast.IfExp)):
             operands = root.values if isinstance(root, ast.BoolOp) else [root.body, root.orelse]
-            return self.are_uncertain_operands(operands, scope, depth + 1, is_wrapped)
+            return self.are_uncertain_operands(operands, scope, depth + 1)
         if not isinstance(root, ast.Name) or root.id == "self":
             return False
         qualified = self.qualified_import_name(root)
@@ -803,13 +801,30 @@ class ExternalCallAnalyzer:
         statement = self.parents.get(bindings[0])
         if not isinstance(statement, (ast.Assign, ast.AnnAssign)) or statement.value is None:
             return False
-        return self.is_uncertain_receiver(statement.value, scope, depth + 1, is_wrapped)
+        return self.is_uncertain_receiver(statement.value, scope, depth + 1)
 
-    # Unwrapped data operands, such as None, do no I/O; one definite operand, such as self.mailer, keeps it definite.
-    def are_uncertain_operands(self, operands, scope, depth, is_wrapped):
-        if not is_wrapped:
-            operands = [operand for operand in operands if self.value_kind(operand, scope) not in (DATA, SDK, CONTEXT)]
-        return bool(operands) and all(self.is_uncertain_receiver(operand, scope, depth, is_wrapped) for operand in operands)
+    # Constant operands, such as None, are skipped; any operand that is not an uncertain reference keeps it definite.
+    def are_uncertain_operands(self, operands, scope, depth):
+        kinds = [self.operand_certainty(operand, scope, depth) for operand in operands]
+        return "uncertain" in kinds and all(kind in ("uncertain", "constant") for kind in kinds)
+
+    # Returns "constant", "uncertain" for a plain name, attribute, or call of an uncertain value, or "definite".
+    def operand_certainty(self, operand, scope, depth):
+        if isinstance(operand, ast.Constant) or self.is_constant_name(operand):
+            return "constant"
+        root = operand
+        while isinstance(root, (ast.Attribute, ast.Call)):
+            root = root.func if isinstance(root, ast.Call) else root.value
+        if isinstance(root, ast.Name) and self.is_uncertain_receiver(operand, scope, depth):
+            return "uncertain"
+        return "definite"
+
+    def is_constant_name(self, expression):
+        if not isinstance(expression, ast.Name):
+            return False
+        bindings = self.scope_bindings.get(self.binding_scope(expression), {}).get(expression.id, [])
+        statement = self.parents.get(bindings[0]) if len(bindings) == 1 else None
+        return isinstance(statement, (ast.Assign, ast.AnnAssign)) and isinstance(statement.value, ast.Constant)
 
     # Project modules are parsed, never imported or run, so following them executes no project code.
     def project_module_call(self, callee, target, arguments, keywords, scope):
