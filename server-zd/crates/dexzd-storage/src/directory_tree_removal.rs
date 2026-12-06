@@ -144,12 +144,9 @@ impl ParentDirectory {
         let mut never_expires = || false;
         let mut walk = TreeWalk::new(self.device, read_entry_device, &mut never_expires);
         // A mount root may refuse a read-only open, so the device is checked before opening.
-        let removal = if read_entry_device(name, &current) != self.device {
-            walk.keep_other_device()
-        } else if !is_same_file(&current, &child.listed) {
-            walk.keep_changed_entry()
-        } else {
-            remove_directory_entry(&self.directory, name, &child.listed, &mut walk)
+        let removal = match walk.keep_changed_or_other_device(name, &child.listed, &current) {
+            Some(kept) => kept,
+            None => remove_directory_entry(&self.directory, name, &child.listed, &mut walk),
         };
         self.finish_removal(name, removal, &walk)
     }
@@ -296,6 +293,24 @@ impl<'a> TreeWalk<'a> {
         Ok(TreeRemoval::KeptOnOtherDevice)
     }
 
+    /// Compares entry `name`, seen earlier as `previous`, with `current`. A changed identity
+    /// wins over another device, and also records another device when `current` is on one.
+    ///
+    /// Returns the kept result, or `None` when the entry is unchanged and on this walk's device.
+    fn keep_changed_or_other_device(
+        &mut self,
+        name: &CStr,
+        previous: &Stat,
+        current: &Stat,
+    ) -> Option<io::Result<TreeRemoval>> {
+        let is_on_other_device = (self.read_entry_device)(name, current) != self.device;
+        if !is_same_file(previous, current) {
+            self.has_kept_other_device |= is_on_other_device;
+            return Some(self.keep_changed_entry());
+        }
+        is_on_other_device.then(|| self.keep_other_device())
+    }
+
     /// Records a directory kept because its name now refers to another file.
     ///
     /// Returns [`TreeRemoval::KeptChangedEntry`].
@@ -353,11 +368,8 @@ fn remove_directory_entry(
         Err(error) => return Err(error.into()),
     };
     let opened = fstat(&directory)?;
-    if (walk.read_entry_device)(name, &opened) != walk.device {
-        return walk.keep_other_device();
-    }
-    if !is_same_file(&opened, observed) {
-        return walk.keep_changed_entry();
+    if let Some(kept) = walk.keep_changed_or_other_device(name, observed, &opened) {
+        return kept;
     }
     remove_opened_directory_tree(parent, name, &directory, &opened, walk)
 }

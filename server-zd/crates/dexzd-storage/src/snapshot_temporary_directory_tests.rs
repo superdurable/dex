@@ -6,8 +6,10 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
-use std::ffi::OsString;
+use std::cell::Cell;
+use std::ffi::{CStr, OsString};
 use std::fs;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -15,8 +17,10 @@ use std::time::{Duration, Instant};
 
 use dexzd_keyspace::ColumnFamily;
 use dexzd_object_store::InMemoryObjectStore;
+use rustix::fs::Stat;
 use tracing_subscriber::layer::SubscriberExt;
 
+use crate::directory_tree_removal::device_from_stat;
 use crate::snapshot_crash_tests::entry_names;
 use crate::snapshot_temporary_directory::{
     SnapshotTemporaryDirectory, delete_leftover_snapshot_checkpoints_until,
@@ -169,10 +173,14 @@ async fn an_expired_deadline_stops_cleanup_and_the_next_call_continues() {
 
     // Checks: store, checkpoints directory, entry, child, unlink; the sixth expires.
     let mut checks = 0;
-    delete_leftover_snapshot_checkpoints_until(&path, &mut || {
-        checks += 1;
-        checks > 5
-    });
+    delete_leftover_snapshot_checkpoints_until(
+        &path,
+        &mut || {
+            checks += 1;
+            checks > 5
+        },
+        &device_from_stat,
+    );
     assert_eq!(checks, 6);
     assert_eq!(entry_names(&leftover).len(), 2, "one file was deleted");
 
@@ -196,21 +204,90 @@ async fn a_checkpoint_replaced_during_cleanup_stops_the_cleanup_and_keeps_the_re
     let mut has_replaced = false;
 
     // The first check that finds the emptied checkpoint runs just before its final removal.
-    delete_leftover_snapshot_checkpoints_until(&path, &mut || {
-        if !has_replaced && replaced.exists() && entry_names(&replaced).is_empty() {
-            has_replaced = true;
-            fs::rename(&replaced, &moved).expect("move the checkpoint");
-            fs::create_dir(&replaced).expect("a replacement directory");
-            fs::write(replaced.join("replacement"), b"replacement").expect("replacement file");
-        }
-        false
-    });
+    delete_leftover_snapshot_checkpoints_until(
+        &path,
+        &mut || {
+            if !has_replaced && replaced.exists() && entry_names(&replaced).is_empty() {
+                has_replaced = true;
+                fs::rename(&replaced, &moved).expect("move the checkpoint");
+                fs::create_dir(&replaced).expect("a replacement directory");
+                fs::write(replaced.join("replacement"), b"replacement").expect("replacement file");
+            }
+            false
+        },
+        &device_from_stat,
+    );
 
     assert!(has_replaced);
     assert_eq!(
         fs::read(replaced.join("replacement")).expect("the replacement survives"),
         b"replacement"
     );
+}
+
+#[tokio::test]
+async fn a_checkpoint_with_a_mount_and_a_replaced_directory_logs_both_and_stops() {
+    let directory = tempfile::tempdir().expect("temporary directory exists");
+    let path = directory.path().join("db");
+    let store = open_store(&path);
+    take_snapshot(&store).await;
+    let checkpoints = path.join(CHECKPOINTS_DIRECTORY_NAME);
+    for _ in 0..2 {
+        let leftover = checkpoints.join(uuid::Uuid::now_v7().to_string());
+        fs::create_dir_all(leftover.join("first")).expect("first directory");
+        fs::create_dir_all(leftover.join("second")).expect("second directory");
+        fs::write(leftover.join("000001.sst"), b"table").expect("leftover file");
+    }
+    // Cleanup visits entries in the order the directory lists them.
+    let [mixed, later] = listed_names::<2>(&checkpoints).map(|name| checkpoints.join(name));
+    let [mounted, replaced] = listed_names::<3>(&mixed)
+        .into_iter()
+        .filter(|name| name != "000001.sst")
+        .collect::<Vec<_>>()
+        .try_into()
+        .expect("two directories");
+    let (replaced_path, moved_path) = (mixed.join(&replaced), directory.path().join("moved"));
+    let has_replaced = Cell::new(false);
+    let mount_then_replace = move |name: &CStr, stat: &Stat| {
+        if name.to_bytes() == mounted.as_bytes() {
+            return stat.st_dev.wrapping_add(1);
+        }
+        if name.to_bytes() == replaced.as_bytes() && !has_replaced.replace(true) {
+            fs::rename(&replaced_path, &moved_path).expect("move the directory");
+            fs::create_dir(&replaced_path).expect("a replacement directory");
+            fs::write(replaced_path.join("replacement"), b"replacement").expect("replacement");
+        }
+        stat.st_dev
+    };
+    let warnings = WarningMessages::default();
+    let _capture =
+        tracing::subscriber::set_default(tracing_subscriber::registry().with(warnings.clone()));
+
+    delete_leftover_snapshot_checkpoints_until(&path, &mut || false, &mount_then_replace);
+
+    assert_eq!(
+        warnings.messages(),
+        [
+            "kept a leftover snapshot checkpoint that contains another file system",
+            "kept a leftover snapshot checkpoint that changed during cleanup; the next start \
+             continues",
+        ]
+    );
+    assert_eq!(
+        fs::read(later.join("000001.sst")).expect("the later checkpoint survives"),
+        b"table"
+    );
+}
+
+/// Returns the `COUNT` entry names of `directory` in the order it lists them.
+fn listed_names<const COUNT: usize>(directory: &Path) -> [OsString; COUNT] {
+    let names: Vec<OsString> = fs::read_dir(directory)
+        .expect("the directory lists")
+        .map(|entry| entry.expect("entry").file_name())
+        .collect();
+    names
+        .try_into()
+        .unwrap_or_else(|names: Vec<OsString>| panic!("expected {COUNT} entries, found {names:?}"))
 }
 
 #[tokio::test]
@@ -334,10 +411,14 @@ fn a_deadline_reached_after_opening_the_store_skips_the_checkpoints_directory() 
         tracing::subscriber::set_default(tracing_subscriber::registry().with(warnings.clone()));
 
     let mut checks = 0;
-    delete_leftover_snapshot_checkpoints_until(&path, &mut || {
-        checks += 1;
-        checks > 1
-    });
+    delete_leftover_snapshot_checkpoints_until(
+        &path,
+        &mut || {
+            checks += 1;
+            checks > 1
+        },
+        &device_from_stat,
+    );
 
     assert_eq!(checks, 2);
     let messages = warnings.messages();

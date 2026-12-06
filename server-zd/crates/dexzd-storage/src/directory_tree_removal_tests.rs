@@ -25,6 +25,7 @@ use crate::{
 };
 
 const STORE_NAME: &str = "store.discarded-0190f5c2-7b3e-7a4d-9c1e-2f6a8b0d4e13";
+const LATER_STORE_NAME: &str = "store.discarded-0190f5c3-0000-7a4d-9c1e-2f6a8b0d4e13";
 
 /// A set-aside store with files, a nested directory, a `mounted` directory, and a link outside.
 struct SetAsideTree {
@@ -312,6 +313,86 @@ fn a_replaced_directory_next_to_a_mount_stops_the_removal() {
         warnings
             .messages()
             .contains(&KEPT_CHANGED_ENTRY_WARNING.to_owned())
+    );
+}
+
+#[test]
+fn a_listed_directory_replaced_by_one_on_another_device_stops_retention() {
+    let tree = SetAsideTree::new();
+    let later = tree.parent.join(LATER_STORE_NAME);
+    fs::create_dir(&later).expect("later set-aside copy");
+    fs::write(later.join("000001.sst"), b"later").expect("later copy file");
+    let warnings = WarningMessages::default();
+    let _capture =
+        tracing::subscriber::set_default(tracing_subscriber::registry().with(warnings.clone()));
+    let parent = ParentDirectory::open(&tree.parent).expect("the parent opens");
+    let mut copies: Vec<ChildDirectory> = parent.child_directories().expect("the parent lists");
+    copies.sort_by(|left, right| left.name().cmp(right.name()));
+    replace_directory(&tree.store, &tree.parent.join("moved"));
+    let store_on_other_device = |name: &CStr, stat: &Stat| {
+        if name.to_bytes() == STORE_NAME.as_bytes() {
+            stat.st_dev.wrapping_add(1)
+        } else {
+            stat.st_dev
+        }
+    };
+
+    // Retention removes the oldest copy first and stops at a changed one.
+    let mut removals = Vec::new();
+    for copy in &copies {
+        let removal = parent
+            .remove_child_with_device_reader(copy, &store_on_other_device)
+            .expect("the removal succeeds");
+        removals.push(removal);
+        if removal == DirectoryTreeRemoval::KeptChangedEntry {
+            break;
+        }
+    }
+
+    assert_eq!(removals, [DirectoryTreeRemoval::KeptChangedEntry]);
+    assert_eq!(read(&tree.store.join("replacement")), b"replacement");
+    assert_eq!(read(&later.join("000001.sst")), b"later");
+    assert_eq!(
+        warnings.messages(),
+        [KEPT_OTHER_DEVICE_WARNING, KEPT_CHANGED_ENTRY_WARNING]
+    );
+}
+
+#[test]
+fn a_subdirectory_replaced_by_one_on_another_device_after_its_stat_stops_the_removal() {
+    let tree = SetAsideTree::new();
+    let warnings = WarningMessages::default();
+    let _capture =
+        tracing::subscriber::set_default(tracing_subscriber::registry().with(warnings.clone()));
+    let has_replaced_nested = Cell::new(false);
+    let (nested_path, moved_path) = (tree.store.join("nested"), tree.parent.join("nested-moved"));
+    // The first read is of the stat before opening; later reads see the replacement's mount.
+    let replace_nested_with_mount = move |name: &CStr, stat: &Stat| {
+        if name != c"nested" {
+            return stat.st_dev;
+        }
+        if has_replaced_nested.replace(true) {
+            return stat.st_dev.wrapping_add(1);
+        }
+        replace_directory(&nested_path, &moved_path);
+        stat.st_dev
+    };
+
+    let removal = remove_directory_tree_with_device_reader(
+        &tree.parent,
+        OsStr::new(STORE_NAME),
+        &replace_nested_with_mount,
+    )
+    .expect("the replaced subdirectory stops the removal");
+
+    assert_eq!(removal, DirectoryTreeRemoval::KeptChangedEntry);
+    assert_eq!(
+        read(&tree.store.join("nested").join("replacement")),
+        b"replacement"
+    );
+    assert_eq!(
+        warnings.messages(),
+        [KEPT_OTHER_DEVICE_WARNING, KEPT_CHANGED_ENTRY_WARNING]
     );
 }
 

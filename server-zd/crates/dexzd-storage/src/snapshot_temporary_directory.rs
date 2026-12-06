@@ -19,7 +19,7 @@ use rustix::io::Errno;
 use uuid::{Uuid, Variant, Version};
 
 use crate::directory_tree_removal::{
-    TreeRemoval, TreeWalk, device_from_stat, is_dot_entry, remove_entry_tree,
+    EntryDeviceReader, TreeRemoval, TreeWalk, device_from_stat, is_dot_entry, remove_entry_tree,
 };
 use crate::local_store::StorageResult;
 
@@ -183,7 +183,11 @@ enum InStoreCreationFailure {
 /// Deletes leftover checkpoints in `<store_directory>/dexzd-snapshot-checkpoints` until
 /// `deadline`; the caller holds the store open.
 pub(crate) fn delete_leftover_snapshot_checkpoints(store_directory: &Path, deadline: Instant) {
-    delete_leftover_snapshot_checkpoints_until(store_directory, &mut || Instant::now() >= deadline);
+    delete_leftover_snapshot_checkpoints_until(
+        store_directory,
+        &mut || Instant::now() >= deadline,
+        &device_from_stat,
+    );
 }
 
 /// Deletes the UUIDv7-named entries of `<store_directory>/dexzd-snapshot-checkpoints` and keeps
@@ -191,10 +195,12 @@ pub(crate) fn delete_leftover_snapshot_checkpoints(store_directory: &Path, deadl
 ///
 /// It stops once `has_expired` returns true. It asks before it opens the store directory, before
 /// it opens the checkpoints directory, before it handles each entry, and before each unlink.
-/// Failures only log; a later call continues.
+/// Failures only log; a later call continues. It reads each entry's device with
+/// `read_entry_device`.
 pub(crate) fn delete_leftover_snapshot_checkpoints_until(
     store_directory: &Path,
     has_expired: &mut dyn FnMut() -> bool,
+    read_entry_device: &EntryDeviceReader,
 ) {
     let checkpoints_path = store_directory.join(SNAPSHOT_CHECKPOINTS_DIRECTORY_NAME);
     let out_of_time = || {
@@ -225,7 +231,13 @@ pub(crate) fn delete_leftover_snapshot_checkpoints_until(
     };
     // Some file systems skip entries that a listing unlinks as it goes, so list again.
     loop {
-        match delete_listed_checkpoints(&checkpoints, &checkpoints_path, device, has_expired) {
+        match delete_listed_checkpoints(
+            &checkpoints,
+            &checkpoints_path,
+            device,
+            has_expired,
+            read_entry_device,
+        ) {
             Ok(CheckpointsPass::RemovedSome) => {}
             Ok(CheckpointsPass::RemovedNone | CheckpointsPass::StoppedAtChangedEntry) => return,
             Ok(CheckpointsPass::OutOfTime) => {
@@ -257,6 +269,7 @@ fn delete_listed_checkpoints(
     checkpoints_path: &Path,
     device: Dev,
     has_expired: &mut dyn FnMut() -> bool,
+    read_entry_device: &EntryDeviceReader,
 ) -> io::Result<CheckpointsPass> {
     let mut pass = CheckpointsPass::RemovedNone;
     for entry in Dir::read_from(checkpoints)? {
@@ -273,7 +286,7 @@ fn delete_listed_checkpoints(
             tracing::info!(path = %path.display(), "kept an entry that is not a snapshot checkpoint");
             continue;
         }
-        let mut walk = TreeWalk::new(device, &device_from_stat, has_expired);
+        let mut walk = TreeWalk::new(device, read_entry_device, has_expired);
         match remove_entry_tree(checkpoints, name, &mut walk) {
             Ok(TreeRemoval::Removed) => {
                 pass = CheckpointsPass::RemovedSome;
@@ -284,6 +297,9 @@ fn delete_listed_checkpoints(
             }
             // Another listing would treat the replacement as stable, so this call stops.
             Ok(TreeRemoval::KeptChangedEntry) => {
+                if walk.has_kept_other_device {
+                    tracing::warn!(path = %path.display(), "kept a leftover snapshot checkpoint that contains another file system");
+                }
                 tracing::warn!(path = %path.display(), "kept a leftover snapshot checkpoint that changed during cleanup; the next start continues");
                 return Ok(CheckpointsPass::StoppedAtChangedEntry);
             }
