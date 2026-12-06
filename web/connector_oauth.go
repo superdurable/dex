@@ -308,7 +308,14 @@ func (setup *connectorSetup) handleOAuthCallback(response http.ResponseWriter, r
 	for _, mapping := range mappings {
 		value, found := connectorOAuthResponseValue(token.raw, mapping.Source)
 		if !found {
-			api.WriteCodedError(response, http.StatusBadGateway, "CONNECTOR_OAUTH_TOKEN_EXCHANGE_FAILED", "Connector OAuth token response is missing a mapped credential")
+			isOptional := slices.ContainsFunc(session.authMethod.Fields, func(field connectorManifestField) bool {
+				return field.Name == mapping.Credential && !field.Required
+			})
+			if isOptional {
+				continue
+			}
+			api.WriteCodedError(response, http.StatusBadGateway, "CONNECTOR_OAUTH_TOKEN_EXCHANGE_FAILED",
+				fmt.Sprintf("Connector OAuth token response is missing mapped credential %q at %q", mapping.Credential, mapping.Source))
 			return
 		}
 		encoded, marshalErr := json.Marshal(value)
