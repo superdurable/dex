@@ -1393,31 +1393,61 @@ func TestPythonEveryHiddenDecisionIsBlocking(t *testing.T) {
 	}
 }
 
-func TestPythonWaitAfterSuppressedRaiseIsReachable(t *testing.T) {
-	sourcePath := scriptFixture(t, "python")
-	source, err := os.ReadFile(sourcePath)
-	require.NoError(t, err)
-	const waitFor = "class FinishStep(Step):\n" +
-		"    def wait_for(self, context, step_input):\n" +
-		"        with suppress(ValueError):\n            raise ValueError(\"recoverable\")\n" +
-		"        return Wait.skip_immediately()\n\n" +
-		"    def execute(self, context, step_input):"
-	modified := strings.Replace(string(source), "class FinishStep(Step):\n    def execute(self, context, step_input):", waitFor, 1)
-	modified = strings.Replace(modified, "from typing import final", "from contextlib import suppress\nfrom typing import final", 1)
-	modified = strings.Replace(modified, "Stream, force_complete, rpc", "Stream, Wait, force_complete, rpc", 1)
-	require.Contains(t, modified, "Wait, force_complete")
-	require.Contains(t, modified, "def wait_for")
-	require.NoError(t, os.WriteFile(sourcePath, []byte(modified), 0o644))
-	graph, err := Analyze(context.Background(), sourcePath, AnalyzeOptions{SchemaVersion: SchemaVersionV2})
-	require.NoError(t, err)
-	for _, diagnostic := range graph.Diagnostics {
-		require.NotEqual(t, "hidden_dex_wait", diagnostic.Code, "%+v", graph.Diagnostics)
+func TestPythonReturnsAfterSuppressedRaiseAreReachable(t *testing.T) {
+	cases := map[string]struct {
+		waitBody      string
+		executeBody   string
+		waitCount     int
+		decisionCount int
+	}{
+		"raise only": {
+			waitBody:      "with suppress(ValueError):\n            raise ValueError(\"recoverable\")\n        return Wait.skip_immediately()",
+			executeBody:   "with suppress(ValueError):\n            raise ValueError(\"recoverable\")\n        return force_complete()",
+			waitCount:     1,
+			decisionCount: 1,
+		},
+		"early raise then return": {
+			waitBody: "with suppress(ValueError):\n            if step_input:\n                raise ValueError(\"recoverable\")\n" +
+				"            return Wait.skip_immediately()\n        return Wait.skip_immediately()",
+			executeBody: "with suppress(ValueError):\n            if step_input:\n                raise ValueError(\"recoverable\")\n" +
+				"            return force_complete()\n        return force_complete()",
+			waitCount:     2,
+			decisionCount: 2,
+		},
 	}
-	hasWait := false
-	for _, node := range graph.Nodes {
-		hasWait = hasWait || (node.Kind == "wait" && node.ParentID == "step:FinishStep")
+	for name, testCase := range cases {
+		t.Run(name, func(t *testing.T) {
+			sourcePath := scriptFixture(t, "python")
+			source, err := os.ReadFile(sourcePath)
+			require.NoError(t, err)
+			step := "class FinishStep(Step):\n" +
+				"    def wait_for(self, context, step_input):\n        " + testCase.waitBody + "\n\n" +
+				"    def execute(self, context, step_input):\n        " + testCase.executeBody + "\n"
+			modified := strings.Replace(string(source), "class FinishStep(Step):\n    def execute(self, context, step_input):\n        return force_complete()\n", step, 1)
+			modified = strings.Replace(modified, "from typing import final", "from contextlib import suppress\nfrom typing import final", 1)
+			modified = strings.Replace(modified, "Stream, force_complete, rpc", "Stream, Wait, force_complete, rpc", 1)
+			require.Contains(t, modified, "Wait, force_complete")
+			require.Contains(t, modified, "def wait_for")
+			require.NoError(t, os.WriteFile(sourcePath, []byte(modified), 0o644))
+			graph, err := Analyze(context.Background(), sourcePath, AnalyzeOptions{SchemaVersion: SchemaVersionV2})
+			require.NoError(t, err)
+			require.True(t, graph.Valid, "%+v", graph.Diagnostics)
+			waitCount, decisionCount := 0, 0
+			for _, node := range graph.Nodes {
+				if node.ParentID != "step:FinishStep" {
+					continue
+				}
+				if node.Kind == "wait" {
+					waitCount++
+				}
+				if node.Kind == "decision" {
+					decisionCount++
+				}
+			}
+			require.Equal(t, testCase.waitCount, waitCount, "%+v", graph.Nodes)
+			require.Equal(t, testCase.decisionCount, decisionCount, "%+v", graph.Nodes)
+		})
 	}
-	require.True(t, hasWait, "%+v", graph.Nodes)
 }
 
 func TestPythonHiddenTimeoutDecisionIsBlocking(t *testing.T) {

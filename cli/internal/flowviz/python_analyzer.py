@@ -15,6 +15,7 @@ from collections import deque
 # Each of these builtins can run code or read and write attributes by computed name.
 # ast.TryStar exists from Python 3.11.
 TRY_STATEMENTS = (ast.Try, ast.TryStar) if hasattr(ast, "TryStar") else (ast.Try,)
+FALLS_THROUGH = "fall_through"
 DYNAMIC_BUILTIN_CALLS = {"getattr", "setattr", "delattr", "__import__", "import_module", "exec", "eval", "globals", "locals"}
 CHANNEL_WAIT_METHODS = {"for_one", "for_n", "at_least", "at_most", "for_range"}
 # A Join is a ChannelMap; these methods wait on its round instance or build its movements.
@@ -2615,37 +2616,63 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
                 has_outcome = self.walk_statements(getattr(statement, "orelse", []), condition, visit) or has_outcome
             elif isinstance(statement, TRY_STATEMENTS):
                 # A finally block that always leaves, by return, raise, break, or continue, replaces pending returns.
-                if not self.statements_end_list(statement.finalbody):
+                if FALLS_THROUGH in self.list_outcomes(statement.finalbody):
                     has_outcome = self.walk_statements(statement.body, condition, visit) or has_outcome
                     for handler in statement.handlers:
                         has_outcome = self.walk_statements(handler.body, self.combine(condition, "exception"), visit) or has_outcome
-                    if not self.statements_end_list(statement.body):
+                    if FALLS_THROUGH in self.list_outcomes(statement.body):
                         has_outcome = self.walk_statements(statement.orelse, condition, visit) or has_outcome
                 has_outcome = self.walk_statements(statement.finalbody, condition, visit) or has_outcome
-            if self.statement_ends_list(statement):
+            if FALLS_THROUGH not in self.statement_outcomes(statement):
                 break
         return has_outcome
 
-    def statements_end_list(self, statements, raise_ends=True):
-        return any(self.statement_ends_list(statement, raise_ends) for statement in statements)
+    def list_outcomes(self, statements):
+        """Returns how a statement list can end; later statements run only after FALLS_THROUGH."""
+        exits = set()
+        for statement in statements:
+            outcomes = self.statement_outcomes(statement)
+            exits |= outcomes - {FALLS_THROUGH}
+            if FALLS_THROUGH not in outcomes:
+                return exits
+        return exits | {FALLS_THROUGH}
 
-    # Loops never end the enclosing list, because a break inside them only leaves the loop.
-    # A context manager may suppress a raise, but never a return, break, or continue.
-    def statement_ends_list(self, statement, raise_ends=True):
-        if isinstance(statement, (ast.Return, ast.Break, ast.Continue)):
-            return True
+    def statement_outcomes(self, statement):
+        if isinstance(statement, ast.Return):
+            return {"return"}
         if isinstance(statement, ast.Raise):
-            return raise_ends
+            return {"raise"}
+        if isinstance(statement, ast.Break):
+            return {"break"}
+        if isinstance(statement, ast.Continue):
+            return {"continue"}
         if isinstance(statement, ast.If):
-            return self.statements_end_list(statement.body, raise_ends) and self.statements_end_list(statement.orelse, raise_ends)
+            return self.list_outcomes(statement.body) | self.list_outcomes(statement.orelse)
         if isinstance(statement, (ast.With, ast.AsyncWith)):
-            return self.statements_end_list(statement.body, raise_ends=False)
+            # A context manager may suppress a raise, but never a return, break, or continue.
+            outcomes = self.list_outcomes(statement.body)
+            return outcomes | {FALLS_THROUGH} if "raise" in outcomes else outcomes
+        if isinstance(statement, (ast.For, ast.AsyncFor, ast.While)):
+            # A break or a finished loop continues after the loop.
+            body = self.list_outcomes(statement.body) - {"break", "continue"}
+            return body | self.list_outcomes(statement.orelse) | {FALLS_THROUGH}
         if isinstance(statement, TRY_STATEMENTS):
-            if self.statements_end_list(statement.finalbody, raise_ends):
-                return True
-            completes = self.statements_end_list(statement.body, raise_ends) or self.statements_end_list(statement.orelse, raise_ends)
-            return completes and all(self.statements_end_list(handler.body, raise_ends) for handler in statement.handlers)
-        return False
+            final = self.list_outcomes(statement.finalbody)
+            if FALLS_THROUGH not in final:
+                return final
+            body = self.list_outcomes(statement.body)
+            outcomes = body - {FALLS_THROUGH}
+            if FALLS_THROUGH in body:
+                outcomes |= self.list_outcomes(statement.orelse)
+            for handler in statement.handlers:
+                outcomes |= self.list_outcomes(handler.body)
+            return outcomes | (final - {FALLS_THROUGH})
+        if isinstance(statement, ast.Match):
+            outcomes = {FALLS_THROUGH}
+            for case in statement.cases:
+                outcomes |= self.list_outcomes(case.body)
+            return outcomes
+        return {FALLS_THROUGH}
 
     def statements_always_return(self, statements):
         if not statements:

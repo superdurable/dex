@@ -25,17 +25,17 @@ pub(crate) struct HandlerOutcome<'source> {
     pub(crate) condition: String,
     /// The return, tail, or local use site that yields `expression`.
     pub(crate) location: Span,
-    /// The branch inside a local's initializer, when the initializer has several.
-    branch_location: Option<Span>,
+    /// The branches entered inside local initializers, outermost first.
+    branch_locations: Vec<Span>,
 }
 
 impl HandlerOutcome<'_> {
     pub(crate) fn located_id(&self, prefix: &str) -> String {
-        let id = located_id(prefix, self.location);
-        match self.branch_location {
-            Some(branch) => located_id(&id, branch),
-            None => id,
-        }
+        self.branch_locations
+            .iter()
+            .fold(located_id(prefix, self.location), |id, branch| {
+                located_id(&id, *branch)
+            })
     }
 }
 
@@ -46,20 +46,21 @@ pub(crate) struct HandlerExits<'source> {
 }
 
 /// The local use site an expression was resolved from, and that local's initializer.
-#[derive(Clone, Copy)]
 struct UseSite<'source> {
     location: Span,
     initializer: &'source Expr,
-    /// The first initializer branch entered; later aliases never replace it.
-    branch: Option<Span>,
+    /// The initializer branches entered so far, outermost first.
+    branches: Vec<Span>,
 }
 
 impl UseSite<'_> {
-    /// Returns the branch position for `expression`, which is part of this initializer.
-    fn branch_of(&self, expression: &Expr) -> Option<Span> {
-        self.branch.or_else(|| {
-            (!std::ptr::eq(self.initializer, peel(expression))).then(|| expression.span())
-        })
+    /// Returns the branch path to `expression`, which is part of this initializer.
+    fn branches_to(&self, expression: &Expr) -> Vec<Span> {
+        let mut branches = self.branches.clone();
+        if !std::ptr::eq(self.initializer, peel(expression)) {
+            branches.push(expression.span());
+        }
+        branches
     }
 }
 
@@ -121,7 +122,7 @@ impl<'source> OutcomeCollector<'_, 'source> {
         &mut self,
         expression: &'source Expr,
         condition: &str,
-        use_site: Option<UseSite<'source>>,
+        use_site: Option<&UseSite<'source>>,
         depth: usize,
     ) {
         if depth >= 24 {
@@ -132,14 +133,16 @@ impl<'source> OutcomeCollector<'_, 'source> {
         } else {
             self.calls.resolve(expression)
         };
+        let alias_site;
         let use_site = if std::ptr::eq(resolved, peel(expression)) {
             use_site
         } else {
-            Some(UseSite {
+            alias_site = UseSite {
                 location: use_site.map_or_else(|| expression.span(), |site| site.location),
                 initializer: resolved,
-                branch: use_site.and_then(|site| site.branch_of(expression)),
-            })
+                branches: use_site.map_or_else(Vec::new, |site| site.branches_to(expression)),
+            };
+            Some(&alias_site)
         };
         match resolved {
             Expr::Block(block) => {
@@ -196,17 +199,17 @@ impl<'source> OutcomeCollector<'_, 'source> {
         &mut self,
         expression: &'source Expr,
         condition: &str,
-        use_site: Option<UseSite<'source>>,
+        use_site: Option<&UseSite<'source>>,
     ) {
-        let (location, branch_location) = match use_site {
-            Some(site) => (site.location, site.branch_of(expression)),
-            None => (expression.span(), None),
+        let (location, branch_locations) = match use_site {
+            Some(site) => (site.location, site.branches_to(expression)),
+            None => (expression.span(), Vec::new()),
         };
         self.exits.outcomes.push(HandlerOutcome {
             expression,
             condition: condition.to_owned(),
             location,
-            branch_location,
+            branch_locations,
         });
     }
 
@@ -214,7 +217,7 @@ impl<'source> OutcomeCollector<'_, 'source> {
         &mut self,
         block: &'source Block,
         condition: &str,
-        use_site: Option<UseSite<'source>>,
+        use_site: Option<&UseSite<'source>>,
         depth: usize,
     ) {
         if let Some(tail) = block_tail(block) {
@@ -231,7 +234,7 @@ impl<'source> OutcomeCollector<'_, 'source> {
         target: &'source Expr,
         breaks: BreakValues<'source>,
         condition: &str,
-        use_site: Option<UseSite<'source>>,
+        use_site: Option<&UseSite<'source>>,
         depth: usize,
     ) {
         if breaks.hides_break {

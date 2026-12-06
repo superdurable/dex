@@ -258,6 +258,47 @@ func TestRustAnalyzerLocalBranchesGetDistinctNodes(t *testing.T) {
 	}
 }
 
+func TestRustAnalyzerNestedAliasBranchesGetDistinctNodes(t *testing.T) {
+	requireRustAnalyzerCargo(t)
+	source := filepath.Join("testdata", "rust", "shapes", "hidden_handlers.rs")
+	contents, err := os.ReadFile(source)
+	require.NoError(t, err)
+	const execute = "let preferred = if ready { StepDecision::force_complete(()) } else { StepDecision::graceful_complete(()) };\n" +
+		"        let select_preferred = !ready;\n" +
+		"        let decision = if select_preferred { preferred } else { StepDecision::force_complete(()) };\n" +
+		"        Ok(decision)"
+	graph := analyzeRustHiddenExecute(t, source, contents, execute, "")
+	modified := rustHiddenExecuteSource(t, contents, execute, "")
+	lines := strings.Split(modified, "\n")
+	useLine, useColumn := sourcePosition(t, modified, "        Ok(decision)", "decision)")
+	outerLine, _ := sourcePosition(t, modified, "let decision = if select_preferred", "if select_preferred")
+	innerLine, _ := sourcePosition(t, modified, "let preferred = if ready", "if ready")
+	aliasColumn := strings.Index(lines[outerLine-1], "preferred }") + 1
+	outerForceColumn := strings.Index(lines[outerLine-1], "StepDecision::force_complete") + 1
+	innerForceColumn := strings.Index(lines[innerLine-1], "StepDecision::force_complete") + 1
+	innerGracefulColumn := strings.Index(lines[innerLine-1], "StepDecision::graceful_complete") + 1
+	returnID := fmt.Sprintf("decision:step:Start:%d:%d", useLine, useColumn)
+	expected := map[string]string{
+		fmt.Sprintf("%s:%d:%d:%d:%d", returnID, outerLine, aliasColumn, innerLine, innerForceColumn):    "(select_preferred) && (ready)",
+		fmt.Sprintf("%s:%d:%d:%d:%d", returnID, outerLine, aliasColumn, innerLine, innerGracefulColumn): "(select_preferred) && (!(ready))",
+		fmt.Sprintf("%s:%d:%d", returnID, outerLine, outerForceColumn):                                  "!(select_preferred)",
+	}
+	found := 0
+	for _, node := range graph.Nodes {
+		condition, ok := expected[node.ID]
+		if !ok {
+			continue
+		}
+		found++
+		require.Equal(t, "decision", node.Kind)
+		require.Equal(t, condition, node.Condition, node.ID)
+		require.Equal(t, "step:Start", node.ParentID)
+		require.Equal(t, useLine, node.Span.StartLine)
+		require.Equal(t, useColumn, node.Span.StartColumn)
+	}
+	require.Equal(t, len(expected), found, "%v %+v", expected, graph.Nodes)
+}
+
 func TestRustAnalyzerBreakConditionsAndAsyncResources(t *testing.T) {
 	requireRustAnalyzerCargo(t)
 	source := filepath.Join("testdata", "rust", "workflow.rs")
