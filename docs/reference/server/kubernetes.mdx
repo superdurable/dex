@@ -134,6 +134,12 @@ and then the node releases the lease. Other open calls end with
 **UNAVAILABLE**, so clients retry on the new active process. The metrics
 listener closes last. This teardown has its own budget of about 15 seconds.
 
+A termination signal that arrives while the node is still starting also stops
+within that budget. Background work that startup began, such as deleting
+hard-delete uploads that a crash left behind, gets up to 2 seconds, as during a
+normal shutdown. The next start finishes that work. Changed in 0.1.40: earlier
+releases waited for that work without a limit.
+
 The **Step attempt drain ended** log records **attempts_waited**,
 **attempts_finished**, and **attempts_running**, including attempts still waiting
 for their final commit. Its **outcome** field is **completed** when every attempt

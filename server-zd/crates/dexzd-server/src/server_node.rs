@@ -59,7 +59,7 @@ use crate::worker_rpc_invoker::PullWorkerRpcInvoker;
 pub(crate) use search_projection::SearchOutboxWatermarks;
 
 use attribute_sync::{AttributeStores, AttributeSyncService, AttributeSyncStart};
-use bounded_teardown::BoundedTeardown;
+use bounded_teardown::{BoundedTeardown, run_startup_teardown_step};
 use grpc_server::{GrpcServer, GrpcSettings, HandedOverConnections, PublicServices};
 pub(crate) use lease_validity_watchdog::LeaseValidityWatchdog;
 use node_lifecycle::{
@@ -678,9 +678,7 @@ impl ServerNode {
                 match search_projection::builtin_search_backend(config, &engine, partition_count) {
                     Ok(search_backend) => (Some(search_backend), None),
                     Err(error) => {
-                        registry.close_long_polls();
-                        stop_rpc_tasks(&registry).await;
-                        effect_tasks.shutdown().await;
+                        stop_startup_tasks(&registry, effect_tasks).await;
                         if let Err(release_error) = engine.shutdown().await {
                             tracing::error!(
                                 error = %release_error,
@@ -959,10 +957,15 @@ fn embedded_s3_stop_budget(teardown: &BoundedTeardown) -> Duration {
 /// Stops what the hooks factory started when the engine start ended without serving.
 async fn stop_startup_parts(parts: Option<ServerNodeStartupParts>) {
     if let Some(parts) = parts {
-        parts.registry.close_long_polls();
-        stop_rpc_tasks(&parts.registry).await;
-        parts.effect_tasks.shutdown().await;
+        stop_startup_tasks(&parts.registry, parts.effect_tasks).await;
     }
+}
+
+async fn stop_startup_tasks(registry: &FlowCoordinatorRegistry, effect_tasks: EffectTasksHandle) {
+    registry.close_long_polls();
+    stop_rpc_tasks(registry).await;
+    let stopped = effect_tasks.shutdown();
+    run_startup_teardown_step("effect tasks", EFFECT_TASKS_STOP_BUDGET, stopped).await;
 }
 
 async fn stop_rpc_tasks(registry: &FlowCoordinatorRegistry) {

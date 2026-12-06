@@ -102,6 +102,21 @@ impl BoundedTeardown {
     }
 }
 
+/// Runs `step` of a start that ended without serving; abandoning it after `budget` sets no exit status.
+pub(super) async fn run_startup_teardown_step(
+    name: &'static str,
+    budget: Duration,
+    step: impl Future<Output = ()>,
+) {
+    if tokio::time::timeout(budget, step).await.is_err() {
+        tracing::warn!(
+            step = name,
+            budget_milliseconds = budget.as_millis(),
+            "a startup teardown step did not finish within its budget; abandoning it"
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
