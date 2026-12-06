@@ -57,9 +57,13 @@ from dex._payload_message_codec import (
     PayloadMessageCodec,
     PayloadScope,
 )
+from dex._async_worker_dispatcher import AsyncWorkerDispatcher
 from dex._pull_worker import PullStream, PullWorkerRuntime
+from dex._server_protocol import NegotiatedServerProtocol
 from dex._value_hydrator import BlobHydrationError
 from dex._value_mapper import ValueMapper
+from dex._worker_dispatcher import WorkerDispatcher
+from dex.runtime_errors import BlobMessageTooLargeError
 from dex.codec import CodecRegistry
 from dex.dexpb import dex_pb2 as pb
 from dex.worker_options import PullWorkerOptions
@@ -923,6 +927,45 @@ def _raised(error: BaseException) -> BaseException:
         return caught
 
 
+class _FailingHydrator:
+    def __init__(self, failure: BaseException) -> None:
+        self._failure = failure
+
+    def rpc_request(self, original: pb.InvokeWorkerRPCRequest) -> None:
+        raise self._failure
+
+
+class _FailingAsyncHydrator(_FailingHydrator):
+    async def rpc_request(self, original: pb.InvokeWorkerRPCRequest) -> None:  # type: ignore[override]
+        raise self._failure
+
+
+def _hydration_failure(failure: BaseException, *, is_async: bool) -> BaseException:
+    """Return the exception that Worker request hydration raises for ``failure``."""
+    registry = Registry([])
+    values = ValueMapper(registry.codec_registry)
+    try:
+        if is_async:
+            async_dispatcher = AsyncWorkerDispatcher(
+                registry,
+                values,
+                cast(Any, _FailingAsyncHydrator(failure)),
+                NegotiatedServerProtocol(),
+            )
+            asyncio.run(async_dispatcher.invoke_rpc(pb.InvokeWorkerRPCRequest()))
+        else:
+            dispatcher = WorkerDispatcher(
+                registry,
+                values,
+                cast(Any, _FailingHydrator(failure)),
+                NegotiatedServerProtocol(),
+            )
+            dispatcher.invoke_rpc(pb.InvokeWorkerRPCRequest())
+    except BaseException as caught:
+        return caught
+    raise AssertionError("hydration did not fail")
+
+
 def test_worker_error_text_is_encrypted_except_sdk_blob_errors() -> None:
     user_error = asyncio.run(
         _sent_worker_error(_raised(RuntimeError("card 4242")), options())
@@ -930,13 +973,32 @@ def test_worker_error_text_is_encrypted_except_sdk_blob_errors() -> None:
     assert user_error.detail.startswith(ENCODED_TEXT_PREFIX)
     assert user_error.stack_trace.startswith(ENCODED_TEXT_PREFIX)
     assert user_error.error_type.endswith("RuntimeError")
-    blob_error = asyncio.run(
-        _sent_worker_error(
-            _raised(BlobHydrationError("LoadBlobs omitted blob b1")), options()
+    for is_async in (False, True):
+        blob_error = asyncio.run(
+            _sent_worker_error(
+                _hydration_failure(
+                    BlobHydrationError("LoadBlobs omitted blob b1"), is_async=is_async
+                ),
+                options(),
+            )
         )
-    )
-    assert blob_error.detail == "LoadBlobs omitted blob b1"
-    assert blob_error.stack_trace.startswith(ENCODED_TEXT_PREFIX)
+        assert blob_error.detail == "LoadBlobs omitted blob b1"
+        assert blob_error.stack_trace.startswith(ENCODED_TEXT_PREFIX)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        BlobHydrationError("card 4242"),
+        BlobMessageTooLargeError("flow-1", "b1", "card 4242"),
+    ],
+)
+def test_worker_encrypts_blob_errors_that_a_handler_raises(
+    failure: BaseException,
+) -> None:
+    sent = asyncio.run(_sent_worker_error(_raised(failure), options()))
+    assert sent.detail.startswith(ENCODED_TEXT_PREFIX)
+    assert "card 4242" not in sent.detail
 
 
 def test_worker_error_falls_back_to_fixed_text_when_encryption_fails() -> None:

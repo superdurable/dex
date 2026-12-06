@@ -37,7 +37,7 @@ from dex._payload_message_codec import (
     PayloadScope,
     untrusted_payload_error_fields,
 )
-from dex._value_hydrator import BlobHydrationError, worker_request_payload_scope
+from dex._value_hydrator import is_sdk_hydration_failure, worker_request_payload_scope
 from dex._pull_slot_streams import (
     RPC_ONLY_QUEUE,
     STEP_AND_RPC_QUEUE,
@@ -54,7 +54,6 @@ from dex.payload_encryption import (
     PayloadEncryptionError,
 )
 from dex.pull_registration import PullSlotStreamState, _PullRegistration
-from dex.runtime_errors import BlobMessageTooLargeError
 from dex.worker_options import PullWorkerOptions
 
 _LOGGER = logging.getLogger(__name__)
@@ -1155,8 +1154,7 @@ class PullStream:
         # The Server matches SDK blob errors; SDK texts never hold payload content.
         plaintext_fields = (
             frozenset((WORKER_ERROR_DETAIL_FIELD,))
-            if payload_failure_detail is not None
-            or issubclass(type(failure), _SDK_PLAINTEXT_FAILURE_TYPES)
+            if payload_failure_detail is not None or is_sdk_hydration_failure(failure)
             else frozenset()
         )
         try:
@@ -1388,7 +1386,6 @@ def _task_deadline_seconds(task: pb.PollWorkerTask) -> float | None:
         ) from failure
 
 
-_SDK_PLAINTEXT_FAILURE_TYPES = (BlobHydrationError, BlobMessageTooLargeError)
 _PAYLOAD_FAILURE_ERROR_TYPE = "dex.payload_encryption.PayloadEncryptionError"
 
 

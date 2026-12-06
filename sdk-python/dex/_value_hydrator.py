@@ -9,6 +9,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from typing import cast
 
@@ -38,6 +40,39 @@ def _is_hard_delete_blob_id(blob_id: str) -> bool:
 
 class BlobHydrationError(RuntimeError):
     """SDK-generated blob loading failure; the Server matches its plaintext text."""
+
+
+# Only exceptions that Worker request hydration raised carry this token.
+_SDK_HYDRATION_FAILURE_TOKEN = object()
+_SDK_HYDRATION_FAILURE_ATTRIBUTE = "_dex_sdk_hydration_failure"
+_SDK_HYDRATION_FAILURE_TYPES = (BlobHydrationError, BlobMessageTooLargeError)
+
+
+@contextmanager
+def sdk_hydration_failures() -> Iterator[None]:
+    """Mark blob failures raised inside the block as raised by Worker request hydration."""
+    try:
+        yield
+    except _SDK_HYDRATION_FAILURE_TYPES as failure:
+        with suppress(Exception):
+            vars(failure)[
+                _SDK_HYDRATION_FAILURE_ATTRIBUTE
+            ] = _SDK_HYDRATION_FAILURE_TOKEN
+        raise
+
+
+def is_sdk_hydration_failure(failure: BaseException) -> bool:
+    """Return whether Worker request hydration raised ``failure``, never raising.
+
+    A handler can raise the same types, but it cannot hold the token.
+    """
+    if not issubclass(type(failure), _SDK_HYDRATION_FAILURE_TYPES):
+        return False
+    try:
+        marker = vars(failure).get(_SDK_HYDRATION_FAILURE_ATTRIBUTE)
+    except BaseException:
+        return False
+    return marker is _SDK_HYDRATION_FAILURE_TOKEN
 
 
 def worker_request_payload_scope(flow_type: str, context: pb.Context) -> PayloadScope:
