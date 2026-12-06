@@ -380,6 +380,39 @@ fn a_file_of_history_and_value_deletions_compacts_without_a_manual_compaction() 
     }
 }
 
+#[test]
+fn value_blob_files_use_the_configured_minimum_size() {
+    const BLOB_MIN_VALUE_BYTES: u64 = 128 * 1024;
+    let directory = tempfile::tempdir().expect("temporary directory exists");
+    let path = directory.path().join("db");
+    let options = RocksDbStoreOptions {
+        blob_min_value_bytes: BLOB_MIN_VALUE_BYTES,
+        ..RocksDbStoreOptions::default()
+    };
+    let store = RocksDbLocalStore::open(&path, options).expect("opens");
+    let minimum_size = usize::try_from(BLOB_MIN_VALUE_BYTES).expect("minimum size fits usize");
+
+    let mut below_threshold = WriteBatch::new();
+    below_threshold.put(ColumnFamily::Value, vec![1], noise(1, minimum_size - 1));
+    store
+        .write(below_threshold)
+        .expect("value below threshold writes");
+    store
+        .flush_for_test(ColumnFamily::Value)
+        .expect("values flush");
+    assert_eq!(blob_file_count(&path), 0);
+
+    let mut at_threshold = WriteBatch::new();
+    at_threshold.put(ColumnFamily::Value, vec![2], noise(2, minimum_size));
+    store
+        .write(at_threshold)
+        .expect("value at threshold writes");
+    store
+        .flush_for_test(ColumnFamily::Value)
+        .expect("values flush");
+    assert_eq!(blob_file_count(&path), 1);
+}
+
 // Large-value deletions stay below the count trigger, and long-lived values pin shared blob files.
 #[test]
 fn deleted_large_values_release_their_blob_files_without_a_manual_compaction() {

@@ -1140,6 +1140,7 @@ before it stops the node. Each key takes effect when the node starts.
 | **localStorage.writeBufferBytes** | 67108864 (64 MiB) | Size of one RocksDB memtable for each column family. RocksDB keeps up to two memtables for each of the six column families, so memtables can use 12 times this value (768 MiB at the default) in addition to **localStorage.blockCacheBytes**. **localStorage.maxWalBytes** forces flushes when the write-ahead log reaches it, so raise it together with this value. Must be from 64 KiB to **localStorage.maxWalBytes**. Since 0.1.31, **objectStore.provider: tencentCOS** also limits it to 1 GiB, because each snapshot file is one object of at most 5 GiB. |
 | **localStorage.maxBackgroundJobs** | Half the CPUs available to the process, from 2 to 1024 | Most RocksDB flushes and compactions that run at once. RocksDB starts one thread for each job. An explicit value must be from 1 to 1024. |
 | **localStorage.maxSubcompactions** | 1 | Threads that one RocksDB compaction may split into. A larger value can reduce write stalls under sustained writes. |
+| **values.blobDbMinValueBytes** | 65536 (64 KiB) | Minimum value size that RocksDB places in local blob files. Must exceed **values.wireInlineThresholdBytes** and be at most **values.maxValueBytes**. |
 
 The node logs the resolved **applierLanes** and **maxBackgroundJobs** values at
 startup.

@@ -169,9 +169,8 @@ pub enum AttributeStoreColumnNaming {
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct AttributeStoreEntryConfig {
-    /// Defaults to empty, which is invalid. Must be postgres. The Go Dex Server's mysql, databricks,
-    /// snowflake, and mongodb fail validation; keep those stores on the Go Dex Server. Immutable
-    /// after startup.
+    /// Defaults to empty, which is invalid. Only postgres is supported. The mysql, databricks,
+    /// snowflake, and mongodb types fail validation. Immutable after startup.
     #[serde(rename = "type")]
     pub store_type: AttributeStoreType,
     /// Defaults to empty. PostgreSQL connection string, such as
@@ -378,7 +377,7 @@ impl AttributeStoreEntryConfig {
                 return Err(invalid(
                     "type",
                     format!(
-                        "{} is not supported by dex-server-zd, which supports only postgres; keep this store on the Go Dex Server",
+                        "{} is not supported by dex-server-zd; only postgres is supported",
                         unsupported.yaml_name()
                     ),
                 ));

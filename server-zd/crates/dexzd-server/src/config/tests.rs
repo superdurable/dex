@@ -2320,12 +2320,12 @@ fn attribute_store_validation_accepts_only_postgres_with_go_rules() {
         (
             "      type: mysql\n      dsn: root@tcp(localhost)/app\n      tableName: orders\n",
             "type",
-            "supports only postgres",
+            "mysql is not supported by dex-server-zd; only postgres is supported",
         ),
         (
             "      type: mongodb\n      dsn: mongodb://localhost\n      databaseName: app\n      collectionName: orders\n",
             "type",
-            "supports only postgres",
+            "mongodb is not supported by dex-server-zd; only postgres is supported",
         ),
         (
             "      dsn: postgres://localhost/app\n      tableName: orders\n",
