@@ -86,10 +86,7 @@ impl HealthStatus {
     }
 }
 
-/// Whether one gRPC server instance serves public calls; its health service's readiness follows it.
-///
-/// The process shares one health reporter across instances, so a newer serving instance can report
-/// SERVING while an older one refuses public calls. Each instance keeps its own switch.
+/// Whether one gRPC server instance serves public calls; the shared reporter cannot tell instances apart.
 #[derive(Clone, Debug)]
 pub struct InstancePublicCalls {
     is_serving: Arc<AtomicBool>,
