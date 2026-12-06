@@ -19,8 +19,7 @@ use rustix::io::Errno;
 use uuid::{Uuid, Variant, Version};
 
 use crate::directory_tree_removal::{
-    TreeRemoval, TreeWalk, device_from_stat, is_dot_entry, remove_directory_tree_on_parent_device,
-    remove_entry_tree,
+    TreeRemoval, TreeWalk, device_from_stat, is_dot_entry, remove_entry_tree,
 };
 use crate::local_store::StorageResult;
 
@@ -164,31 +163,12 @@ impl Drop for SnapshotTemporaryDirectory {
                 store_directory,
                 name,
             } => delete_checkpoint(store_directory, name),
-            TemporaryDirectoryRemoval::Legacy => delete_legacy_directory(&self.path),
+            TemporaryDirectoryRemoval::Legacy => fs::remove_dir_all(&self.path),
         };
         if let Err(error) = removed {
             tracing::warn!(path = %self.path.display(), %error, "failed to remove snapshot temporary directory");
         }
     }
-}
-
-/// Removes the legacy checkpoint directory at `path` on its parent's device; a kept mount only
-/// logs a warning.
-///
-/// Returns the I/O error of the removal.
-fn delete_legacy_directory(path: &Path) -> io::Result<()> {
-    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-        return Err(io::Error::other(
-            "a legacy snapshot directory path has no parent",
-        ));
-    };
-    // A relative one-component path has an empty parent: the current directory.
-    let parent = if parent.as_os_str().is_empty() {
-        Path::new(".")
-    } else {
-        parent
-    };
-    remove_directory_tree_on_parent_device(parent, name).map(|_| ())
 }
 
 /// Which step of creating the in-store checkpoint directory failed.
@@ -300,6 +280,9 @@ fn delete_listed_checkpoints(
             Ok(TreeRemoval::KeptOnOtherDevice) => {
                 tracing::warn!(path = %path.display(), "kept a leftover snapshot checkpoint that contains another file system");
             }
+            Ok(TreeRemoval::KeptChangedEntry) => {
+                tracing::warn!(path = %path.display(), "kept a leftover snapshot checkpoint that changed during cleanup");
+            }
             Ok(TreeRemoval::OutOfTime) => return Ok(CheckpointsPass::OutOfTime),
             Err(error) => {
                 tracing::warn!(path = %path.display(), %error, "failed to delete a leftover snapshot checkpoint");
@@ -399,6 +382,9 @@ fn delete_checkpoint(store_directory: &Path, name: &CStr) -> io::Result<()> {
         TreeRemoval::Removed => Ok(()),
         TreeRemoval::KeptOnOtherDevice | TreeRemoval::OutOfTime => Err(io::Error::other(
             "part of the directory is on another file system",
+        )),
+        TreeRemoval::KeptChangedEntry => Err(io::Error::other(
+            "part of the directory changed during cleanup",
         )),
     }
 }

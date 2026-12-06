@@ -31,7 +31,8 @@ pub enum DirectoryTreeRemoval {
     /// Part of the tree is on a different device than the parent, such as a mount point, and
     /// stays.
     KeptOnOtherDevice,
-    /// The entry is no longer the directory that was listed, so it stays.
+    /// The entry, or a directory in its tree, is no longer the directory that was listed or
+    /// opened, so it stays.
     KeptChangedEntry,
 }
 
@@ -116,9 +117,10 @@ impl ParentDirectory {
     /// directory's device. Logs a warning for each kept tree.
     ///
     /// Returns [`DirectoryTreeRemoval::Removed`] when the entry is gone, also when it was already
-    /// missing. Returns [`DirectoryTreeRemoval::KeptChangedEntry`] when the name no longer refers
-    /// to the listed directory, and [`DirectoryTreeRemoval::KeptOnOtherDevice`] when part of its
-    /// tree is on another device. Returns the first I/O error of removing an entry.
+    /// missing. Returns [`DirectoryTreeRemoval::KeptOnOtherDevice`] when part of its tree is on
+    /// another device, the entry itself included, and
+    /// [`DirectoryTreeRemoval::KeptChangedEntry`] when it or a directory in its tree changed
+    /// identity. Returns the first I/O error of removing an entry.
     pub fn remove_child_directory_tree(
         &self,
         child: &ChildDirectory,
@@ -139,57 +141,38 @@ impl ParentDirectory {
             Err(Errno::NOENT) => return Ok(DirectoryTreeRemoval::Removed),
             Err(error) => return Err(error.into()),
         };
-        if !is_same_file(&current, &child.listed) {
-            return Ok(self.keep_changed_entry(name));
-        }
-        let directory = match openat(
-            &self.directory,
-            name,
-            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::empty(),
-        ) {
-            Ok(directory) => directory,
-            Err(Errno::NOENT) => return Ok(DirectoryTreeRemoval::Removed),
-            Err(Errno::LOOP | Errno::NOTDIR) => return Ok(self.keep_changed_entry(name)),
-            Err(error) => return Err(error.into()),
-        };
-        let opened = fstat(&directory)?;
-        if !is_same_file(&opened, &child.listed) {
-            return Ok(self.keep_changed_entry(name));
-        }
         let mut never_expires = || false;
         let mut walk = TreeWalk::new(self.device, read_entry_device, &mut never_expires);
-        let removal = if read_entry_device(name, &opened) == self.device {
-            remove_opened_directory_tree(&self.directory, name, &directory, &mut walk)
-        } else {
+        // A mount root may refuse a read-only open, so the device is checked before opening.
+        let removal = if read_entry_device(name, &current) != self.device {
             walk.keep_other_device()
+        } else if !is_same_file(&current, &child.listed) {
+            walk.keep_changed_entry()
+        } else {
+            remove_directory_entry(&self.directory, name, &child.listed, &mut walk)
         };
-        self.finish_removal(name, removal, walk.has_kept_other_device)
+        self.finish_removal(name, removal, &walk)
     }
 
-    /// Logs that entry `name` changed since it was listed.
-    ///
-    /// Returns [`DirectoryTreeRemoval::KeptChangedEntry`].
-    fn keep_changed_entry(&self, name: &CStr) -> DirectoryTreeRemoval {
-        tracing::warn!(path = %self.entry_path(name).display(), "kept a directory entry that changed after it was listed");
-        DirectoryTreeRemoval::KeptChangedEntry
-    }
-
-    /// Logs a tree kept on another device, even when `removal` failed later.
+    /// Logs each kind of kept tree that `walk` found, even when `removal` failed later.
     ///
     /// Returns the public result of `removal`, or its I/O error.
     fn finish_removal(
         &self,
         name: &CStr,
         removal: io::Result<TreeRemoval>,
-        has_kept_other_device: bool,
+        walk: &TreeWalk<'_>,
     ) -> io::Result<DirectoryTreeRemoval> {
-        if has_kept_other_device {
+        if walk.has_kept_other_device {
             tracing::warn!(path = %self.entry_path(name).display(), "kept a directory tree on a different device than its parent; unmount it, then delete the directory by hand");
+        }
+        if walk.has_kept_changed_entry {
+            tracing::warn!(path = %self.entry_path(name).display(), "kept a directory entry that changed during cleanup");
         }
         match removal? {
             TreeRemoval::Removed => Ok(DirectoryTreeRemoval::Removed),
             TreeRemoval::KeptOnOtherDevice => Ok(DirectoryTreeRemoval::KeptOnOtherDevice),
+            TreeRemoval::KeptChangedEntry => Ok(DirectoryTreeRemoval::KeptChangedEntry),
             TreeRemoval::OutOfTime => Err(io::Error::other(
                 "removing a directory tree stopped at a time limit",
             )),
@@ -206,7 +189,9 @@ impl ParentDirectory {
 ///
 /// Returns [`DirectoryTreeRemoval::Removed`] when the entry is gone, also when it was already
 /// missing, or [`DirectoryTreeRemoval::KeptOnOtherDevice`], after logging a warning, when part
-/// of its tree is on another device. Returns `InvalidInput` for a name that is empty, `.`,
+/// of its tree is on another device. Returns [`DirectoryTreeRemoval::KeptChangedEntry`], after
+/// logging a warning, when a directory of the tree changed identity during removal. Returns
+/// `InvalidInput` for a name that is empty, `.`,
 /// `..`, or contains `/` or a NUL byte, before any file system call. Returns the first I/O
 /// error otherwise, such as when `parent` cannot be opened or an entry cannot be removed.
 pub fn remove_directory_tree_on_parent_device(
@@ -232,7 +217,7 @@ pub(crate) fn remove_directory_tree_with_device_reader(
         &mut never_expires,
     );
     let removal = remove_entry_tree(&parent_directory.directory, &entry_name, &mut walk);
-    parent_directory.finish_removal(&entry_name, removal, walk.has_kept_other_device)
+    parent_directory.finish_removal(&entry_name, removal, &walk)
 }
 
 /// Returns `name` as one directory entry name.
@@ -270,6 +255,8 @@ pub(crate) enum TreeRemoval {
     Removed,
     /// Part of the tree is on another device, such as a mount point, and stays.
     KeptOnOtherDevice,
+    /// A directory of the tree changed identity during removal, so it stays.
+    KeptChangedEntry,
     OutOfTime,
 }
 
@@ -280,6 +267,8 @@ pub(crate) struct TreeWalk<'a> {
     has_expired: &'a mut dyn FnMut() -> bool,
     /// Whether any subtree stayed because it is on another device.
     pub(crate) has_kept_other_device: bool,
+    /// Whether any directory stayed because it changed identity.
+    pub(crate) has_kept_changed_entry: bool,
 }
 
 impl<'a> TreeWalk<'a> {
@@ -294,6 +283,7 @@ impl<'a> TreeWalk<'a> {
             read_entry_device,
             has_expired,
             has_kept_other_device: false,
+            has_kept_changed_entry: false,
         }
     }
 
@@ -303,6 +293,14 @@ impl<'a> TreeWalk<'a> {
     fn keep_other_device(&mut self) -> io::Result<TreeRemoval> {
         self.has_kept_other_device = true;
         Ok(TreeRemoval::KeptOnOtherDevice)
+    }
+
+    /// Records a directory kept because its name now refers to another file.
+    ///
+    /// Returns [`TreeRemoval::KeptChangedEntry`].
+    fn keep_changed_entry(&mut self) -> io::Result<TreeRemoval> {
+        self.has_kept_changed_entry = true;
+        Ok(TreeRemoval::KeptChangedEntry)
     }
 }
 
@@ -329,6 +327,19 @@ pub(crate) fn remove_entry_tree(
         }
         return unlink_entry(parent, name, AtFlags::empty());
     }
+    remove_directory_entry(parent, name, &entry, walk)
+}
+
+/// Opens directory entry `name` of `parent`, which `observed` describes, and removes its tree.
+///
+/// Returns what it removed, or the first I/O error. A name that now refers to another file is
+/// kept as [`TreeRemoval::KeptChangedEntry`].
+fn remove_directory_entry(
+    parent: &impl AsFd,
+    name: &CStr,
+    observed: &Stat,
+    walk: &mut TreeWalk<'_>,
+) -> io::Result<TreeRemoval> {
     let directory = match openat(
         parent,
         name,
@@ -337,29 +348,34 @@ pub(crate) fn remove_entry_tree(
     ) {
         Ok(directory) => directory,
         Err(Errno::NOENT) => return Ok(TreeRemoval::Removed),
+        Err(Errno::LOOP | Errno::NOTDIR) => return walk.keep_changed_entry(),
         Err(error) => return Err(error.into()),
     };
-    // The entry may have been replaced after statat.
-    if (walk.read_entry_device)(name, &fstat(&directory)?) != walk.device {
+    let opened = fstat(&directory)?;
+    if (walk.read_entry_device)(name, &opened) != walk.device {
         return walk.keep_other_device();
     }
-    remove_opened_directory_tree(parent, name, &directory, walk)
+    if !is_same_file(&opened, observed) {
+        return walk.keep_changed_entry();
+    }
+    remove_opened_directory_tree(parent, name, &directory, &opened, walk)
 }
 
-/// Removes the tree of `directory`, opened as entry `name` of `parent`, then the entry itself.
-/// A failing child does not stop its siblings; the first failure is returned at the end.
+/// Removes the tree of `directory`, opened as entry `name` of `parent` with identity `opened`,
+/// then the entry itself while `name` still refers to it.
 ///
 /// Returns what it removed, or the first I/O error.
 fn remove_opened_directory_tree(
     parent: &impl AsFd,
     name: &CStr,
     directory: &OwnedFd,
+    opened: &Stat,
     walk: &mut TreeWalk<'_>,
 ) -> io::Result<TreeRemoval> {
-    let mut is_complete = true;
-    let mut first_failure = None;
+    let mut kept = None;
     loop {
         let mut has_removed_entry = false;
+        let mut has_kept_changed_child = false;
         for child in Dir::read_from(directory)? {
             let child = child?;
             if is_dot_entry(child.file_name()) {
@@ -368,28 +384,33 @@ fn remove_opened_directory_tree(
             if (walk.has_expired)() {
                 return Ok(TreeRemoval::OutOfTime);
             }
-            match remove_entry_tree(directory, child.file_name(), walk) {
-                Ok(TreeRemoval::Removed) => has_removed_entry = true,
-                Ok(TreeRemoval::KeptOnOtherDevice) => is_complete = false,
-                Ok(TreeRemoval::OutOfTime) => return Ok(TreeRemoval::OutOfTime),
-                Err(error) => {
-                    first_failure.get_or_insert(error);
+            match remove_entry_tree(directory, child.file_name(), walk)? {
+                TreeRemoval::Removed => has_removed_entry = true,
+                TreeRemoval::KeptOnOtherDevice => kept = Some(TreeRemoval::KeptOnOtherDevice),
+                TreeRemoval::KeptChangedEntry => {
+                    has_kept_changed_child = true;
+                    kept.get_or_insert(TreeRemoval::KeptChangedEntry);
                 }
+                TreeRemoval::OutOfTime => return Ok(TreeRemoval::OutOfTime),
             }
         }
         // Some file systems skip entries that a listing unlinks as it goes, so list again.
-        if !has_removed_entry {
+        // Another listing would treat a replaced entry as stable.
+        if !has_removed_entry || has_kept_changed_child {
             break;
         }
     }
-    if let Some(failure) = first_failure {
-        return Err(failure);
-    }
-    if !is_complete {
-        return Ok(TreeRemoval::KeptOnOtherDevice);
+    if let Some(kept) = kept {
+        return Ok(kept);
     }
     if (walk.has_expired)() {
         return Ok(TreeRemoval::OutOfTime);
+    }
+    match statat(parent, name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(current) if !is_same_file(&current, opened) => return walk.keep_changed_entry(),
+        Ok(_) => {}
+        Err(Errno::NOENT) => return Ok(TreeRemoval::Removed),
+        Err(error) => return Err(error.into()),
     }
     unlink_entry(parent, name, AtFlags::REMOVEDIR)
 }

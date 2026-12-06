@@ -6,6 +6,7 @@
 //
 // SPDX-License-Identifier: LicenseRef-Sustainable-Use-1.0
 
+use std::cell::Cell;
 use std::ffi::{CStr, OsStr};
 use std::fs;
 use std::io::ErrorKind;
@@ -201,39 +202,155 @@ fn a_listed_directory_replaced_before_removal_is_kept() {
         read(&tree.parent.join("moved").join("000001.sst")),
         b"table"
     );
-    assert_eq!(
-        warnings.messages(),
-        ["kept a directory entry that changed after it was listed"]
-    );
+    assert_eq!(warnings.messages(), [KEPT_CHANGED_ENTRY_WARNING]);
 }
 
 #[test]
-fn a_kept_mount_is_reported_when_a_sibling_fails() {
+fn a_listed_directory_replaced_after_it_was_opened_keeps_the_replacement() {
     let tree = SetAsideTree::new();
-    let locked = tree.store.join("locked");
-    fs::create_dir(&locked).expect("locked directory");
+    let warnings = WarningMessages::default();
+    let _capture =
+        tracing::subscriber::set_default(tracing_subscriber::registry().with(warnings.clone()));
+    let parent = ParentDirectory::open(&tree.parent).expect("the parent opens");
+    let [store] = listed_children(&parent);
+    let store_reads = Cell::new(0);
+    let (store_path, moved_path) = (tree.store.clone(), tree.parent.join("moved"));
+    // The second device read of the store is of its opened directory.
+    let replace_store_after_open = move |name: &CStr, stat: &Stat| {
+        if name.to_bytes() == STORE_NAME.as_bytes() {
+            store_reads.set(store_reads.get() + 1);
+            if store_reads.get() == 2 {
+                replace_directory(&store_path, &moved_path);
+            }
+        }
+        stat.st_dev
+    };
+
+    let removal = parent
+        .remove_child_with_device_reader(&store, &replace_store_after_open)
+        .expect("the replaced store is kept");
+
+    assert_eq!(removal, DirectoryTreeRemoval::KeptChangedEntry);
+    assert_eq!(read(&tree.store.join("replacement")), b"replacement");
+    assert_eq!(read(&tree.outside.join("kept")), b"outside");
+    assert_eq!(warnings.messages(), [KEPT_CHANGED_ENTRY_WARNING]);
+}
+
+#[test]
+fn a_subdirectory_replaced_after_its_first_stat_keeps_the_replacement() {
+    let tree = SetAsideTree::new();
+    let warnings = WarningMessages::default();
+    let _capture =
+        tracing::subscriber::set_default(tracing_subscriber::registry().with(warnings.clone()));
+    let nested_moved = tree.parent.join("nested-moved");
+    let has_replaced_nested = Cell::new(false);
+    let (nested_path, moved_path) = (tree.store.join("nested"), nested_moved.clone());
+    let replace_nested_after_stat = move |name: &CStr, stat: &Stat| {
+        if name == c"nested" && !has_replaced_nested.replace(true) {
+            replace_directory(&nested_path, &moved_path);
+        }
+        stat.st_dev
+    };
+
+    let removal = remove_directory_tree_with_device_reader(
+        &tree.parent,
+        OsStr::new(STORE_NAME),
+        &replace_nested_after_stat,
+    )
+    .expect("the replaced subdirectory is kept");
+
+    assert_eq!(removal, DirectoryTreeRemoval::KeptChangedEntry);
+    assert_eq!(entry_names(&tree.store), ["nested"]);
+    assert_eq!(
+        read(&tree.store.join("nested").join("replacement")),
+        b"replacement"
+    );
+    assert_eq!(read(&nested_moved.join("CURRENT")), b"MANIFEST");
+    assert_eq!(warnings.messages(), [KEPT_CHANGED_ENTRY_WARNING]);
+}
+
+#[test]
+fn a_listed_directory_on_another_device_is_kept_before_it_is_opened() {
+    let tree = SetAsideTree::new();
+    let warnings = WarningMessages::default();
+    let _capture =
+        tracing::subscriber::set_default(tracing_subscriber::registry().with(warnings.clone()));
+    let parent = ParentDirectory::open(&tree.parent).expect("the parent opens");
+    let [store] = listed_children(&parent);
+    fs::set_permissions(&tree.store, fs::Permissions::from_mode(0o100))
+        .expect("make the mount root unreadable");
+    let store_on_other_device = |name: &CStr, stat: &Stat| {
+        if name.to_bytes() == STORE_NAME.as_bytes() {
+            stat.st_dev.wrapping_add(1)
+        } else {
+            stat.st_dev
+        }
+    };
+
+    let removal = parent.remove_child_with_device_reader(&store, &store_on_other_device);
+
+    fs::set_permissions(&tree.store, fs::Permissions::from_mode(0o700))
+        .expect("make the store readable");
+    assert_eq!(
+        removal.expect("the mount root is kept"),
+        DirectoryTreeRemoval::KeptOnOtherDevice
+    );
+    assert_eq!(read(&tree.store.join("000001.sst")), b"table");
+    assert_eq!(warnings.messages(), [KEPT_OTHER_DEVICE_WARNING]);
+}
+
+#[test]
+fn a_kept_mount_is_reported_when_a_later_sibling_fails() {
+    let root = tempfile::tempdir().expect("temporary directory exists");
+    let store = root.path().join(STORE_NAME);
+    fs::create_dir_all(store.join("first")).expect("first directory");
+    fs::create_dir_all(store.join("second")).expect("second directory");
+    // The walker lists entries in the order the directory returns them.
+    let listed: Vec<_> = fs::read_dir(&store)
+        .expect("the store lists")
+        .map(|entry| entry.expect("entry").file_name())
+        .collect();
+    let [mounted, locked] = [&listed[0], &listed[1]].map(|name| store.join(name));
+    fs::write(mounted.join("kept"), b"mounted").expect("mounted file");
     fs::write(locked.join("file"), b"locked").expect("locked file");
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).expect("lock the directory");
+    let mounted_name = listed[0].as_bytes().to_vec();
+    let first_listed_on_other_device = move |name: &CStr, stat: &Stat| {
+        if name.to_bytes() == mounted_name {
+            stat.st_dev.wrapping_add(1)
+        } else {
+            stat.st_dev
+        }
+    };
     let warnings = WarningMessages::default();
     let _capture =
         tracing::subscriber::set_default(tracing_subscriber::registry().with(warnings.clone()));
 
     let failure = remove_directory_tree_with_device_reader(
-        &tree.parent,
+        root.path(),
         OsStr::new(STORE_NAME),
-        &device_with_mount,
+        &first_listed_on_other_device,
     )
     .expect_err("the locked file cannot be removed");
 
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).expect("unlock the directory");
     assert_eq!(failure.kind(), ErrorKind::PermissionDenied);
-    assert_eq!(read(&tree.store.join("mounted").join("kept")), b"mounted");
-    assert_eq!(entry_names(&tree.store), ["locked", "mounted"]);
+    assert_eq!(read(&mounted.join("kept")), b"mounted");
+    assert_eq!(read(&locked.join("file")), b"locked");
     assert_eq!(warnings.messages(), [KEPT_OTHER_DEVICE_WARNING]);
 }
 
 const KEPT_OTHER_DEVICE_WARNING: &str = "kept a directory tree on a different device than its \
                                          parent; unmount it, then delete the directory by hand";
+
+const KEPT_CHANGED_ENTRY_WARNING: &str = "kept a directory entry that changed during cleanup";
+
+/// Moves `directory` to `moved_to` and creates a directory with a `replacement` file in its place.
+fn replace_directory(directory: &Path, moved_to: &Path) {
+    fs::rename(directory, moved_to).expect("move the directory");
+    fs::create_dir(directory).expect("a replacement directory");
+    fs::write(directory.join("replacement"), b"replacement").expect("replacement file");
+}
 
 /// Returns the only directory listed in `parent`.
 fn listed_children<const COUNT: usize>(parent: &ParentDirectory) -> [ChildDirectory; COUNT] {
