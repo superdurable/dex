@@ -1349,6 +1349,10 @@ func TestPythonEveryHiddenDecisionIsBlocking(t *testing.T) {
 		"variable in one branch": {"decision = force_complete()\n        if step_input:\n            return force_complete()\n        return decision", 1, true},
 		"conditional arm":        {"return force_complete() if step_input else choose_decision()", 1, true},
 		"every return hidden":    {"if step_input:\n            return choose_decision()\n        return choose_decision()", 2, false},
+		"unreachable return":     {"return force_complete()\n        return choose_decision()", 0, true},
+		"try star else branch":   {"try:\n            pass\n        except* ValueError:\n            raise\n        else:\n            return choose_decision()\n        return force_complete()", 1, true},
+		"finally return wins":    {"try:\n            return choose_decision()\n        finally:\n            return force_complete()", 0, true},
+		"nested function return": {"def inner():\n            return choose_decision()\n        return force_complete()", 0, true},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -1360,7 +1364,7 @@ func TestPythonEveryHiddenDecisionIsBlocking(t *testing.T) {
 			require.NoError(t, os.WriteFile(sourcePath, []byte(modified), 0o644))
 			graph, err := Analyze(context.Background(), sourcePath, AnalyzeOptions{SchemaVersion: SchemaVersionV2})
 			require.NoError(t, err)
-			require.False(t, graph.Valid)
+			require.Equal(t, testCase.hiddenCount == 0, graph.Valid, "%+v", graph.Diagnostics)
 			hiddenCount := 0
 			for _, diagnostic := range graph.Diagnostics {
 				if diagnostic.Code == "hidden_dex_decision" {
@@ -1379,6 +1383,46 @@ func TestPythonEveryHiddenDecisionIsBlocking(t *testing.T) {
 			require.Equal(t, testCase.hasRecognized, hasRecognized)
 		})
 	}
+}
+
+func TestPythonHiddenTimeoutDecisionIsBlocking(t *testing.T) {
+	sourcePath := scriptFixture(t, "python")
+	source, err := os.ReadFile(sourcePath)
+	require.NoError(t, err)
+	const timeoutHandler = "class CatalogFlow(Flow):\n" +
+		"    def handle_timeout(self, context):\n" +
+		"        if context:\n            return force_fail(\"late\")\n" +
+		"        return choose_timeout_decision()\n\n" +
+		"    def __init__(self):"
+	modified := strings.Replace(string(source), "class CatalogFlow(Flow):\n    def __init__(self):", timeoutHandler, 1)
+	modified = strings.Replace(modified, "force_complete, rpc", "force_complete, force_fail, rpc", 1)
+	modified += "\n\ndef choose_timeout_decision():\n    return force_fail(\"late\")\n"
+	require.NotEqual(t, string(source), modified)
+	require.NoError(t, os.WriteFile(sourcePath, []byte(modified), 0o644))
+	graph, err := Analyze(context.Background(), sourcePath, AnalyzeOptions{SchemaVersion: SchemaVersionV2})
+	require.NoError(t, err)
+	line, column := sourcePosition(t, modified, "        return choose_timeout_decision()", "choose_timeout_decision()")
+	hidden := make([]Diagnostic, 0)
+	for _, diagnostic := range graph.Diagnostics {
+		if diagnostic.Code == "hidden_dex_decision" {
+			hidden = append(hidden, diagnostic)
+		}
+	}
+	require.Len(t, hidden, 1, "%+v", graph.Diagnostics)
+	require.Equal(t, "error", hidden[0].Severity)
+	require.Equal(t, "handle_timeout must directly return a Dex decision such as dex.go_to or dex.force_fail (choose_timeout_decision())", hidden[0].Message)
+	require.Equal(t, line, hidden[0].Span.StartLine)
+	require.Equal(t, column, hidden[0].Span.StartColumn)
+	unknownID := fmt.Sprintf("unknown:timeout_handler:CatalogFlow:%d:%d", line, column)
+	require.True(t, graphHasNode(graph, unknownID, "unknown"), "%+v", graph.Nodes)
+	require.True(t, graphHasLabeledEdge(graph, "transition", "timeout_handler:CatalogFlow", unknownID, "dynamic"))
+	hasRecognized := false
+	for _, node := range graph.Nodes {
+		if node.Kind == "decision" && node.ParentID == "timeout_handler:CatalogFlow" && node.Decision.Type == "forceFail" {
+			hasRecognized = true
+		}
+	}
+	require.True(t, hasRecognized)
 }
 
 func TestTypeScriptAnalyzerResolvesCompilerFromSourceProject(t *testing.T) {

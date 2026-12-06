@@ -868,27 +868,19 @@ func (analyzer *goAnalyzer) analyzeDecisionHandler(ownerID string, method *ast.F
 	if method.Body == nil {
 		return
 	}
-	localMovements := analyzer.collectLocalMovements(method.Body)
-	outcomes := make([]goDecisionOutcome, 0)
-	hiddenDecisions := make([]ast.Expr, 0)
-	analyzer.walkStatements(method.Body.List, "", func(expression ast.Expr, condition string) bool {
-		decisionType := analyzer.decisionType(expression, phase == "rpc")
-		if decisionType == "" {
-			if phase != "rpc" && analyzer.isHiddenStepDecision(expression) {
-				hiddenDecisions = append(hiddenDecisions, expression)
-				return true
-			}
-			return false
-		}
-		outcomes = append(outcomes, goDecisionOutcome{
-			decisionType:    decisionType,
-			condition:       condition,
-			transitions:     analyzer.transitionsFromExpression(expression, condition, phase == "rpc", localMovements, method),
-			checkedChannels: analyzer.checkedChannels(expression),
-			span:            analyzer.span(expression),
-		})
-		return true
-	})
+	collector := &goDecisionCollector{
+		analyzer:       analyzer,
+		method:         method,
+		phase:          phase,
+		localMovements: analyzer.collectLocalMovements(method.Body),
+	}
+	if phase == "rpc" {
+		analyzer.walkStatements(method.Body.List, "", collector.visitRPCResult)
+	} else {
+		analyzer.walkReturnStatements(method.Body.List, "", collector.visitDecisionReturn)
+	}
+	outcomes := collector.outcomes
+	hiddenDecisions := collector.hiddenDecisions
 	hasCondition := false
 	for _, outcome := range outcomes {
 		if outcome.condition != "" {
@@ -904,10 +896,10 @@ func (analyzer *goAnalyzer) analyzeDecisionHandler(ownerID string, method *ast.F
 		}
 	}
 	if len(outcomes) == 0 && len(hiddenDecisions) == 0 && analyzer.returnsStepDecisionCall(method) {
-		hiddenDecisions = append(hiddenDecisions, nil)
+		hiddenDecisions = append(hiddenDecisions, goHiddenDecision{node: method, message: goHiddenDecisionMessage(phase, "")})
 	}
 	for _, hidden := range hiddenDecisions {
-		analyzer.addHiddenDecision(ownerID, method, hidden, phase)
+		analyzer.addHiddenDecision(ownerID, hidden)
 	}
 	if len(outcomes) == 0 {
 		return
@@ -956,32 +948,164 @@ func (analyzer *goAnalyzer) analyzeDecisionHandler(ownerID string, method *ast.F
 	}
 }
 
-// A nil returned expression reports the whole handler.
-func (analyzer *goAnalyzer) addHiddenDecision(ownerID string, method *ast.FuncDecl, returned ast.Expr, phase string) {
-	span := analyzer.span(method)
-	if returned != nil {
-		span = analyzer.span(returned)
+type goHiddenDecision struct {
+	node    ast.Node
+	message string
+}
+
+// goDecisionCollector classifies each return of one decision handler.
+type goDecisionCollector struct {
+	analyzer        *goAnalyzer
+	method          *ast.FuncDecl
+	phase           string
+	localMovements  map[string][]goTransition
+	outcomes        []goDecisionOutcome
+	hiddenDecisions []goHiddenDecision
+}
+
+func (collector *goDecisionCollector) visitRPCResult(expression ast.Expr, condition string) bool {
+	if collector.analyzer.decisionType(expression, true) == "" {
+		return false
 	}
+	collector.addOutcome(expression, expression, condition)
+	return true
+}
+
+// Returns whether the statement ends the handler with a decision, recognized or hidden.
+func (collector *goDecisionCollector) visitDecisionReturn(statement *ast.ReturnStmt, condition string) bool {
+	analyzer := collector.analyzer
+	if len(statement.Results) == 0 {
+		if analyzer.namedDecisionResultIsNeverAssigned(collector.method) {
+			return false
+		}
+		collector.addHidden(statement, "")
+		return true
+	}
+	returned := statement.Results[0]
+	decision := ast.Unparen(returned)
+	if analyzer.decisionType(decision, false) != "" {
+		collector.addOutcome(returned, decision, condition)
+		return true
+	}
+	if len(statement.Results) > 1 && analyzer.isNilValue(decision) {
+		if !analyzer.isNilValue(ast.Unparen(statement.Results[1])) {
+			return false
+		}
+		collector.hiddenDecisions = append(collector.hiddenDecisions, goHiddenDecision{
+			node:    statement,
+			message: goNilDecisionMessage(collector.phase),
+		})
+		return true
+	}
+	collector.addHidden(returned, analyzer.expressionString(returned))
+	return true
+}
+
+func (collector *goDecisionCollector) addOutcome(returned ast.Expr, decision ast.Expr, condition string) {
+	analyzer := collector.analyzer
+	collector.outcomes = append(collector.outcomes, goDecisionOutcome{
+		decisionType:    analyzer.decisionType(decision, collector.phase == "rpc"),
+		condition:       condition,
+		transitions:     analyzer.transitionsFromExpression(decision, condition, collector.phase == "rpc", collector.localMovements, collector.method),
+		checkedChannels: analyzer.checkedChannels(decision),
+		span:            analyzer.span(returned),
+	})
+}
+
+func (collector *goDecisionCollector) addHidden(node ast.Node, returnedText string) {
+	collector.hiddenDecisions = append(collector.hiddenDecisions, goHiddenDecision{
+		node:    node,
+		message: goHiddenDecisionMessage(collector.phase, returnedText),
+	})
+}
+
+func goHiddenDecisionMessage(phase string, returnedText string) string {
+	if phase != "timeout" {
+		return "Execute must directly return a Dex decision such as dex.GoTo or dex.GracefulComplete"
+	}
+	message := "HandleTimeout must directly return a Dex decision such as dex.GoTo or dex.ForceFail"
+	if returnedText != "" {
+		message += fmt.Sprintf(" (%s)", returnedText)
+	}
+	return message
+}
+
+func goNilDecisionMessage(phase string) string {
+	handler := "Execute"
+	if phase == "timeout" {
+		handler = "HandleTimeout"
+	}
+	return handler + " returns a nil Dex decision without an error; return a Dex decision such as dex.GoTo, or a non-nil error"
+}
+
+func (analyzer *goAnalyzer) addHiddenDecision(ownerID string, hidden goHiddenDecision) {
+	span := analyzer.span(hidden.node)
 	unknownID := fmt.Sprintf("unknown:%s:%d:%d", ownerID, span.StartLine, span.StartColumn)
 	analyzer.graph.AddNode(Node{ID: unknownID, Kind: "unknown", Name: "Dynamic Dex decision", Span: span})
 	analyzer.graph.AddEdge(Edge{Kind: "transition", From: ownerID, To: unknownID, Label: "dynamic", Span: span})
-	message := "Execute must directly return a Dex decision such as dex.GoTo or dex.GracefulComplete"
-	if phase == "timeout" {
-		message = "HandleTimeout must directly return a Dex decision such as dex.GoTo or dex.ForceFail"
-		if returned != nil {
-			message += fmt.Sprintf(" (%s)", analyzer.expressionString(returned))
-		}
-	}
-	analyzer.graph.AddDiagnostic("error", "hidden_dex_decision", message, span)
+	analyzer.graph.AddDiagnostic("error", "hidden_dex_decision", hidden.message, span)
 }
 
-// A non-nil StepDecision that is not a direct Dex decision call hides one.
-func (analyzer *goAnalyzer) isHiddenStepDecision(expression ast.Expr) bool {
-	typeAndValue, ok := analyzer.typeInfo.Types[expression]
-	if !ok || typeAndValue.Type == nil || typeAndValue.IsNil() {
+// isNilValue reports untyped nil and a conversion of nil, such as (*dex.StepDecision)(nil).
+func (analyzer *goAnalyzer) isNilValue(expression ast.Expr) bool {
+	if typeAndValue, ok := analyzer.typeInfo.Types[expression]; ok && typeAndValue.IsNil() {
+		return true
+	}
+	conversion, ok := expression.(*ast.CallExpr)
+	if !ok || len(conversion.Args) != 1 {
 		return false
 	}
-	return strings.Contains(typeAndValue.Type.String(), "StepDecision")
+	if function, functionOK := analyzer.typeInfo.Types[conversion.Fun]; !functionOK || !function.IsType() {
+		return false
+	}
+	return analyzer.isNilValue(ast.Unparen(conversion.Args[0]))
+}
+
+// A bare return yields only an error when the named decision result keeps its nil zero value.
+func (analyzer *goAnalyzer) namedDecisionResultIsNeverAssigned(method *ast.FuncDecl) bool {
+	results := method.Type.Results
+	if results == nil || len(results.List) == 0 || len(results.List[0].Names) == 0 {
+		return false
+	}
+	decisionResult := analyzer.typeInfo.Defs[results.List[0].Names[0]]
+	if decisionResult == nil {
+		return false
+	}
+	assigned := false
+	ast.Inspect(method.Body, func(current ast.Node) bool {
+		switch node := current.(type) {
+		case *ast.AssignStmt:
+			for _, target := range node.Lhs {
+				if identifier, ok := ast.Unparen(target).(*ast.Ident); ok && analyzer.typeInfo.Uses[identifier] == decisionResult {
+					assigned = true
+				}
+			}
+		case *ast.UnaryExpr:
+			if identifier, ok := ast.Unparen(node.X).(*ast.Ident); ok && node.Op == token.AND && analyzer.typeInfo.Uses[identifier] == decisionResult {
+				assigned = true
+			}
+		}
+		return !assigned
+	})
+	return !assigned
+}
+
+// isStepDecisionType matches *dex.StepDecision or a tuple whose first item is one.
+func isStepDecisionType(valueType types.Type) bool {
+	if tuple, ok := valueType.(*types.Tuple); ok {
+		if tuple.Len() == 0 {
+			return false
+		}
+		valueType = tuple.At(0).Type()
+	}
+	if pointer, ok := valueType.(*types.Pointer); ok {
+		valueType = pointer.Elem()
+	}
+	named, ok := valueType.(*types.Named)
+	if !ok || named.Obj().Pkg() == nil {
+		return false
+	}
+	return named.Obj().Name() == "StepDecision" && named.Obj().Pkg().Path() == goSDKPackage
 }
 
 func (analyzer *goAnalyzer) analyzeWaitFor(ownerID string, stepType string, method *ast.FuncDecl) {
@@ -1557,27 +1681,66 @@ func (analyzer *goAnalyzer) joinBuilderMovements(builder ast.Node, multiplicity 
 }
 
 func (analyzer *goAnalyzer) walkStatements(statements []ast.Stmt, condition string, visit func(ast.Expr, string) bool) bool {
+	return analyzer.walkReturnStatements(statements, condition, func(statement *ast.ReturnStmt, condition string) bool {
+		hasOutcome := false
+		for _, result := range statement.Results {
+			hasOutcome = visit(result, condition) || hasOutcome
+		}
+		return hasOutcome
+	})
+}
+
+// Function literals are separate scopes, so their returns are never visited.
+// Returns whether a visited return reported an outcome.
+func (analyzer *goAnalyzer) walkReturnStatements(statements []ast.Stmt, condition string, visit func(*ast.ReturnStmt, string) bool) bool {
 	hasOutcome := false
 	for _, statement := range statements {
 		switch current := statement.(type) {
 		case *ast.ReturnStmt:
-			for _, result := range current.Results {
-				hasOutcome = visit(result, condition) || hasOutcome
-			}
+			hasOutcome = visit(current, condition) || hasOutcome
 		case *ast.IfStmt:
 			branch := analyzer.expressionString(current.Cond)
-			bodyHasOutcome := analyzer.walkStatements(current.Body.List, combineCondition(condition, branch), visit)
+			bodyHasOutcome := analyzer.walkReturnStatements(current.Body.List, combineCondition(condition, branch), visit)
 			hasOutcome = bodyHasOutcome || hasOutcome
 			if current.Else != nil {
 				fallbackCondition := combineCondition(condition, negateGoCondition(branch))
 				switch otherwise := current.Else.(type) {
 				case *ast.BlockStmt:
-					hasOutcome = analyzer.walkStatements(otherwise.List, fallbackCondition, visit) || hasOutcome
+					hasOutcome = analyzer.walkReturnStatements(otherwise.List, fallbackCondition, visit) || hasOutcome
 				case *ast.IfStmt:
-					hasOutcome = analyzer.walkStatements([]ast.Stmt{otherwise}, fallbackCondition, visit) || hasOutcome
+					hasOutcome = analyzer.walkReturnStatements([]ast.Stmt{otherwise}, fallbackCondition, visit) || hasOutcome
 				}
 			} else if bodyHasOutcome && statementsAlwaysReturn(current.Body.List) {
 				condition = combineCondition(condition, negateGoCondition(branch))
+			}
+		case *ast.TypeSwitchStmt:
+			subject := analyzer.nodeString(current.Assign)
+			for _, clauseNode := range current.Body.List {
+				clause, ok := clauseNode.(*ast.CaseClause)
+				if !ok {
+					continue
+				}
+				branch := "default"
+				if len(clause.List) > 0 {
+					typeNames := make([]string, 0, len(clause.List))
+					for _, typeName := range clause.List {
+						typeNames = append(typeNames, analyzer.expressionString(typeName))
+					}
+					branch = subject + " is " + strings.Join(typeNames, " or ")
+				}
+				hasOutcome = analyzer.walkReturnStatements(clause.Body, combineCondition(condition, branch), visit) || hasOutcome
+			}
+		case *ast.SelectStmt:
+			for _, clauseNode := range current.Body.List {
+				clause, ok := clauseNode.(*ast.CommClause)
+				if !ok {
+					continue
+				}
+				branch := "default"
+				if clause.Comm != nil {
+					branch = "select " + analyzer.nodeString(clause.Comm)
+				}
+				hasOutcome = analyzer.walkReturnStatements(clause.Body, combineCondition(condition, branch), visit) || hasOutcome
 			}
 		case *ast.SwitchStmt:
 			tag := analyzer.expressionString(current.Tag)
@@ -1594,16 +1757,16 @@ func (analyzer *goAnalyzer) walkStatements(statements []ast.Stmt, condition stri
 					}
 					branch = tag + " == " + strings.Join(values, " or ")
 				}
-				hasOutcome = analyzer.walkStatements(clause.Body, combineCondition(condition, branch), visit) || hasOutcome
+				hasOutcome = analyzer.walkReturnStatements(clause.Body, combineCondition(condition, branch), visit) || hasOutcome
 			}
 		case *ast.BlockStmt:
-			hasOutcome = analyzer.walkStatements(current.List, condition, visit) || hasOutcome
+			hasOutcome = analyzer.walkReturnStatements(current.List, condition, visit) || hasOutcome
 		case *ast.ForStmt:
-			hasOutcome = analyzer.walkStatements(current.Body.List, condition, visit) || hasOutcome
+			hasOutcome = analyzer.walkReturnStatements(current.Body.List, condition, visit) || hasOutcome
 		case *ast.RangeStmt:
-			hasOutcome = analyzer.walkStatements(current.Body.List, condition, visit) || hasOutcome
+			hasOutcome = analyzer.walkReturnStatements(current.Body.List, condition, visit) || hasOutcome
 		case *ast.LabeledStmt:
-			hasOutcome = analyzer.walkStatements([]ast.Stmt{current.Stmt}, condition, visit) || hasOutcome
+			hasOutcome = analyzer.walkReturnStatements([]ast.Stmt{current.Stmt}, condition, visit) || hasOutcome
 		}
 	}
 	return hasOutcome
@@ -1763,15 +1926,18 @@ func (analyzer *goAnalyzer) bodyHasDexCall(body *ast.BlockStmt, name string) boo
 func (analyzer *goAnalyzer) returnsStepDecisionCall(method *ast.FuncDecl) bool {
 	found := false
 	ast.Inspect(method.Body, func(current ast.Node) bool {
+		if _, isFunctionLiteral := current.(*ast.FuncLit); isFunctionLiteral {
+			return false
+		}
 		returnStatement, ok := current.(*ast.ReturnStmt)
 		if !ok || len(returnStatement.Results) == 0 {
 			return true
 		}
-		call, callOK := returnStatement.Results[0].(*ast.CallExpr)
+		call, callOK := ast.Unparen(returnStatement.Results[0]).(*ast.CallExpr)
 		if !callOK {
 			return true
 		}
-		if typeAndValue, typeOK := analyzer.typeInfo.Types[call]; typeOK && strings.Contains(typeAndValue.Type.String(), "StepDecision") {
+		if typeAndValue, typeOK := analyzer.typeInfo.Types[call]; typeOK && typeAndValue.Type != nil && isStepDecisionType(typeAndValue.Type) {
 			found = true
 		}
 		return !found
@@ -1783,8 +1949,15 @@ func (analyzer *goAnalyzer) expressionString(expression ast.Expr) string {
 	if expression == nil {
 		return ""
 	}
+	return analyzer.nodeString(expression)
+}
+
+func (analyzer *goAnalyzer) nodeString(node ast.Node) string {
+	if node == nil {
+		return ""
+	}
 	var output bytes.Buffer
-	if err := format.Node(&output, analyzer.fileSet, expression); err != nil {
+	if err := format.Node(&output, analyzer.fileSet, node); err != nil {
 		return "condition"
 	}
 	return output.String()

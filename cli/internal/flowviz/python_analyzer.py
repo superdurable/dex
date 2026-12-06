@@ -13,6 +13,9 @@ import sys
 from collections import deque
 
 # Each of these builtins can run code or read and write attributes by computed name.
+# ast.TryStar exists from Python 3.11.
+TRY_STATEMENTS = (ast.Try, ast.TryStar) if hasattr(ast, "TryStar") else (ast.Try,)
+NESTED_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 DYNAMIC_BUILTIN_CALLS = {"getattr", "setattr", "delattr", "__import__", "import_module", "exec", "eval", "globals", "locals"}
 CHANNEL_WAIT_METHODS = {"for_one", "for_n", "at_least", "at_most", "for_range"}
 # A Join is a ChannelMap; these methods wait on its round instance or build its movements.
@@ -2613,13 +2616,30 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
             elif isinstance(statement, (ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith)):
                 has_outcome = self.walk_statements(statement.body, condition, visit) or has_outcome
                 has_outcome = self.walk_statements(getattr(statement, "orelse", []), condition, visit) or has_outcome
-            elif isinstance(statement, ast.Try):
-                has_outcome = self.walk_statements(statement.body, condition, visit) or has_outcome
-                for handler in statement.handlers:
-                    has_outcome = self.walk_statements(handler.body, self.combine(condition, "exception"), visit) or has_outcome
-                has_outcome = self.walk_statements(statement.orelse, condition, visit) or has_outcome
+            elif isinstance(statement, TRY_STATEMENTS):
+                # A finally block that always exits replaces every pending return value.
+                if not self.statements_always_exit(statement.finalbody):
+                    has_outcome = self.walk_statements(statement.body, condition, visit) or has_outcome
+                    if isinstance(statement, ast.Try):
+                        for handler in statement.handlers:
+                            has_outcome = self.walk_statements(handler.body, self.combine(condition, "exception"), visit) or has_outcome
+                    has_outcome = self.walk_statements(statement.orelse, condition, visit) or has_outcome
                 has_outcome = self.walk_statements(statement.finalbody, condition, visit) or has_outcome
+            if self.statement_always_exits(statement):
+                break
         return has_outcome
+
+    def statements_always_exit(self, statements):
+        return any(self.statement_always_exits(statement) for statement in statements)
+
+    def statement_always_exits(self, statement):
+        if isinstance(statement, (ast.Return, ast.Raise)):
+            return True
+        if isinstance(statement, ast.If):
+            return self.statements_always_exit(statement.body) and self.statements_always_exit(statement.orelse)
+        if isinstance(statement, TRY_STATEMENTS):
+            return self.statements_always_exit(statement.finalbody)
+        return False
 
     def statements_always_return(self, statements):
         if not statements:
@@ -2738,7 +2758,7 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
         if "StepDecision" not in annotation:
             return False
         known = {"go_to", "go_to_many", "graceful_complete", "force_complete", "force_fail", "dead_end", "force_complete_if_channels_empty", "RPCResult"}
-        for node in ast.walk(method):
+        for node in self.handler_scope_nodes(method):
             if isinstance(node, ast.Return) and isinstance(node.value, ast.Call):
                 if self.is_join_call(node.value, {"end_branch"}):
                     continue
@@ -2746,6 +2766,15 @@ class Analyzer(ConnectorAnalyzer, StepBindingAnalyzer, V2MetadataAnalyzer, Exter
                 if short not in known or not self.is_dex_reference(node.value.func, short):
                     return True
         return False
+
+    def handler_scope_nodes(self, method):
+        pending = list(ast.iter_child_nodes(method))
+        while pending:
+            node = pending.pop()
+            if isinstance(node, NESTED_SCOPES):
+                continue
+            yield node
+            pending.extend(ast.iter_child_nodes(node))
 
     def target_attribute(self, expression):
         if isinstance(expression, ast.Attribute) and isinstance(expression.value, ast.Name) and expression.value.id == "self":
