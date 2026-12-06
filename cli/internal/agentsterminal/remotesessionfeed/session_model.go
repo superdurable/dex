@@ -310,7 +310,7 @@ func (model *sessionModel) emitStoredMessage(message dexagents.AgentMessage, isH
 		if message.ToolCallID == nil {
 			return
 		}
-		if previous, isLive := model.liveToolCalls[*message.ToolCallID]; isLive && previous.Status.IsFinished() {
+		if _, isLive := model.liveToolCalls[*message.ToolCallID]; isLive {
 			return
 		}
 		model.emit(historyToolRow(message))
@@ -617,7 +617,7 @@ func (model *sessionModel) turnOutcome(turnID string, snapshot dexagents.AgentSn
 }
 
 // finishToolRows gives every live row of turnID a final state, from the
-// tool's events, its stored message, or the turn outcome.
+// tool's record, events, stored message, or the turn outcome.
 func (model *sessionModel) finishToolRows(turnID string, snapshot dexagents.AgentSnapshot, outcome sessionfeed.TurnOutcome) {
 	storedTools := map[string]dexagents.AgentMessage{}
 	for _, message := range snapshot.Messages {
@@ -625,30 +625,45 @@ func (model *sessionModel) finishToolRows(turnID string, snapshot dexagents.Agen
 			storedTools[*message.ToolCallID] = message
 		}
 	}
+	finishedCalls := map[string]dexagents.AgentToolCall{}
+	for _, call := range snapshot.ToolCalls {
+		if call.TurnID == turnID && toolCallStatus(call).IsFinished() {
+			finishedCalls[call.ToolCallID] = call
+		}
+	}
 	for _, toolCallID := range sortedToolCallIDs(model.liveToolCalls) {
 		row := model.liveToolCalls[toolCallID]
+		if row.TurnID != turnID {
+			continue
+		}
+		delete(model.liveToolCalls, toolCallID)
 		if row.Status.IsFinished() {
 			continue
 		}
-		if status, hasStatus := model.toolEventStatus[toolCallID]; hasStatus {
-			row.Status = toolCallStatus(dexagents.AgentToolCall{Status: dexagents.ToolCallStatus(status)})
+		if call, hasFinishedCall := finishedCalls[toolCallID]; hasFinishedCall {
+			finishedRow := liveToolRow(call)
+			finishedRow.StartedAt, finishedRow.AutoApprovedBy = row.StartedAt, row.AutoApprovedBy
+			row = finishedRow
+		} else {
+			if status, hasStatus := model.toolEventStatus[toolCallID]; hasStatus {
+				row.Status = toolCallStatus(dexagents.AgentToolCall{Status: dexagents.ToolCallStatus(status)})
+			}
+		}
+		if stored, isStored := storedTools[toolCallID]; isStored && row.OutputText == "" {
+			storedRow := historyToolRow(stored)
+			row.OutputText, row.Summary, row.ImageCount = storedRow.OutputText, storedRow.Summary, storedRow.ImageCount
+			if !row.Status.IsFinished() {
+				row.Status = storedRow.Status
+			}
 		}
 		if !row.Status.IsFinished() {
-			if stored, isStored := storedTools[toolCallID]; isStored {
-				row = historyToolRow(stored)
-			} else if outcome == sessionfeed.TurnOutcomeCancelled {
+			if outcome == sessionfeed.TurnOutcomeCancelled {
 				row.Status = sessionfeed.ToolCallCancelled
 			} else {
 				row.Status = sessionfeed.ToolCallOutcomeUnknown
 			}
 		}
-		model.liveToolCalls[toolCallID] = row
 		model.emit(row)
-	}
-	for toolCallID, row := range model.liveToolCalls {
-		if row.Status.IsFinished() {
-			delete(model.liveToolCalls, toolCallID)
-		}
 	}
 }
 
