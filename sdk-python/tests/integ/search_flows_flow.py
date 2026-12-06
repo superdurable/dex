@@ -11,6 +11,7 @@
 from dex import (
     Attribute,
     AttributeIndex,
+    AttributeMap,
     Context,
     Flow,
     IndexType,
@@ -22,6 +23,7 @@ from dex import (
 )
 
 KEYWORD_KEY = "CustomKeywordField"
+MAP_KEYWORD_KEY = "InitialMapKeyword"
 
 
 class IndexStep(Step[str]):
@@ -40,10 +42,15 @@ class SearchFlowsFlow(Flow[str]):
             str,
             AttributeIndex(IndexType.KEYWORD),
         )
+        self.keywords = AttributeMap(
+            "keywords",
+            str,
+            AttributeIndex(IndexType.KEYWORD, MAP_KEYWORD_KEY),
+        )
         self.index = IndexStep(self)
 
     def get_steps(self) -> StepList[str]:
         return StepList.start_step(self.index)
 
     def get_persistence_schema(self) -> PersistenceSchema:
-        return PersistenceSchema.of(self.keyword)
+        return PersistenceSchema.of(self.keyword, self.keywords)

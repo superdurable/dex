@@ -71,6 +71,37 @@ public final class SearchFlowsTest {
     }
 
     @Test
+    void testSearchFlowsFindsInitialAttributesBeforeAnyStep() throws Exception {
+        try (DexDevTestEnvironment environment = DexDevTestEnvironment.start(
+                cacheDirectory,
+                WORKFLOW)) {
+            final Client client = environment.client();
+            final String flowId = "initial-indexes-" + UUID.randomUUID();
+            final String mapValue = flowId + "-map";
+            final String runId = client.startFlow(
+                    WORKFLOW,
+                    flowId,
+                    "step-input",
+                    StartFlowOptions.newBuilder()
+                            .taskQueue(flowId)
+                            .addAttribute(WORKFLOW.keyword, flowId)
+                            .addAttribute(WORKFLOW.keywords, "instance", mapValue)
+                            .build());
+            try {
+                final String query = SearchFlowsWorkflow.KEYWORD_KEY + " = '" + flowId + "' AND "
+                        + SearchFlowsWorkflow.MAP_KEYWORD_KEY + " = '" + mapValue + "'";
+                final SearchFlowEntry entry = pollForFlow(client, query, flowId);
+                assertEquals(runId, entry.getRunId());
+                assertEquals(FlowStatus.RUNNING, entry.getStatus());
+                assertEquals(flowId, entry.getIndexedAttributes().get(SearchFlowsWorkflow.KEYWORD_KEY));
+                assertEquals(mapValue, entry.getIndexedAttributes().get(SearchFlowsWorkflow.MAP_KEYWORD_KEY));
+            } finally {
+                client.stopFlow(flowId);
+            }
+        }
+    }
+
+    @Test
     void testSearchFlowsRejectsNegativePageSize() throws Exception {
         try (DexDevTestEnvironment environment = DexDevTestEnvironment.start(
                 cacheDirectory,
