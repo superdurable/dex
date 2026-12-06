@@ -23,6 +23,7 @@ from dex._payload_message_codec import (
 from dex._value_hydrator import (
     _MAX_LOAD_BLOBS_ENTRIES,
     BlobHydrationError,
+    _is_hard_delete_blob_id,
     worker_request_payload_scope,
 )
 from dex.payload_encryption import PayloadContext
@@ -311,6 +312,8 @@ class AsyncValueHydrator:
         return dict(response.values)
 
     def _read_cache(self, blob: _PendingBlob) -> pb.Value | None:
+        if _is_hard_delete_blob_id(blob.blob_id):
+            return None
         try:
             payload = self._cache.get(self._cache_key(blob))
             if payload is None:
@@ -334,6 +337,8 @@ class AsyncValueHydrator:
             return None
 
     def _write_cache(self, blob: _PendingBlob, concrete: pb.Value) -> None:
+        if _is_hard_delete_blob_id(blob.blob_id):
+            return
         try:
             payload = (
                 concrete.obj_value.SerializeToString()
