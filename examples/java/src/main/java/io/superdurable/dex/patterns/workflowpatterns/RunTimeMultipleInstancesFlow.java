@@ -18,15 +18,22 @@ package io.superdurable.dex.patterns.workflowpatterns;
 
 import io.superdurable.dex.Context;
 import io.superdurable.dex.Flow;
+import io.superdurable.dex.JoinRound;
 import io.superdurable.dex.PersistenceSchema;
 import io.superdurable.dex.RPC;
 import io.superdurable.dex.RPCResult;
 import io.superdurable.dex.Step;
 import io.superdurable.dex.StepDecision;
 import io.superdurable.dex.StepList;
+import io.superdurable.dex.StepMovement;
 import io.superdurable.dex.patterns.workflowpatterns.DesignTimeMultipleInstancesFlow.CollectReviews;
+import io.superdurable.dex.patterns.workflowpatterns.DesignTimeMultipleInstancesFlow.ReviewAssignment;
 import io.superdurable.dex.patterns.workflowpatterns.DesignTimeMultipleInstancesFlow.ReviewDocument;
 import org.springframework.stereotype.Component;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.function.Function;
 
 /** WCP-14 Multiple Instances with Run-Time Knowledge: the start input sets the instance count. */
 @Component
@@ -67,7 +74,12 @@ public class RunTimeMultipleInstancesFlow implements Flow<String[]> {
 
         @Override
         public StepDecision execute(final Context context, final String[] reviewers) {
-            return DesignTimeMultipleInstancesFlow.startReviews(context, reviewers);
+            final List<Function<JoinRound, StepMovement<?>>> reviews = Arrays.stream(reviewers)
+                    .<Function<JoinRound, StepMovement<?>>>map(reviewer -> round ->
+                            StepMovement.of(ReviewDocument.class, new ReviewAssignment(reviewer, round)))
+                    .toList();
+            return StepDecision.goToMany(DesignTimeMultipleInstancesFlow.reviewCompleted.fork(
+                    context, reviews, round -> StepMovement.of(CollectReviews.class, round)));
         }
     }
 }

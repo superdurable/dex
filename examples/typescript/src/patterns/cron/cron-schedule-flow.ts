@@ -117,7 +117,13 @@ class WaitForSchedule implements Step<ScheduleState> {
 
   public execute(context: Context, state: ScheduleState): StepDecision {
     if (this.skip.results(context).length > 0) {
-      return this.nextSchedule(state);
+      if (state.remainingRuns === 1) {
+        return gracefulComplete();
+      }
+      return goTo(WaitForSchedule, {
+        interval: state.interval,
+        remainingRuns: state.remainingRuns - 1,
+      });
     }
     const input: RunInput = {
       runNumber: state.remainingRuns,
@@ -134,17 +140,6 @@ class WaitForSchedule implements Step<ScheduleState> {
       }),
     );
   }
-
-  private nextSchedule(state: ScheduleState): StepDecision {
-    if (state.remainingRuns === 1) {
-      return gracefulComplete();
-    }
-    return goTo(WaitForSchedule, {
-      interval: state.interval,
-      remainingRuns: state.remainingRuns - 1,
-    });
-  }
-
 }
 
 class Run implements Step<RunInput> {

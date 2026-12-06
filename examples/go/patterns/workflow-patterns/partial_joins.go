@@ -594,13 +594,6 @@ func countPendingMessages(ctx dex.Context, channels ...dex.Channel[string]) (int
 	return pendingCount, nil
 }
 
-func publishAndDeadEnd[T any](ctx dex.Context, channel dex.Channel[T], value T) (*dex.StepDecision, error) {
-	if err := channel.Publish(ctx, value); err != nil {
-		return nil, err
-	}
-	return dex.DeadEnd(), nil
-}
-
 var (
 	_ dex.Flow = (*StructuredPartialJoinFlow)(nil)
 	_ dex.Flow = (*BlockingPartialJoinFlow)(nil)

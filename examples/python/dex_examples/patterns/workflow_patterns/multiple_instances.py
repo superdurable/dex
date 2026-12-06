@@ -116,16 +116,6 @@ def build_review(reviewer: str) -> Callable[[JoinRound], StepMovement[ReviewAssi
     )
 
 
-def start_reviews(context: Context, reviewers: list[str]) -> StepDecision:
-    return go_to_many(
-        *REVIEW_COMPLETED.fork(
-            context,
-            [build_review(reviewer) for reviewer in reviewers],
-            lambda join_round: StepMovement.of(CollectReviews, join_round),
-        )
-    )
-
-
 class ReviewDocument(Step[ReviewAssignment]):
     def wait_for(self, context: Context, input: ReviewAssignment) -> Wait:
         STARTED_REVIEWERS.set(context, input.reviewer, True)
@@ -145,12 +135,24 @@ class CollectReviews(Step[JoinRound]):
 
 class StartDesignTimeReviews(Step[None]):
     def execute(self, context: Context, input: None) -> StepDecision:
-        return start_reviews(context, list(DESIGN_TIME_REVIEWERS))
+        return go_to_many(
+            *REVIEW_COMPLETED.fork(
+                context,
+                [build_review(reviewer) for reviewer in DESIGN_TIME_REVIEWERS],
+                lambda join_round: StepMovement.of(CollectReviews, join_round),
+            )
+        )
 
 
 class StartRunTimeReviews(Step[list[str]]):
     def execute(self, context: Context, input: list[str]) -> StepDecision:
-        return start_reviews(context, input)
+        return go_to_many(
+            *REVIEW_COMPLETED.fork(
+                context,
+                [build_review(reviewer) for reviewer in input],
+                lambda join_round: StepMovement.of(CollectReviews, join_round),
+            )
+        )
 
 
 class DesignTimeMultipleInstancesFlow(Flow[None]):

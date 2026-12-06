@@ -102,14 +102,9 @@ func TestVisualizeRustWorkflowPatternParity(t *testing.T) {
 			t.Parallel()
 			rustSource := rustSources[flowType]
 			require.NotEmpty(t, rustSource)
-			hiddenSteps := workflowPatternHiddenDecisions(flowType)
-			goOnlyHiddenSteps := goWorkflowPatternHiddenDecisions[flowType]
-			goGraph := readVisualizeRustParityGraph(t, goSource, flowType, append(hiddenSteps, goOnlyHiddenSteps...)...)
-			rustGraph := readVisualizeRustParityGraph(t, rustSource, flowType, hiddenSteps...)
+			goGraph := readVisualizeRustParityGraph(t, goSource, flowType)
+			rustGraph := readVisualizeRustParityGraph(t, rustSource, flowType)
 			expected := visualizePatternStructure(goGraph)
-			for _, step := range goOnlyHiddenSteps {
-				delete(expected, "transition:"+step+":Dynamic Dex decision")
-			}
 			if target := workflowPatternCancellationRPCMovement(flowType); target != "" {
 				require.Contains(t, expected, "transition:rpc:"+target)
 			}
@@ -150,7 +145,7 @@ func scanVisualizeExample(t *testing.T, source string, graph *flowviz.Graph) {
 		if diagnostic.Code != "multiple_flows" {
 			continue
 		}
-		requireVisualizeExampleDiagnostics(t, graph, source, nil, []string{"multiple_flows"})
+		requireVisualizeExampleDiagnostics(t, graph, source, []string{"multiple_flows"})
 		var flowNames []string
 		for _, node := range graph.Nodes {
 			if strings.HasPrefix(node.ID, "unknown:flow:") {
@@ -173,17 +168,15 @@ func scanVisualizeExample(t *testing.T, source string, graph *flowviz.Graph) {
 
 func requireScannedExampleDiagnostics(t *testing.T, source string, graph *flowviz.Graph) {
 	t.Helper()
-	var hiddenSteps, additionalErrors []string
+	var additionalErrors []string
 	switch filepath.Base(source) {
-	case "instance_creation.rs", "multiple_instances.py":
-		hiddenSteps = workflowPatternHiddenDecisions(graph.Flow.Name)
 	case "multi_choice_and_merges.py":
 		// Python cannot resolve the branch target drawn from the selected Step list.
 		if graph.Flow.Name == "MultiChoiceSynchronizingMergeFlow" {
 			additionalErrors = []string{"unknown_step_target"}
 		}
 	}
-	requireVisualizeExampleDiagnostics(t, graph, source, hiddenSteps, additionalErrors)
+	requireVisualizeExampleDiagnostics(t, graph, source, additionalErrors)
 }
 
 func visualizeWorkflowPatternSources(t *testing.T, directory string, extension string) map[string]string {
@@ -241,26 +234,21 @@ func visualizePatternStructure(graph *flowviz.Graph) map[string]bool {
 	return shapes
 }
 
-func readVisualizeRustParityGraph(t *testing.T, source string, flowType string, hiddenSteps ...string) *flowviz.Graph {
+func readVisualizeRustParityGraph(t *testing.T, source string, flowType string) *flowviz.Graph {
 	t.Helper()
 	graph := readVisualizeExampleGraph(t, source, flowType)
 	require.Equal(t, flowType, graph.Flow.Name)
-	requireVisualizeExampleDiagnostics(t, graph, source, hiddenSteps, nil)
+	requireVisualizeExampleDiagnostics(t, graph, source, nil)
 	return graph
 }
 
-func requireVisualizeExampleDiagnostics(t *testing.T, graph *flowviz.Graph, source string, hiddenSteps, additionalErrors []string) {
+func requireVisualizeExampleDiagnostics(t *testing.T, graph *flowviz.Graph, source string, additionalErrors []string) {
 	t.Helper()
 	expectedErrors := append([]string(nil), additionalErrors...)
 	if filepath.Ext(source) == ".rs" && filepath.Base(filepath.Dir(source)) == "workflow_patterns" {
 		for range rustWorkflowPatternExternalJoinBranches[graph.Flow.Name].targets {
 			expectedErrors = append(expectedErrors, "dynamic_step_target")
 		}
-	}
-	var expectedHiddenOwners []string
-	for _, step := range hiddenSteps {
-		expectedErrors = append(expectedErrors, "hidden_dex_decision")
-		expectedHiddenOwners = append(expectedHiddenOwners, "step:"+step)
 	}
 	diagnostics := diagnosticsWithoutMissingVisualizationMetadata(t, source, graph.Diagnostics)
 	var actualErrors []string
@@ -271,17 +259,9 @@ func requireVisualizeExampleDiagnostics(t *testing.T, graph *flowviz.Graph, sour
 	}
 	require.ElementsMatch(t, expectedErrors, actualErrors, "%+v", diagnostics)
 
-	var actualHiddenOwners []string
 	for _, node := range graph.Nodes {
-		if node.Kind == "unknown" && node.Name == "Dynamic Dex decision" {
-			for _, edge := range graph.Edges {
-				if edge.To == node.ID && edge.Kind == "transition" && edge.Label == "dynamic" {
-					actualHiddenOwners = append(actualHiddenOwners, edge.From)
-				}
-			}
-		}
+		require.False(t, node.Kind == "unknown" && node.Name == "Dynamic Dex decision", "%+v", node)
 	}
-	require.ElementsMatch(t, expectedHiddenOwners, actualHiddenOwners)
 }
 
 // Join branch helper defined in another file; the analyzer reads one file.
@@ -309,28 +289,6 @@ var rustWorkflowPatternExternalJoinBranches = map[string]struct {
 		owner:   "RequestBids",
 		targets: []string{"BidFromCarrierA", "BidFromCarrierB", "BidFromCarrierC"},
 	},
-}
-
-// These Steps return decisions from review starters in all three languages.
-func workflowPatternHiddenDecisions(flowType string) []string {
-	switch flowType {
-	case "DesignTimeMultipleInstancesFlow":
-		return []string{"StartDesignTimeReviews"}
-	case "RunTimeMultipleInstancesFlow":
-		return []string{"StartRunTimeReviews"}
-	default:
-		return nil
-	}
-}
-
-// These Go Steps delegate terminal decisions. Their Rust counterparts express those decisions directly.
-var goWorkflowPatternHiddenDecisions = map[string][]string{
-	"InterleavedRoutingFlow":                     {"AuditExpenses", "AuditPayroll", "AuditTaxes", "CompleteAudits"},
-	"InterleavedParallelRoutingFlow":             {"CompleteOnboardingTasks"},
-	"CompleteMultipleInstanceTaskFlow":           {"SubmitPeerReview"},
-	"NoPriorKnowledgeMultipleInstancesFlow":      {"AnalyzeSample"},
-	"DynamicPartialJoinForMultipleInstancesFlow": {"EvaluateBid"},
-	"CriticalSectionFlow":                        {"CommitStock", "FinishCriticalSections", "PublishPrice"},
 }
 
 func warmVisualizeRustAnalyzer(t *testing.T, repositoryRoot string) {
