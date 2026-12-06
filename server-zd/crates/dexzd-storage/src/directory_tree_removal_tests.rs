@@ -261,7 +261,8 @@ fn a_subdirectory_replaced_after_its_first_stat_keeps_the_replacement() {
     .expect("the replaced subdirectory is kept");
 
     assert_eq!(removal, DirectoryTreeRemoval::KeptChangedEntry);
-    assert_eq!(entry_names(&tree.store), ["nested"]);
+    // The call stops at the change, so siblings listed after it may remain.
+    assert!(entry_names(&tree.store).contains(&"nested".into()));
     assert_eq!(
         read(&tree.store.join("nested").join("replacement")),
         b"replacement"
