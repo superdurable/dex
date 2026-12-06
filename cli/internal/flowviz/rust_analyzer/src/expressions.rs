@@ -19,11 +19,29 @@ pub(crate) struct ExpressionCalls<'source> {
     bound_names: BTreeSet<String>,
     /// Names bound as `mut` or bound more than once, whose value an initializer cannot prove.
     unstable_locals: BTreeSet<String>,
-    async_depth: usize,
+    async_scopes: Vec<AsyncScope<'source>>,
     tail: Option<&'source Expr>,
     returns: Vec<(&'source Expr, String)>,
     predicates: Vec<String>,
     tail_predicates: BTreeMap<(usize, usize), String>,
+}
+
+/// The bindings of one `async` block, visible only to expressions inside it.
+struct AsyncScope<'source> {
+    start: (usize, usize),
+    end: (usize, usize),
+    locals: BTreeMap<String, &'source Expr>,
+    unstable_locals: BTreeSet<String>,
+}
+
+impl AsyncScope<'_> {
+    fn contains(&self, position: (usize, usize)) -> bool {
+        self.start <= position && position <= self.end
+    }
+}
+
+fn line_column(location: proc_macro2::LineColumn) -> (usize, usize) {
+    (location.line, location.column)
 }
 
 impl<'source> ExpressionCalls<'source> {
@@ -46,7 +64,7 @@ impl<'source> ExpressionCalls<'source> {
             locals: BTreeMap::new(),
             bound_names: BTreeSet::new(),
             unstable_locals: BTreeSet::new(),
-            async_depth: 0,
+            async_scopes: Vec::new(),
             tail: None,
             returns: Vec::new(),
             predicates: Vec::new(),
@@ -89,15 +107,36 @@ impl<'source> ExpressionCalls<'source> {
             let Some(name) = expression_path(resolved) else {
                 break;
             };
-            if stable_only && self.unstable_locals.contains(&name) {
-                break;
-            }
-            let Some(value) = self.locals.get(&name) else {
+            let Some(value) = self.visible_local(&name, resolved, stable_only) else {
                 break;
             };
             resolved = peel(value);
         }
         resolved
+    }
+
+    /// Looks up the local `name` visible at `site`: the innermost enclosing `async` block first, then outer.
+    pub(crate) fn local(&self, name: &str, site: &Expr) -> Option<&'source Expr> {
+        self.visible_local(name, site, false)
+    }
+
+    fn visible_local(&self, name: &str, site: &Expr, stable_only: bool) -> Option<&'source Expr> {
+        let position = line_column(site.span().start());
+        let mut enclosing: Vec<_> = self
+            .async_scopes
+            .iter()
+            .filter(|scope| scope.contains(position))
+            .collect();
+        enclosing.sort_by_key(|scope| std::cmp::Reverse(scope.start));
+        for scope in enclosing {
+            if let Some(value) = scope.locals.get(name) {
+                return (!stable_only || !scope.unstable_locals.contains(name)).then_some(*value);
+            }
+        }
+        if stable_only && self.unstable_locals.contains(name) {
+            return None;
+        }
+        self.locals.get(name).copied()
     }
 }
 
@@ -107,7 +146,6 @@ impl<'source> Visit<'source> for ExpressionCalls<'source> {
             self.calls.push(expression);
         }
         if let Expr::Return(value) = expression
-            && self.async_depth == 0
             && let Some(result) = value.expr.as_deref()
         {
             self.returns
@@ -177,11 +215,18 @@ impl<'source> Visit<'source> for ExpressionCalls<'source> {
         self.calls.append(&mut nested.calls);
     }
 
-    /// Async blocks keep their calls and bindings for resource analysis; only their returns are skipped.
+    /// An async block keeps its calls and its own binding scope; its returns are not the handler's.
     fn visit_expr_async(&mut self, block: &'source syn::ExprAsync) {
-        self.async_depth += 1;
-        visit::visit_expr_async(self, block);
-        self.async_depth -= 1;
+        let mut nested = Self::empty();
+        nested.visit_block(&block.block);
+        self.calls.append(&mut nested.calls);
+        self.async_scopes.append(&mut nested.async_scopes);
+        self.async_scopes.push(AsyncScope {
+            start: line_column(block.span().start()),
+            end: line_column(block.span().end()),
+            locals: nested.locals,
+            unstable_locals: nested.unstable_locals,
+        });
     }
 
     fn visit_pat_ident(&mut self, binding: &'source syn::PatIdent) {

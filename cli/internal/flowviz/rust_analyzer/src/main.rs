@@ -640,7 +640,10 @@ impl<'source> RustFlowSource<'source> {
             }
             Expr::Path(value) => {
                 let bare_name = value.path.get_ident().map(ToString::to_string);
-                if let Some(local) = bare_name.as_ref().and_then(|name| calls.locals.get(name)) {
+                if let Some(local) = bare_name
+                    .as_ref()
+                    .and_then(|name| calls.local(name, expression))
+                {
                     return self.instance_type(owner, local, calls, depth + 1);
                 }
                 let name = self.file_symbol_name(expression)?;

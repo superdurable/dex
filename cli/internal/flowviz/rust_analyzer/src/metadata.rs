@@ -242,7 +242,7 @@ impl<'source> RustFlowSource<'source> {
         match peel(expression) {
             Expr::Path(_) => {
                 let name = expression_path(expression)?;
-                if let Some(value) = calls.locals.get(&name) {
+                if let Some(value) = calls.local(&name, expression) {
                     return self.resource(value, calls, depth + 1);
                 }
                 self.resources.get(&name)

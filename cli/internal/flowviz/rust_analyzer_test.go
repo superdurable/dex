@@ -160,6 +160,7 @@ func TestRustAnalyzerEveryHiddenDecisionIsBlocking(t *testing.T) {
 		"shadowed inner label":              {"'outer: loop {\n            let _helper = 'outer: loop {\n                break 'outer complete();\n            };\n            break 'outer Ok(" + recognized + ");\n        }", 0, true},
 		"unlabeled break of inner loop":     {"loop {\n            for _ in 0..1 {\n                break;\n            }\n            break Ok(" + recognized + ");\n        }", 0, true},
 		"divergent loop":                    {"loop {}", 0, false},
+		"async block shadows local":         {"let decision = " + recognized + ";\n        let _future = async { let decision = complete(); decision };\n        Ok(decision)", 0, true},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -216,30 +217,37 @@ func TestRustAnalyzerLocalBranchesGetDistinctNodes(t *testing.T) {
 	contents, err := os.ReadFile(source)
 	require.NoError(t, err)
 	cases := map[string]struct {
+		preamble   string
 		thenBranch string
 		elseBranch string
 		kind       string
 		prefix     string
 	}{
-		"recognized branches": {"StepDecision::force_complete(())", "StepDecision::graceful_complete(())", "decision", "decision:step:Start"},
-		"hidden branches":     {"complete()", "complete()", "unknown", "unknown:step:Start"},
+		"recognized branches": {"", "StepDecision::force_complete(())", "StepDecision::graceful_complete(())", "decision", "decision:step:Start"},
+		"hidden branches":     {"", "complete()", "complete()", "unknown", "unknown:step:Start"},
+		"aliased branches":    {"let completed = StepDecision::force_complete(());\n        let closed = StepDecision::graceful_complete(());\n        ", "completed", "closed", "decision", "decision:step:Start"},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
-			execute := "let decision = if ready { " + testCase.thenBranch + " } else { " + testCase.elseBranch + " };\n        Ok(decision)"
+			execute := testCase.preamble + "let decision = if ready { " + testCase.thenBranch + " } else { " + testCase.elseBranch + " };\n        Ok(decision)"
 			graph := analyzeRustHiddenExecute(t, source, contents, execute, "")
 			modified := rustHiddenExecuteSource(t, contents, execute, "")
 			useLine, useColumn := sourcePosition(t, modified, "        Ok(decision)", "decision)")
 			initializerLine, _ := sourcePosition(t, modified, "let decision = if ready", "if ready")
 			thenColumn := strings.Index(strings.Split(modified, "\n")[initializerLine-1], testCase.thenBranch) + 1
 			elseColumn := strings.LastIndex(strings.Split(modified, "\n")[initializerLine-1], testCase.elseBranch) + 1
-			for _, branchColumn := range []int{thenColumn, elseColumn} {
+			branchConditions := []string{"ready", "!(ready)"}
+			for index, branchColumn := range []int{thenColumn, elseColumn} {
 				id := fmt.Sprintf("%s:%d:%d:%d:%d", testCase.prefix, useLine, useColumn, initializerLine, branchColumn)
 				require.True(t, graphHasNode(graph, id, testCase.kind), "%s %+v", id, graph.Nodes)
 				for _, node := range graph.Nodes {
 					if node.ID == id {
 						require.Equal(t, useLine, node.Span.StartLine)
 						require.Equal(t, useColumn, node.Span.StartColumn)
+						if testCase.kind == "decision" {
+							require.Equal(t, branchConditions[index], node.Condition)
+							require.Equal(t, "step:Start", node.ParentID)
+						}
 					}
 				}
 				if testCase.kind == "unknown" {
@@ -255,24 +263,25 @@ func TestRustAnalyzerBreakConditionsAndAsyncResources(t *testing.T) {
 	source := filepath.Join("testdata", "rust", "workflow.rs")
 	contents, err := os.ReadFile(source)
 	require.NoError(t, err)
-	const asyncWrite = "let _write = async {\n            let attribute = STATUS.clone();\n            attribute.set(ctx, String::new());\n            return 7;\n        };\n        loop {\n            if input.is_empty() {\n                break Ok(StepDecision::force_complete(()));\n            }\n            break Ok(StepDecision::go_to_many(["
+	const asyncWrite = "let attribute = STATUS.clone();\n        attribute.set(ctx, input.clone())?;\n        let _write = async {\n            let attribute = ITEMS.clone();\n            attribute.set(ctx, \"first\", String::new());\n            return 7;\n        };\n        loop {\n            if input.is_empty() {\n                break Ok(StepDecision::force_complete(()));\n            }\n            break Ok(StepDecision::go_to_many(["
 	modified := strings.Replace(string(contents), "STATUS.set(ctx, input.clone())?;", "", 1)
+	modified = strings.Replace(modified, "ITEMS.set(ctx, \"first\", input.clone())?;", "", 1)
 	modified = strings.Replace(modified, "Ok(StepDecision::go_to_many([\n            StepMovement::to(&Complete, ()),\n            StepMovement::to(&Confirm, ()),\n        ]))",
 		asyncWrite+"\n                StepMovement::to(&Complete, ()),\n                StepMovement::to(&Confirm, ()),\n            ]));\n        }", 1)
-	require.NotContains(t, modified, "STATUS.set(ctx, input.clone())")
+	require.NotContains(t, modified, "ITEMS.set(ctx, \"first\", input.clone())")
 	require.Contains(t, modified, "let _write = async")
 	graph, err := analyzeRust(t.Context(), source, []byte(modified), "", "Delivery")
 	require.NoError(t, err)
 	for _, diagnostic := range graph.Diagnostics {
 		require.NotEqual(t, "hidden_dex_decision", diagnostic.Code, "%+v", graph.Diagnostics)
 	}
-	hasAsyncWrite := false
-	for _, edge := range graph.Edges {
-		if edge.Kind == "resource_write" && edge.From == "step:Submit" && edge.To == "resource:attribute:status" {
-			hasAsyncWrite = true
+	for _, resource := range []string{"resource:attribute:status", "resource:attribute:items"} {
+		hasWrite := false
+		for _, edge := range graph.Edges {
+			hasWrite = hasWrite || (edge.Kind == "resource_write" && edge.From == "step:Submit" && edge.To == resource)
 		}
+		require.True(t, hasWrite, "%s %+v", resource, graph.Edges)
 	}
-	require.True(t, hasAsyncWrite, "%+v", graph.Edges)
 	conditions := map[string]string{}
 	for _, node := range graph.Nodes {
 		if node.Kind == "decision" && node.ParentID == "step:Submit" {

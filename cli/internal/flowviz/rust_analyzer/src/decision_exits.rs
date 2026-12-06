@@ -50,6 +50,17 @@ pub(crate) struct HandlerExits<'source> {
 struct UseSite<'source> {
     location: Span,
     initializer: &'source Expr,
+    /// The first initializer branch entered; later aliases never replace it.
+    branch: Option<Span>,
+}
+
+impl UseSite<'_> {
+    /// Returns the branch position for `expression`, which is part of this initializer.
+    fn branch_of(&self, expression: &Expr) -> Option<Span> {
+        self.branch.or_else(|| {
+            (!std::ptr::eq(self.initializer, peel(expression))).then(|| expression.span())
+        })
+    }
 }
 
 impl RustFlowSource<'_> {
@@ -127,6 +138,7 @@ impl<'source> OutcomeCollector<'_, 'source> {
             Some(UseSite {
                 location: use_site.map_or_else(|| expression.span(), |site| site.location),
                 initializer: resolved,
+                branch: use_site.and_then(|site| site.branch_of(expression)),
             })
         };
         match resolved {
@@ -187,8 +199,7 @@ impl<'source> OutcomeCollector<'_, 'source> {
         use_site: Option<UseSite<'source>>,
     ) {
         let (location, branch_location) = match use_site {
-            Some(site) if std::ptr::eq(site.initializer, expression) => (site.location, None),
-            Some(site) => (site.location, Some(expression.span())),
+            Some(site) => (site.location, site.branch_of(expression)),
             None => (expression.span(), None),
         };
         self.exits.outcomes.push(HandlerOutcome {
