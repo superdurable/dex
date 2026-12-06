@@ -47,6 +47,7 @@ from dex import (
 )
 from dex._pull_worker import PullStream, PullWorkerRuntime, generate_app_worker_id
 from dex._worker_dispatcher import WorkerDispatcher
+from dex import worker as worker_module
 from dex.dexpb import dex_pb2 as pb
 from dex.dexpb import dex_pb2_grpc
 from dex.flow import Registry
@@ -312,7 +313,8 @@ def test_sync_close_after_start_returns_on_same_thread() -> None:
     )
     runtime._loop_thread_id = threading.get_ident()
     context_worker = object.__new__(Worker)
-    context_worker._lock = threading.Lock()
+    context_worker._lifecycle = threading.Condition()
+    context_worker._shutdown_attempt = worker_module._ShutdownAttempt()
     context_worker._state = "stopped"
     context_worker._pull = runtime
     context_worker._credential_runner = None
@@ -321,7 +323,8 @@ def test_sync_close_after_start_returns_on_same_thread() -> None:
     assert context_worker._state == "closed"
 
     finally_worker = object.__new__(Worker)
-    finally_worker._lock = threading.Lock()
+    finally_worker._lifecycle = threading.Condition()
+    finally_worker._shutdown_attempt = worker_module._ShutdownAttempt()
     finally_worker._state = "stopped"
     finally_worker._pull = runtime
     finally_worker._credential_runner = None

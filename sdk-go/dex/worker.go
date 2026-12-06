@@ -376,8 +376,8 @@ type Worker struct {
 	logger                    Logger
 	pull                      *pullWorker
 	flowDefinitions           []FlowDefinitionDocument
-	// cancelFlowDefinitionUpload is set under lifecycleMu before Start uploads; Stop calls it when set.
-	cancelFlowDefinitionUpload context.CancelFunc
+	// cancelStartup is set under lifecycleMu when Start begins; Stop calls it to cancel startup requests and upload.
+	cancelStartup context.CancelFunc
 
 	lifecycleMu sync.Mutex
 	state       workerState
@@ -389,6 +389,7 @@ type workerState uint8
 
 const (
 	workerCreated workerState = iota
+	workerStarting
 	workerRunning
 	workerStopping
 	workerStopped
@@ -575,7 +576,14 @@ func validatePlaintextTarget(address string) error {
 // An unset MaxConcurrentTasks, or any value of an adaptive Worker, is clamped to the limit instead;
 // see PullWorkerOptions.MaxConcurrentTasks and PullWorkerOptions.MinOpenSlots.
 // It returns nil after a normal Stop, or an error for synchronization, polling,
-// or invalid lifecycle state failures. Call Start on a dedicated goroutine when
+// or invalid lifecycle state failures.
+// A Stop during protocol negotiation or Attribute index synchronization cancels
+// that request. Start then returns an error that matches context.Canceled with
+// errors.Is, instead of a protocol or synchronization error. A Stop during Flow
+// definition upload cancels the upload, and Start returns nil.
+// Changed in 1.45.18: Stop during startup cancels the startup requests, and Start
+// reports the cancellation. Before, Stop waited for the startup requests to finish.
+// Call Start on a dedicated goroutine when
 // the application must continue doing other work.
 // Poll stream failures are retried while the Worker runs; registration failures
 // are logged with a longer retry delay unless PullWorkerOptions.StopOnPermanentStreamRejection is enabled.
@@ -586,48 +594,24 @@ func (worker *Worker) Start() (startErr error) {
 		worker.lifecycleMu.Unlock()
 		return fmt.Errorf("dex: Worker cannot start from state %s", state)
 	}
+	startupCtx, cancelStartup := context.WithCancel(context.Background())
+	defer cancelStartup()
+	worker.cancelStartup = cancelStartup
+	worker.state = workerStarting
+	worker.lifecycleMu.Unlock()
 	defer func() { worker.pull.finishRegistration(startErr) }()
-	serverInfoCtx, cancelServerInfo := context.WithTimeout(
-		context.Background(),
-		worker.attributeIndexSyncTimeout,
-	)
-	serverInfo, err := worker.flowService.GetServerInfo(serverInfoCtx, &emptypb.Empty{})
-	cancelServerInfo()
-	if err != nil {
-		worker.state = workerStopped
-		worker.lifecycleMu.Unlock()
-		worker.finish()
-		return serverProtocolRequestError(worker.sdkVersion, err)
+
+	if err := worker.negotiateAndSyncAttributeIndexes(startupCtx); err != nil {
+		return worker.abortStart(startupCtx, err)
 	}
-	negotiatedProtocolVersion, err := negotiateServerProtocol(serverInfo, worker.sdkVersion)
-	if err != nil {
-		worker.state = workerStopped
+	worker.lifecycleMu.Lock()
+	if worker.state != workerStarting {
 		worker.lifecycleMu.Unlock()
-		worker.finish()
-		return err
+		return worker.abortStart(startupCtx, errWorkerStoppedDuringStartup)
 	}
-	worker.serverProtocol.version.Store(negotiatedProtocolVersion)
-	if err := worker.serverProtocol.requireTaskQueueSupport(worker.pull.taskQueue); err != nil {
-		worker.state = workerStopped
-		worker.lifecycleMu.Unlock()
-		worker.finish()
-		return err
-	}
-	syncCtx, cancelSync := context.WithTimeout(context.Background(), worker.attributeIndexSyncTimeout)
-	_, err = worker.flowService.SyncAttributeIndexes(syncCtx, &dexpb.SyncAttributeIndexRequest{
-		AttributeIndexes: worker.registry.attributeIndexes,
-	})
-	cancelSync()
-	if err != nil {
-		worker.state = workerStopped
-		worker.lifecycleMu.Unlock()
-		worker.finish()
-		return fmt.Errorf("dex: sync attribute indexes: %w", err)
-	}
-	uploadCtx, cancelUpload := context.WithTimeout(context.Background(), worker.attributeIndexSyncTimeout)
-	worker.cancelFlowDefinitionUpload = cancelUpload
 	worker.state = workerRunning
 	worker.lifecycleMu.Unlock()
+	uploadCtx, cancelUpload := context.WithTimeout(startupCtx, worker.attributeIndexSyncTimeout)
 	worker.uploadRegisteredFlowDefinitions(uploadCtx)
 	cancelUpload()
 	startErr = worker.pull.run()
@@ -636,6 +620,49 @@ func (worker *Worker) Start() (startErr error) {
 	worker.lifecycleMu.Unlock()
 	worker.finish()
 	return startErr
+}
+
+var errWorkerStoppedDuringStartup = fmt.Errorf("dex: Worker stopped during startup: %w", context.Canceled)
+
+// negotiateAndSyncAttributeIndexes runs without lifecycleMu so Stop can cancel startupCtx.
+// It returns nil after the protocol is negotiated and Attribute indexes are synchronized,
+// or the first protocol, task queue, or synchronization error.
+func (worker *Worker) negotiateAndSyncAttributeIndexes(startupCtx context.Context) error {
+	serverInfoCtx, cancelServerInfo := context.WithTimeout(startupCtx, worker.attributeIndexSyncTimeout)
+	serverInfo, err := worker.flowService.GetServerInfo(serverInfoCtx, &emptypb.Empty{})
+	cancelServerInfo()
+	if err != nil {
+		return serverProtocolRequestError(worker.sdkVersion, err)
+	}
+	negotiatedProtocolVersion, err := negotiateServerProtocol(serverInfo, worker.sdkVersion)
+	if err != nil {
+		return err
+	}
+	worker.serverProtocol.version.Store(negotiatedProtocolVersion)
+	if err := worker.serverProtocol.requireTaskQueueSupport(worker.pull.taskQueue); err != nil {
+		return err
+	}
+	syncCtx, cancelSync := context.WithTimeout(startupCtx, worker.attributeIndexSyncTimeout)
+	_, err = worker.flowService.SyncAttributeIndexes(syncCtx, &dexpb.SyncAttributeIndexRequest{
+		AttributeIndexes: worker.registry.attributeIndexes,
+	})
+	cancelSync()
+	if err != nil {
+		return fmt.Errorf("dex: sync attribute indexes: %w", err)
+	}
+	return nil
+}
+
+// abortStart returns errWorkerStoppedDuringStartup instead of startupErr when Stop cancelled startup.
+func (worker *Worker) abortStart(startupCtx context.Context, startupErr error) error {
+	worker.lifecycleMu.Lock()
+	worker.state = workerStopped
+	worker.lifecycleMu.Unlock()
+	worker.finish()
+	if startupCtx.Err() != nil {
+		return errWorkerStoppedDuringStartup
+	}
+	return startupErr
 }
 
 // uploadRegisteredFlowDefinitions logs every failure because upload must never stop Start.
@@ -808,7 +835,10 @@ func (worker *Worker) PullSlotStreamState() PullSlotStreamState {
 // frame, is not reset at the deadline, because a reset could discard that output. It half-closes, and Stop waits up to five more seconds for the
 // Server to end it before resetting it.
 //
-// Stop accepts calls before Start and repeated calls after shutdown. A nil context is
+// Stop accepts calls before Start and repeated calls after shutdown. A Stop while Start
+// negotiates the Server protocol or synchronizes Attribute indexes cancels those requests
+// and returns after Start releases the Worker's resources. Changed in 1.45.18: before,
+// such a Stop waited until those requests finished or timed out. A nil context is
 // invalid. The drain deadline is the earlier of ctx and StopDrainTimeout. When it expires,
 // Stop requests cancellation, waits for handlers and connection cleanup, and returns the
 // context error. A handler ignoring cancellation can block Stop. PullWorkerOptions.StopDrainTimeout defaults to 30 seconds.
@@ -829,10 +859,14 @@ func (worker *Worker) Stop(ctx context.Context) error {
 		worker.lifecycleMu.Unlock()
 		worker.finish()
 		return nil
+	case workerStarting:
+		// Start observes the cancelled context and owns the cleanup.
+		worker.state = workerStopping
+		worker.cancelStartup()
 	case workerRunning:
 		worker.state = workerStopping
-		if worker.cancelFlowDefinitionUpload != nil {
-			worker.cancelFlowDefinitionUpload()
+		if worker.cancelStartup != nil {
+			worker.cancelStartup()
 		}
 		worker.pull.stop()
 	case workerStopping:
@@ -866,6 +900,8 @@ func (state workerState) String() string {
 	switch state {
 	case workerCreated:
 		return "created"
+	case workerStarting:
+		return "starting"
 	case workerRunning:
 		return "running"
 	case workerStopping:

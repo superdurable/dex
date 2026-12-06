@@ -17,7 +17,7 @@ import {
 import {
   FlowServiceService, IndexType as ProtoIndexType, WorkerTaskServiceService,
   type PollWorkerTaskRequest, type ServerInfo, type FlowServiceServer, type WorkerTaskServiceServer,
-  type SyncAttributeIndexRequest, type SyncAttributeIndexResponse,
+  type SyncAttributeIndexRequest, type SyncAttributeIndexResponse, type UploadFlowDefinitionsResponse,
 } from "../src/gen/dex.js";
 
 class IndexedFlow implements Flow {
@@ -158,6 +158,105 @@ test("Worker sync failure prevents task streams", async () => {
     await shutdown(flowServer);
   }
 });
+
+for (const stalledRpc of ["GetServerInfo", "SyncAttributeIndexes"] as const) {
+  test(`Worker close during a stalled ${stalledRpc} cancels start within the stop deadline`, async () => {
+    let hasPolled = false;
+    let releaseStalled: (() => void) | undefined;
+    let markStalled!: () => void;
+    const stalled = new Promise<void>((resolve) => { markStalled = resolve; });
+    const stall = <T>(callback: sendUnaryData<T>, response: T) => {
+      releaseStalled = () => callback(null, response);
+      markStalled();
+    };
+    const flowServer = new Server();
+    flowServer.addService(WorkerTaskServiceService, {
+      pollWorkerTask(call) {
+        hasPolled = true;
+        call.on("end", () => call.end());
+      },
+    } as WorkerTaskServiceServer);
+    flowServer.addService(FlowServiceService, {
+      getServerInfo(_call, callback: sendUnaryData<ServerInfo>) {
+        if (stalledRpc === "GetServerInfo") stall(callback, compatibleServerInfo());
+        else callback(null, compatibleServerInfo());
+      },
+      syncAttributeIndexes(_call, callback: sendUnaryData<SyncAttributeIndexResponse>) {
+        stall(callback, {});
+      },
+    } as Partial<FlowServiceServer> as FlowServiceServer);
+    const flowPort = await bind(flowServer);
+    const worker = new Worker(new Registry([new IndexedFlow()]), new MemoryBlobCache(), {
+      serverAddress: `127.0.0.1:${flowPort}`, attributeIndexSyncTimeoutMs: 60_000,
+    });
+    const started = worker.start().then(() => undefined, (failure: unknown) => failure);
+    try {
+      await withinMs(stalled, 5_000, `the Worker did not send ${stalledRpc}`);
+      await withinMs(worker.close(), 3_000, "close waited for the stalled startup request");
+      const failure = await withinMs(started, 3_000, "start did not settle after close");
+      assert.ok(failure instanceof Error);
+      assert.match(failure.message, /Worker stopped during startup/);
+      assert.doesNotMatch(failure.message, /incompatible|CANCELLED|UNAVAILABLE/);
+      assert.equal(hasPolled, false);
+    } finally {
+      releaseStalled?.();
+      await worker.close();
+      await shutdown(flowServer);
+    }
+  });
+}
+
+for (const closeAfter of ["GetServerInfo", "SyncAttributeIndexes"] as const) {
+  test(`Worker close right after ${closeAfter} responds stops start before its next step`, async () => {
+    // A real Flow definition makes start send UploadFlowDefinitions unless it stops first.
+    const worker = new Worker(new Registry([new IndexedFlow()]), new MemoryBlobCache(), {
+      serverAddress: "127.0.0.1:1", attributeIndexSyncTimeoutMs: 60_000,
+      flowDefinitions: [{
+        flowType: "IndexedFlow",
+        content: JSON.stringify({ schemaVersion: "2.0", flow: { name: "IndexedFlow" } }),
+        generatedAt: new Date(),
+      }],
+    });
+    const flowService = Reflect.get(worker, "flowService") as Record<string, unknown>;
+    const pullWorker = Reflect.get(worker, "pullWorker") as Record<string, unknown>;
+    const calls: string[] = [];
+    let closed: Promise<void> | undefined;
+    // Responds, then closes in the same turn: after the call handle clears, before start resumes.
+    const respond = <T>(rpc: string, callback: sendUnaryData<T>, response: T) => {
+      calls.push(rpc);
+      setImmediate(() => {
+        callback(null, response);
+        if (rpc === closeAfter) closed = worker.close();
+      });
+      return { cancel() {} };
+    };
+    flowService.getServerInfo = (_request: unknown, _metadata: unknown, _options: unknown,
+      callback: sendUnaryData<ServerInfo>) => respond("GetServerInfo", callback, compatibleServerInfo());
+    flowService.syncAttributeIndexes = (_request: unknown, _metadata: unknown, _options: unknown,
+      callback: sendUnaryData<SyncAttributeIndexResponse>) => respond("SyncAttributeIndexes", callback, {});
+    flowService.uploadFlowDefinitions = (_request: unknown, _metadata: unknown, _options: unknown,
+      callback: sendUnaryData<UploadFlowDefinitionsResponse>) => respond("UploadFlowDefinitions", callback, { results: [] });
+    pullWorker.start = () => {
+      calls.push("PullWorkerStart");
+      throw new Error("start opened task streams after close");
+    };
+    try {
+      await assert.rejects(withinMs(worker.start(), 3_000, "start did not settle after close"), /Worker stopped during startup/);
+      assert.deepEqual(calls, closeAfter === "GetServerInfo" ? ["GetServerInfo"] : ["GetServerInfo", "SyncAttributeIndexes"]);
+    } finally {
+      await closed;
+      await worker.close();
+    }
+  });
+}
+
+function withinMs<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 
 test("Worker rejects an invalid task queue name at construction", () => {
   for (const taskQueue of ["dex.default", "dex.other", "has space", "q".repeat(64), "ü"]) {

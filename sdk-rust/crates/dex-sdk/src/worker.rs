@@ -27,6 +27,16 @@ use crate::{BlobCache, FlowDefinitionDocument, Registry, SdkError, SdkResult, Wo
 const CREATED: u8 = 0;
 const RUNNING: u8 = 1;
 const STOPPED: u8 = 2;
+const STOP_REQUESTED_BEFORE_START: u8 = 3;
+
+/// Whether a Stop cancels the protocol negotiation and Attribute-index synchronization of Start.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StartupCancellation {
+    /// Stop cancels in-flight startup requests; Start returns `CANCELLED`.
+    OnStop,
+    /// Stop preceded Start; startup runs to completion as before 1.45.10.
+    Disabled,
+}
 
 /// Runs registered Flow Step and RPC handlers through outbound task streams.
 ///
@@ -177,29 +187,68 @@ impl Worker {
     /// [`crate::PullWorkerOptions::min_open_slots`]. Startup also fails with
     /// `FAILED_PRECONDITION` when the clamped value leaves no room for the reserved RPC slots or
     /// the floor.
+    ///
+    /// Changed in 1.45.10: a [`Self::stop`] during protocol negotiation or Attribute-index
+    /// synchronization cancels that request. Start then returns a Service error with the gRPC
+    /// code `CANCELLED` and the detail "Worker stopped during startup". Before, Start waited for
+    /// the request to finish or time out. A Stop requested before the first Start keeps the earlier
+    /// result: Start still negotiates and synchronizes, then returns `Ok(())` without serving tasks.
+    /// A second Start returns its error without reporting it to [`Self::wait_pull_registered`].
     pub fn start(&self) -> SdkResult<()> {
-        let result = self.start_worker();
+        // Only the call that claims the start publishes the registration result.
+        let startup_cancellation = self.claim_start()?;
+        let result = self.start_worker(startup_cancellation);
         self.pull
             .registration
             .finish(result.as_ref().err().cloned());
         result
     }
 
-    fn start_worker(&self) -> SdkResult<()> {
-        self.state
+    /// Moves the Worker to RUNNING once and reports whether Stop may cancel startup requests.
+    ///
+    /// Returns [`StartupCancellation::Disabled`] when Stop preceded this first Start, which keeps
+    /// the published result of `stop(); start()`. Returns an error for any later Start.
+    fn claim_start(&self) -> SdkResult<StartupCancellation> {
+        let started_once = || SdkError::FlowDefinition {
+            message: "Worker can only be started once".to_string(),
+        };
+        match self
+            .state
             .compare_exchange(CREATED, RUNNING, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| SdkError::FlowDefinition {
-                message: "Worker can only be started once".to_string(),
-            })?;
+        {
+            Ok(_) => Ok(StartupCancellation::OnStop),
+            Err(STOP_REQUESTED_BEFORE_START) => self
+                .state
+                .compare_exchange(
+                    STOP_REQUESTED_BEFORE_START,
+                    RUNNING,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                )
+                .map(|_| StartupCancellation::Disabled)
+                .map_err(|_| started_once()),
+            Err(_) => Err(started_once()),
+        }
+    }
+
+    fn start_worker(&self, startup_cancellation: StartupCancellation) -> SdkResult<()> {
         let shutdown = self.shutdown.subscribe();
         let mut flow_service = self.flow_service.clone();
+        // The timeout is built inside block_on because it needs the runtime's timer.
         let server_info_result = self.runtime.block_on(async {
-            tokio::time::timeout(
-                self.attribute_index_sync_timeout,
-                flow_service.get_server_info(()),
+            self.unless_stop_requested(
+                startup_cancellation,
+                tokio::time::timeout(
+                    self.attribute_index_sync_timeout,
+                    flow_service.get_server_info(()),
+                ),
             )
             .await
         });
+        let Some(server_info_result) = server_info_result else {
+            self.state.store(STOPPED, Ordering::Release);
+            return Err(stopped_during_startup_error());
+        };
         let server_info = match server_info_result {
             Ok(Ok(response)) => response.into_inner(),
             Ok(Err(status)) => {
@@ -230,21 +279,28 @@ impl Worker {
                 service_error(error)
             })?;
         let sync_result = self.runtime.block_on(async {
-            tokio::time::timeout(
-                self.attribute_index_sync_timeout,
-                flow_service.sync_attribute_indexes(SyncAttributeIndexRequest {
-                    attribute_indexes: self.attribute_indexes.clone(),
-                }),
+            self.unless_stop_requested(
+                startup_cancellation,
+                tokio::time::timeout(
+                    self.attribute_index_sync_timeout,
+                    flow_service.sync_attribute_indexes(SyncAttributeIndexRequest {
+                        attribute_indexes: self.attribute_indexes.clone(),
+                    }),
+                ),
             )
             .await
         });
         match sync_result {
-            Ok(Ok(_)) => {}
-            Ok(Err(status)) => {
+            None => {
+                self.state.store(STOPPED, Ordering::Release);
+                return Err(stopped_during_startup_error());
+            }
+            Some(Ok(Ok(_))) => {}
+            Some(Ok(Err(status))) => {
                 self.state.store(STOPPED, Ordering::Release);
                 return Err(service_error(status));
             }
-            Err(elapsed) => {
+            Some(Err(elapsed)) => {
                 self.state.store(STOPPED, Ordering::Release);
                 return Err(service_error(elapsed));
             }
@@ -267,6 +323,25 @@ impl Worker {
         let result = self.runtime.block_on(self.pull.run(shutdown));
         self.state.store(STOPPED, Ordering::Release);
         result
+    }
+
+    /// Returns `None` when [`Self::stop`] is requested before `request` completes, dropping it.
+    /// With [`StartupCancellation::Disabled`], it always returns `request`'s output.
+    async fn unless_stop_requested<T>(
+        &self,
+        startup_cancellation: StartupCancellation,
+        request: impl Future<Output = T>,
+    ) -> Option<T> {
+        if startup_cancellation == StartupCancellation::Disabled {
+            return Some(request.await);
+        }
+        let mut stop_requested = self.shutdown.subscribe();
+        tokio::select! {
+            biased;
+            // The Worker owns the sender, so the wait ends only when Stop is requested.
+            _ = stop_requested.wait_for(|is_stopped| *is_stopped) => None,
+            output = request => Some(output),
+        }
     }
 
     /// Waits until a Step-and-RPC slot and, when reserved, an RPC-only slot have registered once.
@@ -389,11 +464,32 @@ impl Worker {
     /// Changed in 1.35.0: tasks received after Stop are returned without running or consuming a
     /// retry. Draining preserves final output before the stream closes. Use this method for
     /// graceful shutdown and join the thread running [`Self::start`] before releasing resources.
+    /// Changed in 1.45.10: a Stop during startup also cancels an in-flight protocol negotiation or
+    /// Attribute-index synchronization, so [`Self::start`] returns promptly with `CANCELLED`.
     pub fn stop(&self) {
+        let is_before_first_start = self
+            .state
+            .compare_exchange(
+                CREATED,
+                STOP_REQUESTED_BEFORE_START,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_ok();
+        tracing::debug!(is_before_first_start, "dex Worker stop requested");
         self.pull.stop_accepting_tasks();
         self.pull.registration.finish(None);
         self.shutdown.send_replace(true);
     }
+}
+
+fn stopped_during_startup_error() -> SdkError {
+    SdkError::from_status(
+        tonic::Status::cancelled("Worker stopped during startup"),
+        "worker start",
+        None,
+        crate::sdk_error::FlowTargetRequirement::None,
+    )
 }
 
 fn service_error(error: impl std::fmt::Display) -> SdkError {

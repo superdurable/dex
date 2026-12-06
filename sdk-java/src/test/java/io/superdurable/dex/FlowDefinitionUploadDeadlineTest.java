@@ -17,6 +17,7 @@ import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
 import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
+import io.grpc.stub.ServerCallStreamObserver;
 import io.grpc.stub.StreamObserver;
 import io.superdurable.gen.FlowDefinitionUploadOutcome;
 import io.superdurable.gen.FlowDefinitionUploadResult;
@@ -35,8 +36,11 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
@@ -156,6 +160,93 @@ final class FlowDefinitionUploadDeadlineTest {
         }
     }
 
+    @Test
+    void stopDuringServerInfoCancelsStartWithinTheStopDeadline() throws Exception {
+        final CountDownLatch serverInfoStarted = new CountDownLatch(1);
+        final CountDownLatch serverInfoCancelled = new CountDownLatch(1);
+        final Server server = startServer(stallServerInfo(serverInfoStarted, serverInfoCancelled),
+                (request, observer) -> respondCreated(request, observer));
+        final Worker worker = newWorker(server, Duration.ofMinutes(1));
+        final CompletableFuture<Void> started = CompletableFuture.runAsync(worker::start);
+        try {
+            assertTrue(serverInfoStarted.await(10, TimeUnit.SECONDS));
+            final CompletableFuture<Void> stopped = CompletableFuture.runAsync(worker::stop);
+            stopped.get(10, TimeUnit.SECONDS);
+            final ExecutionException failure = assertThrows(ExecutionException.class,
+                    () -> started.get(10, TimeUnit.SECONDS));
+            assertTrue(failure.getCause() instanceof CancellationException, "start failure " + failure.getCause());
+            assertTrue(serverInfoCancelled.await(10, TimeUnit.SECONDS));
+        } finally {
+            // Ends the held RPC first so cleanup never waits for its one-minute deadline.
+            server.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+            worker.close();
+        }
+    }
+
+    @Test
+    void callerContextCancellationDuringServerInfoKeepsItsOwnStartError() throws Exception {
+        assertCallerCancellationKeepsItsOwnStartError(CallerCancellationStop.NONE);
+    }
+
+    @Test
+    void stopAfterCallerContextCancellationKeepsTheCallerStartError() throws Exception {
+        assertCallerCancellationKeepsItsOwnStartError(CallerCancellationStop.AFTER_CANCELLATION);
+    }
+
+    @Test
+    void stopFromCallerCancellationListenerKeepsTheCallerStartError() throws Exception {
+        assertCallerCancellationKeepsItsOwnStartError(CallerCancellationStop.IN_CANCELLATION_LISTENER);
+    }
+
+    // When the test calls Worker.stop relative to the caller Context cancellation.
+    private enum CallerCancellationStop {
+        NONE,
+        AFTER_CANCELLATION,
+        // The caller's own listener runs before gRPC propagates the cancellation to child Contexts.
+        IN_CANCELLATION_LISTENER
+    }
+
+    private static void assertCallerCancellationKeepsItsOwnStartError(final CallerCancellationStop stop)
+            throws Exception {
+        final CountDownLatch serverInfoStarted = new CountDownLatch(1);
+        final CountDownLatch serverInfoCancelled = new CountDownLatch(1);
+        final Server server = startServer(stallServerInfo(serverInfoStarted, serverInfoCancelled),
+                (request, observer) -> respondCreated(request, observer));
+        final Worker worker = newWorker(server, Duration.ofMinutes(1));
+        final io.grpc.Context.CancellableContext callerContext = io.grpc.Context.current().withCancellation();
+        final CompletableFuture<Void> started = CompletableFuture.runAsync(() -> callerContext.run(worker::start));
+        try {
+            assertTrue(serverInfoStarted.await(10, TimeUnit.SECONDS));
+            if (stop == CallerCancellationStop.IN_CANCELLATION_LISTENER) {
+                callerContext.addListener(cancelled -> worker.stop(), Runnable::run);
+            }
+            callerContext.cancel(null);
+            assertTrue(serverInfoCancelled.await(10, TimeUnit.SECONDS));
+            if (stop == CallerCancellationStop.AFTER_CANCELLATION) {
+                CompletableFuture.runAsync(worker::stop).get(10, TimeUnit.SECONDS);
+            }
+            final ExecutionException outcome = assertThrows(ExecutionException.class,
+                    () -> started.get(10, TimeUnit.SECONDS));
+            final Throwable failure = outcome.getCause();
+            assertFalse(failure instanceof CancellationException, "start failure " + failure);
+            assertTrue(failure instanceof IllegalStateException, "start failure " + failure);
+            assertEquals(Status.Code.CANCELLED, Status.fromThrowable(failure).getCode(), "start failure " + failure);
+        } finally {
+            callerContext.cancel(null);
+            server.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+            worker.close();
+        }
+    }
+
+    // Holds GetServerInfo open without completing it and records its cancellation.
+    private static ServerInfoHandler stallServerInfo(
+            final CountDownLatch serverInfoStarted, final CountDownLatch serverInfoCancelled) {
+        return observer -> {
+            ((ServerCallStreamObserver<ServerInfo>) observer).setOnCancelHandler(serverInfoCancelled::countDown);
+            serverInfoStarted.countDown();
+        };
+    }
+
     private static Worker newWorker(final Server server, final Duration timeout) {
         final List<Flow<?>> flows = Arrays.<Flow<?>>asList(
                 new DeadlineFlow("DeadlineFirstFlow"), new DeadlineFlow("DeadlineSecondFlow"));
@@ -191,18 +282,25 @@ final class FlowDefinitionUploadDeadlineTest {
     }
 
     private static Server startServer(final UploadHandler uploadHandler) throws Exception {
+        return startServer(observer -> {
+            observer.onNext(ServerInfo.newBuilder()
+                    .setServerVersion("test")
+                    .setMinimumSupportedProtocolVersion(1)
+                    .setCurrentProtocolVersion(4)
+                    .build());
+            observer.onCompleted();
+        }, uploadHandler);
+    }
+
+    private static Server startServer(final ServerInfoHandler serverInfoHandler, final UploadHandler uploadHandler)
+            throws Exception {
         return NettyServerBuilder.forAddress(new java.net.InetSocketAddress("127.0.0.1", 0))
                 .maxInboundMessageSize(64 * 1024 * 1024)
                 .addService(new PullTaskTestService())
                 .addService(new FlowServiceGrpc.FlowServiceImplBase() {
                     @Override
                     public void getServerInfo(final Empty request, final StreamObserver<ServerInfo> observer) {
-                        observer.onNext(ServerInfo.newBuilder()
-                                .setServerVersion("test")
-                                .setMinimumSupportedProtocolVersion(1)
-                                .setCurrentProtocolVersion(4)
-                                .build());
-                        observer.onCompleted();
+                        serverInfoHandler.handle(observer);
                     }
 
                     @Override
@@ -241,6 +339,10 @@ final class FlowDefinitionUploadDeadlineTest {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    private interface ServerInfoHandler {
+        void handle(StreamObserver<ServerInfo> observer);
     }
 
     private interface UploadHandler {

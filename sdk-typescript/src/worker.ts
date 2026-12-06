@@ -66,6 +66,8 @@ export class Worker {
   private readonly flowService: InstanceType<typeof FlowServiceClient>;
   private readonly flowDefinitions: readonly PreparedFlowDefinition[];
   private flowDefinitionUploadCall: ClientUnaryCall | undefined;
+  /** The in-flight GetServerInfo or SyncAttributeIndexes call that close cancels. */
+  private startupCall: ClientUnaryCall | undefined;
   private readonly pullWorker: PullWorker;
   private readonly stopped: Promise<void>;
   private resolveStopped!: () => void;
@@ -156,6 +158,9 @@ export class Worker {
    * Changed in 1.45.17: `maxConcurrentTasks` defaults to 100, and an unset `minOpenSlots` makes most
    * Workers adaptive. A Worker whose unset `minOpenSlots` may drop with the clamp also opens one
    * stream first and clamps the default of 100 to the Server cap with a warning.
+   * Changed in 1.45.18: `close` during protocol negotiation or Attribute index synchronization cancels
+   * that request. Start then rejects at once with an error whose message ends with
+   * "Worker stopped during startup", instead of waiting for the request and reporting its gRPC error.
    */
   public async start(): Promise<void> {
     if (this.state !== "created") {
@@ -167,10 +172,20 @@ export class Worker {
       if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
         throw new RangeError("attributeIndexSyncTimeoutMs must be positive");
       }
-      const serverInfo = await getServerInfo(this.flowService, timeoutMs);
-      this.negotiatedProtocolVersion = negotiateServerProtocol(serverInfo, sdkVersion);
-      requireNamedTaskQueueSupport(this.negotiatedProtocolVersion, this.pullWorker.taskQueue, "a pull Worker");
-      await syncAttributeIndexes(this.flowService, this.registry, timeoutMs);
+      const trackStartupCall = (call: ClientUnaryCall | undefined) => { this.startupCall = call; };
+      try {
+        const serverInfo = await getServerInfo(this.flowService, timeoutMs, trackStartupCall);
+        // `close` may run between the response and this continuation.
+        this.throwIfStoppedDuringStartup();
+        this.negotiatedProtocolVersion = negotiateServerProtocol(serverInfo, sdkVersion);
+        requireNamedTaskQueueSupport(this.negotiatedProtocolVersion, this.pullWorker.taskQueue, "a pull Worker");
+        await syncAttributeIndexes(this.flowService, this.registry, timeoutMs, trackStartupCall);
+      } catch (failure) {
+        // `close` changed the state and cancelled the request; report that instead of its gRPC error.
+        this.throwIfStoppedDuringStartup(failure);
+        throw failure;
+      }
+      this.throwIfStoppedDuringStartup();
       await uploadWorkerFlowDefinitions(
         (request, deadline) => this.uploadFlowDefinitions(request, deadline),
         this.flowDefinitions,
@@ -178,10 +193,10 @@ export class Worker {
         flowDefinitionUploader(sdkVersion),
         timeoutMs,
       );
-      if (this.state !== "starting") throw new Error("Worker stopped during startup");
+      this.throwIfStoppedDuringStartup();
       this.pullWorker.start();
       await this.pullWorker.waitStarted();
-      if (this.state !== "starting") throw new Error("Worker stopped during startup");
+      this.throwIfStoppedDuringStartup();
       this.state = "running";
     } catch (failure) {
       const endpoint = `pull Worker for ${this.options.serverAddress ?? "localhost:8801"}`;
@@ -311,6 +326,13 @@ export class Worker {
     });
   }
 
+  private throwIfStoppedDuringStartup(cause?: unknown): void {
+    if (this.state === "starting") return;
+    throw cause === undefined
+      ? new Error("Worker stopped during startup")
+      : new Error("Worker stopped during startup", { cause });
+  }
+
   private stopAfterPermanentRejection(): void {
     this.close().catch((failure: unknown) => {
       this.shutdownError = failure;
@@ -333,6 +355,8 @@ export class Worker {
    * Changed in SDK v1.35.0: a graceful half-close returns unstarted tasks without consuming a retry.
    * Running handlers can finish and send output; a forced reset or disconnect loses this guarantee.
    * Calls before `start` and repeated calls after shutdown are safe.
+   * Changed in 1.45.18: a close while `start` negotiates the Server protocol or synchronizes Attribute
+   * indexes cancels that request, so the pending `start` rejects at once.
    */
   public async close(): Promise<void> {
     if (this.state === "closed") {
@@ -340,6 +364,7 @@ export class Worker {
     }
     if (this.state === "created" || this.state === "starting") {
       this.state = "closed";
+      this.startupCall?.cancel();
       this.flowDefinitionUploadCall?.cancel();
       await this.pullWorker.close();
       this.flowService.close();
@@ -365,15 +390,17 @@ export class Worker {
 function getServerInfo(
   service: InstanceType<typeof FlowServiceClient>,
   timeoutMs: number,
+  trackCall: (call: ClientUnaryCall | undefined) => void,
 ): Promise<ServerInfo> {
   return new Promise((resolve, reject) => {
-    service.getServerInfo({}, new Metadata(), { deadline: Date.now() + timeoutMs }, (error, info) => {
+    trackCall(service.getServerInfo({}, new Metadata(), { deadline: Date.now() + timeoutMs }, (error, info) => {
+      trackCall(undefined);
       if (error !== null) {
         reject(error);
         return;
       }
       resolve(info);
-    });
+    }));
   });
 }
 
@@ -381,20 +408,22 @@ function syncAttributeIndexes(
   service: InstanceType<typeof FlowServiceClient>,
   registry: Registry,
   timeoutMs: number,
+  trackCall: (call: ClientUnaryCall | undefined) => void,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
-    service.syncAttributeIndexes(
+    trackCall(service.syncAttributeIndexes(
       { attributeIndexes: Object.fromEntries(registeredAttributeIndexes(registry)) },
       new Metadata(),
       { deadline: Date.now() + timeoutMs },
       (error) => {
+        trackCall(undefined);
         if (error !== null) {
           reject(error);
           return;
         }
         resolve();
       },
-    );
+    ));
   });
 }
 

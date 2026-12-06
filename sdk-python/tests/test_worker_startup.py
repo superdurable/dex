@@ -11,9 +11,10 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections.abc import AsyncIterator, Awaitable, Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Any, Iterator, cast
 
 import grpc
@@ -25,6 +26,7 @@ from dex._flow_definition_upload import (
     PreparedFlowDefinition,
     upload_worker_flow_definitions,
 )
+from dex._server_protocol import negotiate_server_protocol
 from dex.async_worker import AsyncWorker
 from dex.attribute import Attribute, AttributeIndex, IndexType
 from dex.blob_cache import BlobCacheConfig
@@ -32,6 +34,7 @@ from dex.dexpb import dex_pb2 as pb
 from dex.dexpb import dex_pb2_grpc
 from dex.flow import Flow, PersistenceSchema, Registry
 from dex.pull_registration import PullRegistrationError
+from dex import worker as worker_module
 from dex.worker import Worker
 from dex.worker_options import PullWorkerOptions, WorkerOptions
 
@@ -266,6 +269,671 @@ def test_worker_sync_failure_prevents_polling() -> None:
     finally:
         worker.close()
         flow_server.stop(grace=None).wait(timeout=5)
+
+
+@pytest.mark.parametrize("rpc_name", ["GetServerInfo", "SyncAttributeIndexes"])
+def test_worker_stop_during_startup_rpc_cancels_start(rpc_name: str) -> None:
+    service = SyncService(delayed_rpc=rpc_name)
+    flow_server, flow_port = _start_flow_server(service)
+    try:
+        worker = _sync_worker(flow_port)
+        failures: list[BaseException] = []
+        start_thread = _start_worker_thread(worker, failures)
+        stop_thread = threading.Thread(target=worker.stop)
+        try:
+            assert service.rpc_started.wait(timeout=5)
+            stop_thread.start()
+            stop_thread.join(timeout=3)
+            assert not stop_thread.is_alive(), f"stop waited for the stalled {rpc_name}"
+            start_thread.join(timeout=3)
+            assert not start_thread.is_alive(), "start did not return after stop"
+            assert len(failures) == 1
+            assert isinstance(failures[0], RuntimeError)
+            assert "stopped during startup" in str(failures[0])
+            assert service.poll_calls == []
+        finally:
+            service.release_rpc.set()
+            _join_started_threads(stop_thread, start_thread)
+            worker.close()
+    finally:
+        flow_server.stop(grace=None).wait(timeout=5)
+
+
+@pytest.mark.parametrize("second_shutdown", ["stop", "close"])
+def test_worker_concurrent_shutdown_during_startup_waits_for_the_first(
+    second_shutdown: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = SyncService(delayed_rpc="GetServerInfo")
+    flow_server, flow_port = _start_flow_server(service)
+    try:
+        worker = _sync_worker(flow_port)
+        first_in_cleanup = threading.Event()
+        release_cleanup = threading.Event()
+        lifecycle = _SignalingCondition()
+        second_waiting = lifecycle.waiting
+        worker._lifecycle = lifecycle
+        executor_shutdowns: list[None] = []
+        shutdown_executor = worker._executor.shutdown
+
+        def hold_first_cleanup(
+            wait: bool = True, *, cancel_futures: bool = False
+        ) -> None:
+            executor_shutdowns.append(None)
+            first_in_cleanup.set()
+            release_cleanup.wait(timeout=10)
+            shutdown_executor(wait=wait, cancel_futures=cancel_futures)
+
+        monkeypatch.setattr(worker._executor, "shutdown", hold_first_cleanup)
+        failures: list[BaseException] = []
+        shutdown_failures: list[BaseException] = []
+        start_thread = _start_worker_thread(worker, failures)
+        first = _call_in_thread(worker.stop, shutdown_failures)
+        second = _call_in_thread(getattr(worker, second_shutdown), shutdown_failures)
+        try:
+            assert service.rpc_started.wait(timeout=5)
+            first.start()
+            assert first_in_cleanup.wait(timeout=5)
+            second.start()
+            assert second_waiting.wait(timeout=5), "the second call waits for the first"
+            release_cleanup.set()
+            first.join(timeout=3)
+            second.join(timeout=3)
+            assert not first.is_alive() and not second.is_alive()
+            assert shutdown_failures == []
+            assert len(executor_shutdowns) == 1
+            start_thread.join(timeout=3)
+            assert not start_thread.is_alive()
+            assert len(failures) == 1
+            assert "stopped during startup" in str(failures[0])
+            expected_state = "closed" if second_shutdown == "close" else "stopped"
+            assert worker._state == expected_state
+        finally:
+            release_cleanup.set()
+            service.release_rpc.set()
+            _join_started_threads(first, second, start_thread)
+            worker.close()
+    finally:
+        flow_server.stop(grace=None).wait(timeout=5)
+
+
+@pytest.mark.parametrize("hold_point", ["before_publish", "after_publish"])
+def test_worker_stop_before_pull_loop_starts_opens_no_stream(
+    hold_point: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = SyncService()
+    flow_server, flow_port = _start_flow_server(service)
+    try:
+        worker = _sync_worker(flow_port)
+        pull_run_reached = threading.Event()
+        release_pull_run = threading.Event()
+        # Holds either before the loop is handed to stop or after it is.
+        owner: Any = worker if hold_point == "before_publish" else worker._pull
+        method_name = "_run_pull_loop" if hold_point == "before_publish" else "run"
+        run_pull = getattr(owner, method_name)
+
+        async def hold_pull_run() -> None:
+            pull_run_reached.set()
+            await asyncio.to_thread(release_pull_run.wait, 10)
+            await run_pull()
+
+        monkeypatch.setattr(owner, method_name, hold_pull_run)
+        failures: list[BaseException] = []
+        stop_failures: list[BaseException] = []
+        start_thread = _start_worker_thread(worker, failures)
+        stop_thread = _call_in_thread(worker.stop, stop_failures)
+        try:
+            assert pull_run_reached.wait(timeout=5)
+            assert worker._state == "running"
+            stop_thread.start()
+            stop_thread.join(timeout=3)
+            assert not stop_thread.is_alive(), "stop waited for the pull loop"
+            assert stop_failures == []
+            assert worker._state == "stopped"
+            release_pull_run.set()
+            start_thread.join(timeout=3)
+            assert not start_thread.is_alive()
+            assert failures == []
+            assert service.poll_calls == []
+            assert worker._executor._shutdown
+        finally:
+            release_pull_run.set()
+            _join_started_threads(stop_thread, start_thread)
+            worker.close()
+    finally:
+        flow_server.stop(grace=None).wait(timeout=5)
+
+
+def test_worker_failed_cleanup_lets_a_later_stop_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = _sync_worker(1)
+    shutdown_executor = worker._executor.shutdown
+    attempts: list[None] = []
+
+    def fail_first_shutdown(wait: bool = True, *, cancel_futures: bool = False) -> None:
+        attempts.append(None)
+        if len(attempts) == 1:
+            raise OSError("executor shutdown failed")
+        shutdown_executor(wait=wait, cancel_futures=cancel_futures)
+
+    monkeypatch.setattr(worker._executor, "shutdown", fail_first_shutdown)
+    try:
+        with pytest.raises(OSError, match="executor shutdown failed"):
+            worker.stop()
+        assert worker._state == "stop_failed"
+        worker.stop()
+        assert worker._state == "stopped"
+        assert len(attempts) == 2
+    finally:
+        worker.close()
+
+
+def test_worker_close_after_failed_cleanup_stays_retryable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = _sync_worker(1)
+    _fail_first_executor_shutdown(worker, monkeypatch)
+    with pytest.raises(OSError, match="executor shutdown failed"):
+        worker.close()
+    assert worker._state == "stop_failed"
+    worker.stop()
+    assert worker._state == "stopped"
+    assert worker._executor._shutdown
+    worker.close()
+    assert worker._state == "closed"
+
+
+def test_worker_close_waiting_on_a_failed_stop_stays_retryable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = _sync_worker(1)
+    lifecycle = _SignalingCondition()
+    worker._lifecycle = lifecycle
+    in_cleanup = threading.Event()
+    release_cleanup = threading.Event()
+    shutdown_executor = worker._executor.shutdown
+    attempts: list[None] = []
+
+    def fail_first_after_release(
+        wait: bool = True, *, cancel_futures: bool = False
+    ) -> None:
+        attempts.append(None)
+        if len(attempts) == 1:
+            in_cleanup.set()
+            release_cleanup.wait(timeout=10)
+            raise OSError("executor shutdown failed")
+        shutdown_executor(wait=wait, cancel_futures=cancel_futures)
+
+    monkeypatch.setattr(worker._executor, "shutdown", fail_first_after_release)
+    stop_failures: list[BaseException] = []
+    close_failures: list[BaseException] = []
+    stop_thread = _call_in_thread(worker.stop, stop_failures)
+    close_thread = _call_in_thread(worker.close, close_failures)
+    try:
+        stop_thread.start()
+        assert in_cleanup.wait(timeout=5)
+        close_thread.start()
+        assert lifecycle.waiting.wait(timeout=5), "close waits for the running stop"
+        release_cleanup.set()
+        _join_started_threads(stop_thread, close_thread)
+        assert not close_thread.is_alive(), "close waited forever"
+        assert [type(failure) for failure in stop_failures] == [OSError]
+        assert len(close_failures) == 1
+        assert isinstance(close_failures[0], RuntimeError)
+        assert isinstance(close_failures[0].__cause__, OSError)
+        assert worker._state == "stop_failed"
+        worker.close()
+        assert worker._state == "closed"
+        assert worker._executor._shutdown
+    finally:
+        release_cleanup.set()
+        _join_started_threads(stop_thread, close_thread)
+        if not close_thread.is_alive():
+            worker.close()
+
+
+def test_worker_interrupted_stop_reports_failure_to_waiters_and_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = _sync_worker(1)
+    lifecycle = _SignalingCondition()
+    worker._lifecycle = lifecycle
+    in_notification = threading.Event()
+    release_notification = threading.Event()
+    record_stopping = worker._pull.registration.record_stopping
+    notifications: list[None] = []
+
+    def interrupt_first_notification() -> None:
+        notifications.append(None)
+        if len(notifications) == 1:
+            in_notification.set()
+            release_notification.wait(timeout=10)
+            raise KeyboardInterrupt
+        record_stopping()
+
+    monkeypatch.setattr(
+        worker._pull.registration, "record_stopping", interrupt_first_notification
+    )
+    first_failures: list[BaseException] = []
+    waiter_failures: list[BaseException] = []
+    first = _call_in_thread(worker.stop, first_failures)
+    waiter = _call_in_thread(worker.stop, waiter_failures)
+    try:
+        first.start()
+        assert in_notification.wait(timeout=5)
+        waiter.start()
+        assert lifecycle.waiting.wait(timeout=5), "the second stop waits"
+        release_notification.set()
+        _join_started_threads(first, waiter)
+        assert not waiter.is_alive(), "the waiting stop waited forever"
+        assert [type(failure) for failure in first_failures] == [KeyboardInterrupt]
+        assert len(waiter_failures) == 1
+        assert isinstance(waiter_failures[0], RuntimeError)
+        assert worker._state == "stop_failed"
+        worker.stop()
+        assert worker._state == "stopped"
+        assert worker._executor._shutdown
+    finally:
+        release_notification.set()
+        _join_started_threads(first, waiter)
+        if not waiter.is_alive():
+            worker.close()
+
+
+@pytest.mark.parametrize("should_cleanup_fail", [False, True])
+def test_worker_interrupted_upload_releases_resources(
+    should_cleanup_fail: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    service = SyncService()
+    flow_server, flow_port = _start_flow_server(service)
+    try:
+        worker = _sync_worker(flow_port)
+
+        def interrupt(*_args: Any, **_kwargs: Any) -> None:
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(worker_module, "upload_worker_flow_definitions", interrupt)
+        if should_cleanup_fail:
+            _fail_first_executor_shutdown(worker, monkeypatch)
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                worker.start()
+            assert service.poll_calls == []
+            if should_cleanup_fail:
+                assert worker._state == "stop_failed"
+                assert "release Worker resources after start ended" in caplog.text
+                worker.stop()
+            assert worker._state == "stopped"
+            assert worker._executor._shutdown
+        finally:
+            worker.close()
+    finally:
+        flow_server.stop(grace=None).wait(timeout=5)
+
+
+class _SignalingCondition(threading.Condition):
+    """Signals ``waiting`` once any caller starts waiting on the lifecycle."""
+
+    def __init__(self, suppressed_notifications: int = 0) -> None:
+        super().__init__()
+        self.waiting = threading.Event()
+        # Lets a test run another shutdown before a waiter resumes.
+        self.suppressed_notifications = suppressed_notifications
+
+    def wait(self, timeout: float | None = None) -> bool:
+        self.waiting.set()
+        return super().wait(timeout)
+
+    def notify_all(self) -> None:
+        if self.suppressed_notifications > 0:
+            self.suppressed_notifications -= 1
+            return
+        super().notify_all()
+
+
+def test_worker_waiter_reports_the_failed_attempt_it_waited_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = _sync_worker(1)
+    # The first stop's failure does not wake the waiter; the retry's success does.
+    lifecycle = _SignalingCondition(suppressed_notifications=1)
+    worker._lifecycle = lifecycle
+    in_cleanup = threading.Event()
+    release_cleanup = threading.Event()
+    shutdown_executor = worker._executor.shutdown
+    attempts: list[None] = []
+
+    def fail_first_after_release(
+        wait: bool = True, *, cancel_futures: bool = False
+    ) -> None:
+        attempts.append(None)
+        if len(attempts) == 1:
+            in_cleanup.set()
+            release_cleanup.wait(timeout=10)
+            raise OSError("first cleanup failed")
+        shutdown_executor(wait=wait, cancel_futures=cancel_futures)
+
+    monkeypatch.setattr(worker._executor, "shutdown", fail_first_after_release)
+    first_failures: list[BaseException] = []
+    waiter_failures: list[BaseException] = []
+    first = _call_in_thread(worker.stop, first_failures)
+    waiter = _call_in_thread(worker.close, waiter_failures)
+    try:
+        first.start()
+        assert in_cleanup.wait(timeout=5)
+        waiter.start()
+        assert lifecycle.waiting.wait(timeout=5), "close waits for the first stop"
+        release_cleanup.set()
+        first.join(timeout=5)
+        assert [type(failure) for failure in first_failures] == [OSError]
+        worker.stop()
+        assert worker._state == "stopped"
+        waiter.join(timeout=5)
+        assert not waiter.is_alive(), "the waiter never resumed"
+        assert len(waiter_failures) == 1
+        assert isinstance(waiter_failures[0], RuntimeError)
+        assert "first cleanup failed" in str(waiter_failures[0].__cause__)
+    finally:
+        release_cleanup.set()
+        _join_started_threads(first, waiter)
+        worker.close()
+
+
+class _WaiterCountingCondition(threading.Condition):
+    """Signals ``two_waiters`` once two threads have waited on the lifecycle."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.waiter_ids: set[int] = set()
+        self.two_waiters = threading.Event()
+
+    def wait(self, timeout: float | None = None) -> bool:
+        self.waiter_ids.add(threading.get_ident())
+        if len(self.waiter_ids) >= 2:
+            self.two_waiters.set()
+        return super().wait(timeout)
+
+
+def test_worker_cancelled_drain_on_a_live_loop_fails_and_stays_retryable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = SyncService()
+    flow_server, flow_port = _start_flow_server(service)
+    try:
+        worker = _sync_worker(flow_port)
+        lifecycle = _WaiterCountingCondition()
+        worker._lifecycle = lifecycle
+        drain_entered = threading.Event()
+        release_drain = threading.Event()
+        drain_pull = worker._pull.stop
+        drains: list[None] = []
+
+        async def cancel_first_drain() -> None:
+            drains.append(None)
+            if len(drains) == 1:
+                drain_entered.set()
+                await asyncio.to_thread(release_drain.wait, 10)
+                raise asyncio.CancelledError
+            await drain_pull()
+
+        failures: list[BaseException] = []
+        stop_failures: list[BaseException] = []
+        waiter_failures: list[BaseException] = []
+        start_thread = _start_worker_thread(worker, failures)
+        first = _call_in_thread(worker.stop, stop_failures)
+        waiter = _call_in_thread(worker.close, waiter_failures)
+        try:
+            worker.wait_pull_registered(timeout=5)
+            monkeypatch.setattr(worker._pull, "stop", cancel_first_drain)
+            first.start()
+            assert drain_entered.wait(timeout=5)
+            waiter.start()
+            assert lifecycle.two_waiters.wait(timeout=5), "close waits for the stop"
+            release_drain.set()
+            _join_started_threads(first, waiter)
+            assert not first.is_alive() and not waiter.is_alive()
+            assert [type(failure) for failure in stop_failures] == [CancelledError]
+            assert len(waiter_failures) == 1
+            assert isinstance(waiter_failures[0], RuntimeError)
+            assert isinstance(waiter_failures[0].__cause__, CancelledError)
+            assert worker._state == "stop_failed"
+            assert start_thread.is_alive(), "the pull loop still runs"
+            worker.stop()
+            start_thread.join(timeout=5)
+            assert not start_thread.is_alive()
+            assert failures == []
+            assert worker._state == "stopped"
+        finally:
+            release_drain.set()
+            _join_started_threads(first, waiter)
+            worker.close()
+            _join_started_threads(start_thread)
+    finally:
+        flow_server.stop(grace=None).wait(timeout=5)
+
+
+def test_worker_start_keeps_a_protocol_error_that_precedes_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = SyncService()
+    flow_server, flow_port = _start_flow_server(service)
+    try:
+        worker = _sync_worker(flow_port)
+        negotiating = threading.Event()
+        stopped = threading.Event()
+
+        def fail_after_stop(*_args: Any, **_kwargs: Any) -> int:
+            # GetServerInfo has returned; Stop then runs before start reports the error.
+            negotiating.set()
+            stopped.wait(timeout=10)
+            raise RuntimeError("incompatible Server protocol")
+
+        monkeypatch.setattr(worker_module, "negotiate_server_protocol", fail_after_stop)
+        failures: list[BaseException] = []
+        start_thread = _start_worker_thread(worker, failures)
+        try:
+            assert negotiating.wait(timeout=5)
+            worker.stop()
+            stopped.set()
+            start_thread.join(timeout=5)
+            assert not start_thread.is_alive()
+            assert [str(failure) for failure in failures] == [
+                "incompatible Server protocol"
+            ]
+            assert worker._state == "stopped"
+        finally:
+            stopped.set()
+            _join_started_threads(start_thread)
+            worker.close()
+    finally:
+        flow_server.stop(grace=None).wait(timeout=5)
+
+
+class _HeldRpcFuture:
+    """Delivers a finished RPC's result only after the test lets it."""
+
+    def __init__(
+        self,
+        rpc: grpc.Future[Any],
+        finished: threading.Event,
+        resume: threading.Event,
+    ) -> None:
+        self.rpc = rpc
+        self.finished = finished
+        self.resume = resume
+
+    def cancel(self) -> bool:
+        return bool(self.rpc.cancel())
+
+    def result(self, timeout: float | None = None) -> Any:
+        self.rpc.exception()
+        self.finished.set()
+        self.resume.wait(timeout=10)
+        return self.rpc.result()
+
+
+def test_worker_start_keeps_a_startup_rpc_failure_that_precedes_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = SyncService(server_info_failure=grpc.StatusCode.PERMISSION_DENIED)
+    flow_server, flow_port = _start_flow_server(service)
+    try:
+        worker = _sync_worker(flow_port)
+        rpc_finished = threading.Event()
+        resume_start = threading.Event()
+        start_server_info = worker._flow_service.GetServerInfo.future
+
+        def start_held_server_info(*args: Any, **kwargs: Any) -> _HeldRpcFuture:
+            # The RPC fails first; Stop then finds it still registered but done.
+            return _HeldRpcFuture(
+                start_server_info(*args, **kwargs), rpc_finished, resume_start
+            )
+
+        monkeypatch.setattr(
+            worker._flow_service,
+            "GetServerInfo",
+            SimpleNamespace(future=start_held_server_info),
+        )
+        failures: list[BaseException] = []
+        start_thread = _start_worker_thread(worker, failures)
+        try:
+            assert rpc_finished.wait(timeout=5)
+            worker.stop()
+            resume_start.set()
+            start_thread.join(timeout=5)
+            assert not start_thread.is_alive()
+            assert len(failures) == 1
+            assert "stopped during startup" not in str(failures[0])
+            rpc_failure = failures[0].__cause__
+            assert isinstance(rpc_failure, grpc.RpcError)
+            assert rpc_failure.code() is grpc.StatusCode.PERMISSION_DENIED
+        finally:
+            resume_start.set()
+            _join_started_threads(start_thread)
+            worker.close()
+    finally:
+        flow_server.stop(grace=None).wait(timeout=5)
+
+
+def test_worker_stop_before_a_startup_rpc_starts_stops_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = SyncService()
+    flow_server, flow_port = _start_flow_server(service)
+    try:
+        worker = _sync_worker(flow_port)
+        negotiating = threading.Event()
+        stopped = threading.Event()
+
+        def negotiate_after_stop(*args: Any, **kwargs: Any) -> Any:
+            # Stop runs between GetServerInfo and SyncAttributeIndexes.
+            negotiating.set()
+            stopped.wait(timeout=10)
+            return negotiate_server_protocol(*args, **kwargs)
+
+        monkeypatch.setattr(
+            worker_module, "negotiate_server_protocol", negotiate_after_stop
+        )
+        failures: list[BaseException] = []
+        start_thread = _start_worker_thread(worker, failures)
+        try:
+            assert negotiating.wait(timeout=5)
+            worker.stop()
+            stopped.set()
+            start_thread.join(timeout=5)
+            assert not start_thread.is_alive()
+            assert [str(failure) for failure in failures] == [
+                "Worker stopped during startup"
+            ]
+            assert service.calls == ["GetServerInfo"]
+        finally:
+            stopped.set()
+            _join_started_threads(start_thread)
+            worker.close()
+    finally:
+        flow_server.stop(grace=None).wait(timeout=5)
+
+
+def _fail_first_executor_shutdown(
+    worker: Worker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shutdown_executor = worker._executor.shutdown
+    attempts: list[None] = []
+
+    def fail_first_shutdown(wait: bool = True, *, cancel_futures: bool = False) -> None:
+        attempts.append(None)
+        if len(attempts) == 1:
+            raise OSError("executor shutdown failed")
+        shutdown_executor(wait=wait, cancel_futures=cancel_futures)
+
+    monkeypatch.setattr(worker._executor, "shutdown", fail_first_shutdown)
+
+
+def test_worker_interrupted_startup_releases_resources(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = _sync_worker(1)
+
+    def interrupt(*_args: Any, **_kwargs: Any) -> pb.ServerInfo:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(
+        worker._flow_service, "GetServerInfo", SimpleNamespace(future=interrupt)
+    )
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            worker.start()
+        assert worker._state == "stopped"
+        assert worker._executor._shutdown
+    finally:
+        worker.close()
+
+
+def _sync_worker(flow_port: int) -> Worker:
+    return Worker(
+        Registry((IndexedFlow(),)),
+        MemoryBlobCache(),
+        WorkerOptions(
+            pull=PullWorkerOptions(max_concurrent_tasks=2),
+            server_address=f"127.0.0.1:{flow_port}",
+        ),
+    )
+
+
+def _start_worker_thread(
+    worker: Worker, failures: list[BaseException]
+) -> threading.Thread:
+    def run_worker() -> None:
+        try:
+            worker.start()
+        except BaseException as failure:
+            failures.append(failure)
+
+    # Daemon, so a start that never returns fails its test instead of hanging the run.
+    thread = threading.Thread(target=run_worker, daemon=True)
+    thread.start()
+    return thread
+
+
+def _call_in_thread(
+    call: Callable[[], None], failures: list[BaseException]
+) -> threading.Thread:
+    def run_call() -> None:
+        try:
+            call()
+        except BaseException as failure:
+            failures.append(failure)
+
+    # Daemon, so a call that never returns fails its test instead of hanging the run.
+    return threading.Thread(target=run_call, daemon=True)
+
+
+def _join_started_threads(*threads: threading.Thread) -> None:
+    for thread in threads:
+        if thread.ident is not None:
+            thread.join(timeout=15)
 
 
 @pytest.mark.parametrize(
