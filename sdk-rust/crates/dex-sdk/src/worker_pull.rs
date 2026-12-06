@@ -1468,6 +1468,7 @@ mod tests {
     mod options;
     mod output_lifecycle;
     mod reserved_slots;
+    mod startup_cancellation;
     mod task_queue;
     mod transport_failure_logging;
 

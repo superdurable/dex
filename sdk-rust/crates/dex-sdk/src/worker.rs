@@ -177,6 +177,12 @@ impl Worker {
     /// [`crate::PullWorkerOptions::min_open_slots`]. Startup also fails with
     /// `FAILED_PRECONDITION` when the clamped value leaves no room for the reserved RPC slots or
     /// the floor.
+    ///
+    /// Changed in 1.45.10: a [`Self::stop`] during protocol negotiation or Attribute-index
+    /// synchronization cancels that request. Start then returns a Service error with the gRPC
+    /// code `CANCELLED` and the detail "Worker stopped during startup". Before, Start waited for
+    /// the request to finish or time out. A Stop requested before Start also returns this error
+    /// without contacting the Server.
     pub fn start(&self) -> SdkResult<()> {
         let result = self.start_worker();
         self.pull
@@ -193,13 +199,18 @@ impl Worker {
             })?;
         let shutdown = self.shutdown.subscribe();
         let mut flow_service = self.flow_service.clone();
+        // The timeout is built inside block_on because it needs the runtime's timer.
         let server_info_result = self.runtime.block_on(async {
-            tokio::time::timeout(
+            self.unless_stop_requested(tokio::time::timeout(
                 self.attribute_index_sync_timeout,
                 flow_service.get_server_info(()),
-            )
+            ))
             .await
         });
+        let Some(server_info_result) = server_info_result else {
+            self.state.store(STOPPED, Ordering::Release);
+            return Err(stopped_during_startup_error());
+        };
         let server_info = match server_info_result {
             Ok(Ok(response)) => response.into_inner(),
             Ok(Err(status)) => {
@@ -230,21 +241,25 @@ impl Worker {
                 service_error(error)
             })?;
         let sync_result = self.runtime.block_on(async {
-            tokio::time::timeout(
+            self.unless_stop_requested(tokio::time::timeout(
                 self.attribute_index_sync_timeout,
                 flow_service.sync_attribute_indexes(SyncAttributeIndexRequest {
                     attribute_indexes: self.attribute_indexes.clone(),
                 }),
-            )
+            ))
             .await
         });
         match sync_result {
-            Ok(Ok(_)) => {}
-            Ok(Err(status)) => {
+            None => {
+                self.state.store(STOPPED, Ordering::Release);
+                return Err(stopped_during_startup_error());
+            }
+            Some(Ok(Ok(_))) => {}
+            Some(Ok(Err(status))) => {
                 self.state.store(STOPPED, Ordering::Release);
                 return Err(service_error(status));
             }
-            Err(elapsed) => {
+            Some(Err(elapsed)) => {
                 self.state.store(STOPPED, Ordering::Release);
                 return Err(service_error(elapsed));
             }
@@ -267,6 +282,16 @@ impl Worker {
         let result = self.runtime.block_on(self.pull.run(shutdown));
         self.state.store(STOPPED, Ordering::Release);
         result
+    }
+
+    /// Returns `None` when [`Self::stop`] is requested before `request` completes, dropping it.
+    async fn unless_stop_requested<T>(&self, request: impl Future<Output = T>) -> Option<T> {
+        let mut stop_requested = self.shutdown.subscribe();
+        tokio::select! {
+            output = request => Some(output),
+            // The Worker owns the sender, so the wait ends only when Stop is requested.
+            _ = stop_requested.wait_for(|is_stopped| *is_stopped) => None,
+        }
     }
 
     /// Waits until a Step-and-RPC slot and, when reserved, an RPC-only slot have registered once.
@@ -389,11 +414,22 @@ impl Worker {
     /// Changed in 1.35.0: tasks received after Stop are returned without running or consuming a
     /// retry. Draining preserves final output before the stream closes. Use this method for
     /// graceful shutdown and join the thread running [`Self::start`] before releasing resources.
+    /// Changed in 1.45.10: a Stop during startup also cancels an in-flight protocol negotiation or
+    /// Attribute-index synchronization, so [`Self::start`] returns promptly with `CANCELLED`.
     pub fn stop(&self) {
         self.pull.stop_accepting_tasks();
         self.pull.registration.finish(None);
         self.shutdown.send_replace(true);
     }
+}
+
+fn stopped_during_startup_error() -> SdkError {
+    SdkError::from_status(
+        tonic::Status::cancelled("Worker stopped during startup"),
+        "worker start",
+        None,
+        crate::sdk_error::FlowTargetRequirement::None,
+    )
 }
 
 fn service_error(error: impl std::fmt::Display) -> SdkError {
