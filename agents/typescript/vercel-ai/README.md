@@ -201,8 +201,11 @@ succeeded final record gets the core's unknown-outcome text.
 For the same reason, since 0.6.20, the core's tool call notes show the core's
 `omittedOutputToolResult` for a succeeded call of a tool with `toModelOutput`,
 never its raw output. `describeModelVisibleToolOutput` tells the core which
-results it may copy: the recorded output of any other tool, and of a tool
-source's call.
+results it may copy: the recorded output of any other tool the agent still
+has, and of a tool source's call. A call of a tool the Worker no longer has,
+such as a renamed one, gets `omittedOutputToolResult` without images in notes,
+in unfinished turns, and in rebuilt turns, since a lost `toModelOutput` cannot
+be checked.
 
 ### Upgrading from 0.6.11
 
