@@ -578,12 +578,6 @@ html[data-theme='dark'] .docs-section-entry__icon--third-party {
   --section-icon-fg: #60a5fa;
 }
 
-.docs-section-entry:hover .docs-section-entry__icon--third-party,
-.docs-section-entry:focus-visible .docs-section-entry__icon--third-party {
-  background: var(--section-icon-fg);
-  color: var(--docs-tint);
-}
-
 .docs-harness-cards .docs-section-entry {
   margin: 0;
   align-items: flex-start;
@@ -894,6 +888,13 @@ main:has(.docs-path-cards) .docs-home-sections.docs-home-cards {
 .docs-section-entry:focus-visible .docs-section-entry__icon {
   background: var(--sd-accent);
   color: var(--sd-on-accent);
+}
+
+/* Equal specificity to the rule above, so it must come after it. */
+.docs-section-entry:hover .docs-section-entry__icon--third-party,
+.docs-section-entry:focus-visible .docs-section-entry__icon--third-party {
+  background: var(--section-icon-fg);
+  color: var(--docs-tint);
 }
 
 .docs-section-entry__text {
