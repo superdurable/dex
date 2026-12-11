@@ -38,6 +38,8 @@ export type DocsSectionProps = {
   icon?: keyof typeof cardIcons;
   /** An agent framework's logo, shown instead of an icon. */
   logo?: FrameworkLogoKey;
+  /** Shows the icon in the third-party blue instead of the section colour. Logos default to it. */
+  thirdParty?: boolean;
   /** A short note under the title, such as how long the path takes. */
   meta?: string;
   to: string;
@@ -46,11 +48,11 @@ export type DocsSectionProps = {
 };
 
 /** One entry of the docs home page: a section icon, its name, and what readers find there. */
-export default function DocsSection({section, icon, logo, meta, to, title, children}: DocsSectionProps): ReactNode {
+export default function DocsSection({section, icon, logo, thirdParty = Boolean(logo), meta, to, title, children}: DocsSectionProps): ReactNode {
   const Icon = icon ? cardIcons[icon] : docsSectionIcons[section];
   return (
     <Link className="docs-section-entry" data-docs-section={section} to={to}>
-      <span className={logo ? 'docs-section-entry__icon docs-section-entry__icon--logo' : 'docs-section-entry__icon'} aria-hidden="true">
+      <span className={thirdParty ? 'docs-section-entry__icon docs-section-entry__icon--third-party' : 'docs-section-entry__icon'} aria-hidden="true">
         {logo ? (
           <svg viewBox="0 0 24 24" width={22} height={22} fill="currentColor" fillRule="evenodd"
             dangerouslySetInnerHTML={{__html: frameworkLogoMarkup[logo]}} />
