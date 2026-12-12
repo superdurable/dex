@@ -26,6 +26,7 @@ MANIFESTS = (
     "skills/.codex-plugin/plugin.json",
     "skills/.cursor-plugin/plugin.json",
     "skills/.cursor-plugin/marketplace.json",
+    "skills/.antigravity-plugin/plugin.json",
 )
 SKILL_FILE = "skills/dex-sdk/SKILL.md"
 LEGACY_PR_NUMBER = "1500"

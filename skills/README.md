@@ -6,7 +6,7 @@
 
 Dex Skills is the official agent-skill monorepo for building with
 [Superdurable Dex](https://docs.superdurable.io). One `superdurable-dex` plugin
-ships three skills for Codex, Claude Code, and Cursor:
+ships three skills for Codex, Claude Code, Cursor, and Antigravity:
 
 The plugin is displayed as **Dex**. `Super Durable` remains the marketplace
 publisher, while the stable plugin ID remains `superdurable-dex`.
@@ -138,6 +138,30 @@ available in Cursor CLI. Alternatively, start `cursor-agent`, enter `/plugin`,
 open the Marketplace tab, and install **Dex**. Do not guess a
 `cursor plugin install` command.
 
+### Antigravity
+
+Run from a shell where the Antigravity CLI works (`agy --version`):
+
+```bash
+agy plugin install https://github.com/superdurable/dex-skills
+```
+
+`agy` clones the repository into `~/.gemini/config/plugins/superdurable-dex`,
+the global plugin folder that the Antigravity CLI, App, and IDE all load, so
+this one command installs Dex for all three. Run `agy plugin list` to confirm
+that the plugin lists the three Skills and the `dex-version-check` hook.
+
+Start a new conversation. Antigravity turns each Skill into a slash command
+without a plugin prefix: invoke `/dex-app-builder` or
+`/dex-connector-contributor`, or describe the task and let Antigravity select
+the Skill. For example:
+
+```text
+/dex-connector-contributor Add <XYZ> to Dex official connector library
+```
+
+To start an `agy` session with a first request, use `agy -i "<request>"`.
+
 ### Standalone Skills
 
 Use this path instead of the Plugin. Install all three Skills together for the
@@ -147,6 +171,7 @@ selected coding agent:
 npx skills add superdurable/dex-skills --skill '*' --agent codex --global
 npx skills add superdurable/dex-skills --skill '*' --agent claude-code --global
 npx skills add superdurable/dex-skills --skill '*' --agent cursor --global
+npx skills add superdurable/dex-skills --skill '*' --agent antigravity --global
 ```
 
 Invoke the standalone connector contributor with the host's Skill syntax:
@@ -156,9 +181,12 @@ Invoke the standalone connector contributor with the host's Skill syntax:
 | Codex | `$dex-connector-contributor Add <XYZ> to Dex official connector library` |
 | Claude Code | `/dex-connector-contributor Add <XYZ> to Dex official connector library` |
 | Cursor | `/dex-connector-contributor Add <XYZ> to Dex official connector library` |
+| Antigravity | `/dex-connector-contributor Add <XYZ> to Dex official connector library` |
 
-Cursor uses the same short slash command for Plugin and standalone installs;
-the installation source differs even though the invocation text does not.
+Cursor and Antigravity use the same short slash command for Plugin and
+standalone installs; the installation source differs even though the
+invocation text does not. The `antigravity` agent installs into
+`~/.gemini/config/skills`, which the Antigravity CLI, App, and IDE all read.
 
 The standalone bundle is for coding-agent hosts. Use the Plugin path for
 Claude web and desktop.
@@ -188,12 +216,13 @@ reliably discover `0.25.5`. Upgrade to `0.25.5` manually once. Starting with
 `0.25.5`, each new session checks GitHub's latest formal release and can remind
 you about a future `0.25.6` or later release.
 
-Claude Code runs the check at session start. Cursor warms the cache
-when a workspace opens and reads it when a session starts. A result is cached
-for 15 minutes. When the cache has expired, the GitHub request waits at most
-about one second and uses ETag revalidation. Until you upgrade, every new Dex
-chat can include the reminder; unrelated chats remain silent. Restoring an old
-chat or compacting its context does not repeat it.
+Claude Code and Antigravity run the check at session start. Cursor warms the
+cache when a workspace opens and reads it when a session starts. A result is
+cached for 15 minutes. When the cache has expired, the GitHub request waits at
+most about one second and uses ETag revalidation. Until you upgrade, every new
+Dex chat can include the reminder; unrelated chats remain silent. In Claude
+Code and Cursor, restoring an old chat or compacting its context does not
+repeat it.
 
 The Plugin hook reads the installed `VERSION` and requests only public release
 metadata from GitHub. It does not read or upload the prompt, repository files,
@@ -201,8 +230,8 @@ credentials, or project content. It only suggests an upgrade; it never changes
 or upgrades the Plugin automatically. Standalone Skills have no Plugin lifecycle hook, run no
 version check, and are never updated automatically by Dex.
 
-Codex has no version check; it installs Plugin updates from the marketplace. Claude Code and
-Cursor use their own plugin hooks; disable the hook in the client's hook
+Codex has no version check; it installs Plugin updates from the marketplace. Claude Code,
+Cursor, and Antigravity use their own plugin hooks; disable the hook in the client's hook
 settings, or disable the plugin, to turn it off. If hooks are disabled, untrusted, blocked by enterprise policy,
 missing a Node runtime, or unsupported in the current cloud environment, no
 check runs. Hook failures are silent and never block the requested work.
@@ -256,6 +285,17 @@ For a GitHub-imported team marketplace, an administrator can click **Refresh**
 or enable **Auto Refresh**, then users reload the Cursor window. Cursor does not
 document a personal `cursor plugin update` shell command for a direct GitHub
 import; manage that installation through **Customize** instead of guessing one.
+
+### Antigravity
+
+`agy` has no plugin update command. Rerun the installation command; it replaces
+the installed copy with the current release:
+
+```bash
+agy plugin install https://github.com/superdurable/dex-skills
+```
+
+Start a new conversation in the Antigravity CLI, App, or IDE afterward.
 
 ## Migrating from the old plugin
 
