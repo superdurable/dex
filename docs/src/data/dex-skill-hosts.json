@@ -528,6 +528,132 @@
           ]
         },
         {
+          "id": "antigravity",
+          "label": "Antigravity",
+          "children": [
+            {
+              "type": "h3",
+              "children": [
+                "Plugin (recommended)"
+              ]
+            },
+            {
+              "type": "h4",
+              "children": [
+                "Install"
+              ]
+            },
+            {
+              "type": "p",
+              "children": [
+                "Run this in a shell after you confirm that the Antigravity CLI is on PATH. agy installs the Plugin into ~/.gemini/config/plugins/superdurable-dex, which the Antigravity CLI, App, and IDE all load, so one installation covers all three."
+              ]
+            },
+            {
+              "type": "code",
+              "language": "bash",
+              "children": [
+                "agy --version\nagy plugin install https://github.com/superdurable/dex-skills"
+              ]
+            },
+            {
+              "type": "p",
+              "children": [
+                "Run agy plugin list to confirm that Dex lists three Skills, then start a new conversation."
+              ]
+            },
+            {
+              "type": "h4",
+              "children": [
+                "Use"
+              ]
+            },
+            {
+              "type": "p",
+              "children": [
+                "Each Skill is a slash command without a Plugin prefix. A matching natural-language request also loads it."
+              ]
+            },
+            {
+              "type": "invocations",
+              "style": "slash"
+            },
+            {
+              "type": "h4",
+              "children": [
+                "Update"
+              ]
+            },
+            {
+              "type": "p",
+              "children": [
+                "agy has no Plugin update command. Rerun the installation command; it replaces the installed copy. Then start a new conversation."
+              ]
+            },
+            {
+              "type": "code",
+              "language": "bash",
+              "children": [
+                "agy plugin install https://github.com/superdurable/dex-skills"
+              ]
+            },
+            {
+              "type": "h3",
+              "children": [
+                "Standalone Skills"
+              ]
+            },
+            {
+              "type": "p",
+              "children": [
+                "This path installs all three Skills together into ~/.gemini/config/skills, which the Antigravity CLI, App, and IDE all read."
+              ]
+            },
+            {
+              "type": "h4",
+              "children": [
+                "Install"
+              ]
+            },
+            {
+              "type": "code",
+              "language": "bash",
+              "children": [
+                "npx skills add superdurable/dex-skills --skill '*' --agent antigravity --global"
+              ]
+            },
+            {
+              "type": "h4",
+              "children": [
+                "Use"
+              ]
+            },
+            {
+              "type": "invocations",
+              "style": "slash"
+            },
+            {
+              "type": "h4",
+              "children": [
+                "Update"
+              ]
+            },
+            {
+              "type": "code",
+              "language": "bash",
+              "children": [
+                "npx skills update dex-app-builder dex-sdk dex-connector-contributor --global"
+              ]
+            },
+            {
+              "type": "p",
+              "children": [
+                "If the installed skills CLI does not support update, rerun the installation command above."
+              ]
+            }
+          ]
+        },
+        {
           "id": "cursor",
           "label": "Cursor",
           "children": [
@@ -1227,6 +1353,132 @@
             },
             {
               "type": "h5",
+              "children": [
+                "更新"
+              ]
+            },
+            {
+              "type": "code",
+              "language": "bash",
+              "children": [
+                "npx skills update dex-app-builder dex-sdk dex-connector-contributor --global"
+              ]
+            },
+            {
+              "type": "p",
+              "children": [
+                "如果已安装的 skills CLI 不支持 update，请重新运行上面的安装命令。"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "antigravity",
+          "label": "Antigravity",
+          "children": [
+            {
+              "type": "h3",
+              "children": [
+                "Plugin（推荐）"
+              ]
+            },
+            {
+              "type": "h4",
+              "children": [
+                "安装"
+              ]
+            },
+            {
+              "type": "p",
+              "children": [
+                "先确认 shell 的 PATH 可以找到 Antigravity CLI，然后在 shell 中运行下面的命令。agy 会把 Plugin 安装到 ~/.gemini/config/plugins/superdurable-dex，Antigravity CLI、App 和 IDE 都会加载这个目录，所以安装一次就能在三处使用。"
+              ]
+            },
+            {
+              "type": "code",
+              "language": "bash",
+              "children": [
+                "agy --version\nagy plugin install https://github.com/superdurable/dex-skills"
+              ]
+            },
+            {
+              "type": "p",
+              "children": [
+                "运行 agy plugin list，确认 Dex 列出了三个 Skill，然后开始新的对话。"
+              ]
+            },
+            {
+              "type": "h4",
+              "children": [
+                "使用"
+              ]
+            },
+            {
+              "type": "p",
+              "children": [
+                "每个 Skill 都是一个不带 Plugin 前缀的斜杠命令。匹配的自然语言请求也会加载它。"
+              ]
+            },
+            {
+              "type": "invocations",
+              "style": "slash"
+            },
+            {
+              "type": "h4",
+              "children": [
+                "更新"
+              ]
+            },
+            {
+              "type": "p",
+              "children": [
+                "agy 没有 Plugin 更新命令。重新运行安装命令即可替换已安装的副本，然后开始新的对话。"
+              ]
+            },
+            {
+              "type": "code",
+              "language": "bash",
+              "children": [
+                "agy plugin install https://github.com/superdurable/dex-skills"
+              ]
+            },
+            {
+              "type": "h3",
+              "children": [
+                "独立 Skill（Standalone）"
+              ]
+            },
+            {
+              "type": "p",
+              "children": [
+                "这种方式会把三个 Skill 一起安装到 ~/.gemini/config/skills，Antigravity CLI、App 和 IDE 都会读取这个目录。"
+              ]
+            },
+            {
+              "type": "h4",
+              "children": [
+                "安装"
+              ]
+            },
+            {
+              "type": "code",
+              "language": "bash",
+              "children": [
+                "npx skills add superdurable/dex-skills --skill '*' --agent antigravity --global"
+              ]
+            },
+            {
+              "type": "h4",
+              "children": [
+                "使用"
+              ]
+            },
+            {
+              "type": "invocations",
+              "style": "slash"
+            },
+            {
+              "type": "h4",
               "children": [
                 "更新"
               ]

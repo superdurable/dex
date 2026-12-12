@@ -17,7 +17,7 @@ import {Sparkles} from 'lucide-react';
 import hostData from '../data/coding-agent-hosts.json';
 import {codingAgentCommand} from './codingAgentCommand';
 
-// Claude Code first. The install commands match src/data/dex-skill-hosts.json.
+// Claude Code, Codex, then Antigravity. The install commands match src/data/dex-skill-hosts.json.
 const codingAgentHosts = hostData.hosts;
 // The same key Docusaurus Tabs used for this group, so a reader's earlier choice carries over.
 const hostStorageKey = 'docusaurus.tab.coding-agent-host';

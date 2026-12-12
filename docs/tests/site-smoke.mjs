@@ -405,7 +405,7 @@ assert.match(dexSkillHostTabsSource, /groupId="dex-skill-host"/);
 assert.match(dexSkillHostTabsSource, /queryString="host"/);
 assert.match(dexSkillHostTabsSource, /<TabItem key=\{host\.id\} label=\{host\.label\} value=\{host\.id\}>/);
 for (const {hosts} of Object.values(dexSkillHostData.locales)) {
-  assert.deepEqual(hosts.map((host) => host.id), ['claude', 'codex', 'cursor', 'others']);
+  assert.deepEqual(hosts.map((host) => host.id), ['claude', 'codex', 'antigravity', 'cursor', 'others']);
 }
 assert.doesNotMatch(dexSkillHostTabsSource, /\blazy(?:=|\s)/);
 for (const source of dexSkillSources) {
@@ -1175,10 +1175,10 @@ console.log(
 
 function assertDexSkillHostTabs(html, otherClientsLabel, isChinese) {
   const tabLabels = [...html.matchAll(/role="tab"[^>]*>([^<]+)<\/li>/g)].map((match) => match[1]);
-  // One tab per vendor, Claude first; each tab covers the CLI, then the desktop app.
-  assert.deepEqual(tabLabels, ['Claude', 'Codex', 'Cursor', otherClientsLabel]);
+  // One tab per vendor: Claude, Codex, and Antigravity first; each tab covers the CLI, then the desktop app.
+  assert.deepEqual(tabLabels, ['Claude', 'Codex', 'Antigravity', 'Cursor', otherClientsLabel]);
   assert.match(html, /role="tab"[^>]*aria-selected="true"[^>]*>Claude<\/li>/);
-  assert.equal((html.match(/role="tabpanel"/g) ?? []).length, 4);
+  assert.equal((html.match(/role="tabpanel"/g) ?? []).length, 5);
   for (const client of ['Claude Code CLI', 'Claude Desktop', 'Codex CLI', 'Codex Desktop']) {
     assert.match(html, new RegExp(`<h3[^>]*>${client}</h3>`), `the host tabs need a ${client} section`);
   }
@@ -1198,6 +1198,9 @@ function assertDexSkillHostTabs(html, otherClientsLabel, isChinese) {
   assert.match(text, /npx skills add superdurable\/dex-skills --skill '\*' --agent claude-code --global/);
   assert.match(text, /cursor-agent/);
   assert.match(text, /npx skills add superdurable\/dex-skills --skill '\*' --agent cursor --global/);
+  // Antigravity loads the Plugin from the repository URL; it has no marketplace add command.
+  assert.match(text, /agy plugin install https:\/\/github\.com\/superdurable\/dex-skills/);
+  assert.match(text, /npx skills add superdurable\/dex-skills --skill '\*' --agent antigravity --global/);
   assert.match(text, /npx skills add superdurable\/dex-skills --skill '\*' --global/);
   assert.match(text, /npx skills add superdurable\/dex-skills --skill '\*' --agent <agent-id> --global/);
   assert.match(text, /npx skills update dex-app-builder dex-sdk dex-connector-contributor --global/);
