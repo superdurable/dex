@@ -6,7 +6,7 @@
 
 Dex Skills is the official agent-skill monorepo for building with
 [Superdurable Dex](https://docs.superdurable.io). One `superdurable-dex` plugin
-ships three skills for Codex, Claude Code, Cursor, and Antigravity:
+ships three skills for Codex, Claude Code, Antigravity, and Cursor:
 
 The plugin is displayed as **Dex**. `Super Durable` remains the marketplace
 publisher, while the stable plugin ID remains `superdurable-dex`.
@@ -122,22 +122,6 @@ Invoke `/superdurable-dex:dex-app-builder` or
 /superdurable-dex:dex-connector-contributor Add <XYZ> to Dex official connector library
 ```
 
-### Cursor desktop app
-
-Open a project, then use **Customize → Plugins → Add → From GitHub Repository**
-and enter `github.com/superdurable/dex-skills`. Open **Dex**, select
-**Install**, and choose a user or project scope. The three Skills appear as
-`/dex-sdk`, `/dex-app-builder`, and `/dex-connector-contributor`.
-
-### Cursor CLI
-
-Cursor's official documentation describes marketplace installation through
-**Customize** and does not provide a non-interactive shell command for
-installing this GitHub marketplace. A user-scope desktop installation is
-available in Cursor CLI. Alternatively, start `cursor-agent`, enter `/plugin`,
-open the Marketplace tab, and install **Dex**. Do not guess a
-`cursor plugin install` command.
-
 ### Antigravity
 
 Run from a shell where the Antigravity CLI works (`agy --version`):
@@ -162,6 +146,22 @@ the Skill. For example:
 
 To start an `agy` session with a first request, use `agy -i "<request>"`.
 
+### Cursor desktop app
+
+Open a project, then use **Customize → Plugins → Add → From GitHub Repository**
+and enter `github.com/superdurable/dex-skills`. Open **Dex**, select
+**Install**, and choose a user or project scope. The three Skills appear as
+`/dex-sdk`, `/dex-app-builder`, and `/dex-connector-contributor`.
+
+### Cursor CLI
+
+Cursor's official documentation describes marketplace installation through
+**Customize** and does not provide a non-interactive shell command for
+installing this GitHub marketplace. A user-scope desktop installation is
+available in Cursor CLI. Alternatively, start `cursor-agent`, enter `/plugin`,
+open the Marketplace tab, and install **Dex**. Do not guess a
+`cursor plugin install` command.
+
 ### Standalone Skills
 
 Use this path instead of the Plugin. Install all three Skills together for the
@@ -170,8 +170,8 @@ selected coding agent:
 ```bash
 npx skills add superdurable/dex-skills --skill '*' --agent codex --global
 npx skills add superdurable/dex-skills --skill '*' --agent claude-code --global
-npx skills add superdurable/dex-skills --skill '*' --agent cursor --global
 npx skills add superdurable/dex-skills --skill '*' --agent antigravity --global
+npx skills add superdurable/dex-skills --skill '*' --agent cursor --global
 ```
 
 Invoke the standalone connector contributor with the host's Skill syntax:
@@ -180,10 +180,10 @@ Invoke the standalone connector contributor with the host's Skill syntax:
 | --- | --- |
 | Codex | `$dex-connector-contributor Add <XYZ> to Dex official connector library` |
 | Claude Code | `/dex-connector-contributor Add <XYZ> to Dex official connector library` |
-| Cursor | `/dex-connector-contributor Add <XYZ> to Dex official connector library` |
 | Antigravity | `/dex-connector-contributor Add <XYZ> to Dex official connector library` |
+| Cursor | `/dex-connector-contributor Add <XYZ> to Dex official connector library` |
 
-Cursor and Antigravity use the same short slash command for Plugin and
+Antigravity and Cursor use the same short slash command for Plugin and
 standalone installs; the installation source differs even though the
 invocation text does not. The `antigravity` agent installs into
 `~/.gemini/config/skills`, which the Antigravity CLI, App, and IDE all read.
@@ -231,7 +231,7 @@ or upgrades the Plugin automatically. Standalone Skills have no Plugin lifecycle
 version check, and are never updated automatically by Dex.
 
 Codex has no version check; it installs Plugin updates from the marketplace. Claude Code,
-Cursor, and Antigravity use their own plugin hooks; disable the hook in the client's hook
+Antigravity, and Cursor use their own plugin hooks; disable the hook in the client's hook
 settings, or disable the plugin, to turn it off. If hooks are disabled, untrusted, blocked by enterprise policy,
 missing a Node runtime, or unsupported in the current cloud environment, no
 check runs. Hook failures are silent and never block the requested work.
@@ -279,13 +279,6 @@ by an owner from **Organization settings → Plugins & skills → Marketplaces �
 Update**; account users receive the synced version. The Claude Code commands
 above are the documented manual route for a personally registered marketplace.
 
-### Cursor
-
-For a GitHub-imported team marketplace, an administrator can click **Refresh**
-or enable **Auto Refresh**, then users reload the Cursor window. Cursor does not
-document a personal `cursor plugin update` shell command for a direct GitHub
-import; manage that installation through **Customize** instead of guessing one.
-
 ### Antigravity
 
 `agy` has no plugin update command. Rerun the installation command; it replaces
@@ -296,6 +289,13 @@ agy plugin install https://github.com/superdurable/dex-skills
 ```
 
 Start a new conversation in the Antigravity CLI, App, or IDE afterward.
+
+### Cursor
+
+For a GitHub-imported team marketplace, an administrator can click **Refresh**
+or enable **Auto Refresh**, then users reload the Cursor window. Cursor does not
+document a personal `cursor plugin update` shell command for a direct GitHub
+import; manage that installation through **Customize** instead of guessing one.
 
 ## Migrating from the old plugin
 

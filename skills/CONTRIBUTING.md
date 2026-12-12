@@ -129,7 +129,7 @@ python3 /path/to/skill-creator/scripts/quick_validate.py dex-connector-contribut
 ```
 
 `quick_validate.py` rejects the `disable-model-invocation` key, which the
-transition skill `dex-sdk` needs so Claude Code, Cursor, and Antigravity load
+transition skill `dex-sdk` needs so Claude Code, Antigravity, and Cursor load
 it only on explicit invocation. `check-package.py` validates `dex-sdk` instead.
 
 `check-doc-map.py` needs the Dex checkout because it reads `docs/content/`.
@@ -143,7 +143,7 @@ of Check Gate CI runs only the non-PR checks and validates no pull request
 description. To run the description checks locally, pass a base such as
 `--base-ref origin/main` and a file with the description.
 
-Also validate the Codex, Claude Code, Cursor, and Antigravity manifests with
+Also validate the Codex, Claude Code, Antigravity, and Cursor manifests with
 their current client tooling, such as `agy plugin validate .` for Antigravity,
 and smoke-test that one plugin install exposes exactly the three expected
 skills. For Antigravity, `agy plugin list --json` after a local

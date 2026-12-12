@@ -10,7 +10,7 @@ The source of truth is superdurable/dex `skills/`. The read-only
 validators in `.github/workflows/skills-ci.yml`.
 
 This repository publishes one `superdurable-dex` plugin for Codex, Claude Code,
-Cursor, and Antigravity. Its only public skills are `dex-app-builder`,
+Antigravity, and Cursor. Its only public skills are `dex-app-builder`,
 `dex-connector-contributor`, and the transition skill `dex-sdk`, stored
 directly at the repository root.
 
@@ -114,7 +114,7 @@ Source skills link to Dex examples on `main`. When Dex syncs the skills mirror,
 it pins those links to the synced Dex commit so readers see examples from the
 same snapshot as their installed skills.
 
-Keep Codex, Claude Code, Cursor, and Antigravity manifests synchronized on plugin ID,
+Keep Codex, Claude Code, Antigravity, and Cursor manifests synchronized on plugin ID,
 version, repository, skill paths, and display metadata. Do not reintroduce a
 `plugins/` wrapper or an unplanned public skill. Antigravity loads only
 `skills/` by default, so `.antigravity-plugin/plugin.json` lists the three root
