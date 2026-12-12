@@ -118,7 +118,8 @@ export function cachePathForClient(
       ? path.join(environment.CLAUDE_PLUGIN_DATA, "version-check.json")
       : null;
   }
-  if (client !== "cursor") {
+  // Cursor and Antigravity give hooks no plugin data directory; both use a per-user cache.
+  if (client !== "cursor" && client !== "antigravity") {
     return null;
   }
   if (platform === "win32") {
@@ -320,6 +321,9 @@ export function renderHookOutput(client, result, { refreshOnly = false } = {}) {
   if (client === "cursor") {
     return { additional_context: context };
   }
+  if (client === "antigravity") {
+    return { injectSteps: [{ systemMessage: { systemMessage: context } }] };
+  }
   if (client === "claude") {
     return {
       hookSpecificOutput: {
@@ -345,8 +349,8 @@ function parseArguments(argumentsList) {
       throw new Error(`unknown argument: ${argument}`);
     }
   }
-  if (!new Set(["claude", "cursor"]).has(client)) {
-    throw new Error("--client must be claude or cursor");
+  if (!new Set(["claude", "cursor", "antigravity"]).has(client)) {
+    throw new Error("--client must be claude, cursor, or antigravity");
   }
   return { client, refreshOnly };
 }

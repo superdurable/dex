@@ -160,6 +160,15 @@ test("client cache directories use only their documented storage", () => {
     cachePathForClient("cursor", {}, "darwin", "/Users/me"),
     path.join("/Users/me", "Library", "Caches", "superdurable-dex", "version-check.json"),
   );
+  assert.equal(
+    cachePathForClient("antigravity", {}, "linux", "/home/me"),
+    path.join("/home/me", ".cache", "superdurable-dex", "version-check.json"),
+  );
+  assert.equal(
+    cachePathForClient("antigravity", { LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local" }, "win32", "C:\\Users\\me"),
+    path.join("C:\\Users\\me\\AppData\\Local", "SuperDurable", "Dex", "version-check.json"),
+  );
+  assert.equal(cachePathForClient("codex", {}, "linux", "/home/me"), null);
 });
 
 test("all clients emit the exact private context schema", () => {
@@ -179,6 +188,12 @@ test("all clients emit the exact private context schema", () => {
   assert.deepEqual(Object.keys(cursor), ["additional_context"]);
   assert.match(cursor.additional_context, /status=outdated/);
   assert.deepEqual(renderHookOutput("cursor", outdated, { refreshOnly: true }), {});
+  const antigravity = renderHookOutput("antigravity", outdated);
+  assert.deepEqual(Object.keys(antigravity), ["injectSteps"]);
+  assert.equal(antigravity.injectSteps.length, 1);
+  assert.deepEqual(Object.keys(antigravity.injectSteps[0]), ["systemMessage"]);
+  assert.match(antigravity.injectSteps[0].systemMessage.systemMessage, /status=outdated/);
+  assert.match(antigravity.injectSteps[0].systemMessage.systemMessage, /first substantive Dex-related response only/);
 });
 
 test("current and unavailable states never create a visible update notice", () => {

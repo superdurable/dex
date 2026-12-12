@@ -1,0 +1,33 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "superdurable-dex",
+  "displayName": "Dex",
+  "version": "1.3.0",
+  "description": "Build Dex process products in a repository-backed coding workspace.",
+  "author": {
+    "name": "Super Durable",
+    "url": "https://superdurable.io"
+  },
+  "homepage": "https://docs.superdurable.io/build-with-ai/dex-developer-skill",
+  "repository": "https://github.com/superdurable/dex-skills",
+  "license": "MIT",
+  "keywords": [
+    "dex",
+    "durable-execution",
+    "workflow",
+    "connectors",
+    "ai-platform",
+    "coding-agent"
+  ],
+  "logo": "assets/logo.png",
+  "skills": [
+    "./dex-app-builder",
+    "./dex-sdk",
+    "./dex-connector-contributor"
+  ],
+  "suggestedPrompts": [
+    "Discover, design, and build this Dex process application.",
+    "Design a reliable Dex Flow for this application.",
+    "Add <XYZ> to Dex official connector library."
+  ]
+}

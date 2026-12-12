@@ -1,0 +1,11 @@
+{
+  "dex-version-check": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./hooks/version-check.mjs --client antigravity",
+        "timeout": 2
+      }
+    ]
+  }
+}

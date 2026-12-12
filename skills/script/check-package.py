@@ -27,6 +27,7 @@ MANIFESTS = {
     "codex": Path(".codex-plugin/plugin.json"),
     "claude": Path(".claude-plugin/plugin.json"),
     "cursor": Path(".cursor-plugin/plugin.json"),
+    "antigravity": Path(".antigravity-plugin/plugin.json"),
 }
 MARKETPLACES = {
     "codex": Path(".agents/plugins/marketplace.json"),
@@ -34,6 +35,13 @@ MARKETPLACES = {
     "cursor": Path(".cursor-plugin/marketplace.json"),
 }
 HOOK_CONFIGS = {"claude": "./hooks/claude.json", "cursor": "./hooks/cursor.json"}
+# Antigravity has no manifest field for hooks: it loads hooks.json from the plugin root and runs it there.
+ANTIGRAVITY_HOOKS = Path("hooks.json")
+# Fields of the Antigravity plugin schema, which rejects any other field.
+ANTIGRAVITY_MANIFEST_FIELDS = frozenset((
+    "$schema", "name", "displayName", "description", "version", "disabled", "logo", "suggestedPrompts",
+    "skills", "author", "homepage", "repository", "license", "keywords", "extensions",
+))
 SEMVER = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 CHANGELOG_HEADING = re.compile(r"^## (?P<version>\d+\.\d+\.\d+)(?: - .+)?\s*$", re.MULTILINE)
 SKILL_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -203,6 +211,21 @@ def check_manifests(version: str) -> None:
         fail("Codex default prompts must be natural-language requests without standalone Skill syntax")
     if manifests["cursor"].get("skills") != skill_paths:
         fail("Cursor manifest must expose all three public skills")
+    antigravity = manifests["antigravity"]
+    unknown = sorted(set(antigravity) - ANTIGRAVITY_MANIFEST_FIELDS)
+    if unknown:
+        fail(f"Antigravity manifest has fields its schema rejects: {', '.join(unknown)}")
+    # Antigravity loads only skills/ by default, and these skills sit at the repository root.
+    if antigravity.get("skills") != skill_paths:
+        fail("Antigravity manifest must expose all three public skills")
+    if antigravity.get("displayName") != "Dex" or antigravity.get("logo") != "assets/logo.png":
+        fail("Antigravity manifest must display Dex with assets/logo.png")
+    prompts = antigravity.get("suggestedPrompts")
+    if not isinstance(prompts, list) or not 0 < len(prompts) <= 3 or any("dex-" in prompt for prompt in prompts):
+        fail("Antigravity suggested prompts must be one to three natural-language requests without Skill names")
+    # Codex and Antigravity both read a root plugin.json before their own folder.
+    if (ROOT / "plugin.json").exists():
+        fail("plugin.json must not exist at the root; each client keeps its manifest in its own folder")
     if not (ROOT / "assets/logo.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
         fail("assets/logo.png must be a PNG file")
 
@@ -230,6 +253,8 @@ def check_hook_configs(manifests: dict) -> None:
             fail(f"{name} manifest hooks must be {expected}")
     if (ROOT / "hooks" / "hooks.json").exists():
         fail("hooks/hooks.json must not exist; clients require dedicated hook configs")
+    if "hooks" in manifests["antigravity"]:
+        fail("Antigravity manifest must not name hooks; Antigravity reads the root hooks.json")
     script = (ROOT / "hooks" / "version-check.mjs").read_text()
     for forbidden in ("npm install", "npx skills", "plugin update", "plugin marketplace upgrade"):
         if forbidden in script:
@@ -251,11 +276,22 @@ def check_hook_configs(manifests: dict) -> None:
         hooks = cursor.get("hooks", {}).get(event, [])
         if len(hooks) != 1 or hooks[0].get("command") != expected:
             fail(f"Cursor {event} hook must run: {expected}")
-    for hook in [claude_hook, *(cursor["hooks"][event][0] for event in expected_commands)]:
+    antigravity = load_json(ANTIGRAVITY_HOOKS)
+    antigravity_hooks = antigravity.get("dex-version-check", {})
+    antigravity_command = "node ./hooks/version-check.mjs --client antigravity"
+    if list(antigravity) != ["dex-version-check"] or list(antigravity_hooks) != ["SessionStart"]:
+        fail("Antigravity hooks.json must define only the dex-version-check SessionStart hook")
+    antigravity_hook = antigravity_hooks["SessionStart"]
+    if len(antigravity_hook) != 1 or antigravity_hook[0].get("command") != antigravity_command:
+        fail(f"Antigravity SessionStart hook must run: {antigravity_command}")
+    if antigravity_hook[0].get("type", "command") != "command":
+        fail("Antigravity SessionStart hook must be a command hook")
+    hooks = [claude_hook, *(cursor["hooks"][event][0] for event in expected_commands), antigravity_hook[0]]
+    for hook in hooks:
         if hook.get("timeout") != 2:
             fail("version hook timeouts must be two seconds")
     for forbidden in ("resume", "compact", "SessionEnd", "sessionEnd"):
-        if forbidden in json.dumps({"claude": claude, "cursor": cursor}):
+        if forbidden in json.dumps({"claude": claude, "cursor": cursor, "antigravity": antigravity}):
             fail(f"version hooks must not run on {forbidden}")
 
 
@@ -292,7 +328,7 @@ def check_public_skill_invocation(name: str, front_matter: dict[str, str], agent
 
 
 def check_transition_skill_invocation(name: str, front_matter: dict[str, str], agent_text: str) -> None:
-    """A transition skill answers explicit invocation only, in Claude Code and Cursor and in Codex."""
+    """A transition skill answers explicit invocation only, in Claude Code, Cursor, and Antigravity and in Codex."""
     if front_matter.get("disable-model-invocation") != "true":
         fail(f"{name}/SKILL.md must set disable-model-invocation: true")
     if "allow_implicit_invocation: false" not in agent_text:

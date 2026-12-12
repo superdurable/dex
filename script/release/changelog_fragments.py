@@ -56,6 +56,7 @@ SKILLS_MANIFESTS = (
     "skills/.codex-plugin/plugin.json",
     "skills/.cursor-plugin/plugin.json",
     "skills/.cursor-plugin/marketplace.json",
+    "skills/.antigravity-plugin/plugin.json",
 )
 SKILLS_OUTPUTS = (SKILLS_VERSION, SKILLS_APP_BUILDER_VERSION, SKILLS_CHANGELOG, *SKILLS_MANIFESTS)
 SKILLS_ARCHIVED_CHANGELOG = "skills/CHANGELOG-0.x.md"
